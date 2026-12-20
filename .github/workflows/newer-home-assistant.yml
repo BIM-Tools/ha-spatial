@@ -1,0 +1,59 @@
+# Runs the tests and the e2e against newer Home Assistant than the pin, so a release that breaks the panel shows up within a week.
+name: Newer Home Assistant
+
+permissions:
+  contents: read
+
+on:
+  schedule:
+    - cron: "0 5 * * 1"
+  workflow_dispatch:
+
+jobs:
+  tests:
+    runs-on: ubuntu-latest
+
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.14"
+
+      # A pre-release in the specifier lets pip take a beta of this one package, which pins the matching homeassistant.
+      - run: pip install "pytest-homeassistant>=2026.11.0b0" home-assistant-frontend
+
+      - run: pytest
+
+  e2e:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        tag: [stable, beta]
+    env:
+      HA_IMAGE_TAG: ${{ matrix.tag }}
+
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: actions/setup-node@v5
+        with:
+          node-version-file: frontend/.nvmrc
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+
+      - run: npm ci
+        working-directory: frontend
+
+      - run: npm run build
+        working-directory: frontend
+
+      - run: docker compose run --rm e2e
+
+      - if: failure()
+        run: docker compose logs homeassistant-e2e
+
+      - if: always()
+        run: docker compose down
