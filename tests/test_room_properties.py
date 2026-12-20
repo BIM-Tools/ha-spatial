@@ -345,3 +345,16 @@ async def test_floor_changes_are_announced(hass: HomeAssistant) -> None:
     await hass.async_block_till_done()
 
     assert len(events) == 3
+
+
+async def test_area_changes_are_announced(hass: HomeAssistant) -> None:
+    """Test every area change is announced, as a room reads its name and floor from the registry."""
+    events = async_capture_events(hass, EVENT_SPATIAL_UPDATED)
+    areas = ar.async_get(hass)
+
+    areas.async_create("Cellar", floor_id="ground_floor")
+    areas.async_update("cellar", floor_id="first_floor")
+    areas.async_delete("cellar")
+    await hass.async_block_till_done()
+
+    assert len(events) == 3
