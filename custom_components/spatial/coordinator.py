@@ -223,11 +223,24 @@ class SpatialCoordinator:
         """Load stored data and follow registry removals and core config changes."""
         await self.store.async_load()
         self._footprints.clear()
+        self._drop_unknown()
         self._unsubscribe = [
             self.hass.bus.async_listen(ar.EVENT_AREA_REGISTRY_UPDATED, self._async_area_updated),
             self.hass.bus.async_listen(fr.EVENT_FLOOR_REGISTRY_UPDATED, self._async_floor_updated),
             self.hass.bus.async_listen(EVENT_CORE_CONFIG_UPDATE, self._async_core_config_updated),
         ]
+
+    def _drop_unknown(self) -> None:
+        """Drop the data of areas and floors removed while Spatial was not loaded."""
+        areas, floors = ar.async_get(self.hass), fr.async_get(self.hass)
+        gone_areas = [i for i in self.store.areas if areas.async_get_area(i) is None]
+        gone_floors = [i for i in self.store.floors if floors.async_get_floor(i) is None]
+        for area_id in gone_areas:
+            del self.store.areas[area_id]
+        for floor_id in gone_floors:
+            del self.store.floors[floor_id]
+        if gone_areas or gone_floors:
+            self._changed()
 
     async def async_teardown(self) -> None:
         """Stop following the registries and write pending changes."""

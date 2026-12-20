@@ -278,6 +278,37 @@ async def test_registry_removal_drops_spatial_data(
     assert feature["properties"]["base_m"] == 3.0
 
 
+async def test_removal_while_not_loaded_drops_spatial_data_at_the_next_start(
+    hass: HomeAssistant,
+    hass_ws_client: WebSocketGenerator,
+    hass_storage: dict[str, Any],
+    setup_integration: MockConfigEntry,
+) -> None:
+    """Test an area or floor deleted while Spatial is not loaded loses its data at setup."""
+    client = await hass_ws_client(hass)
+    await _set_geometry(client, "kitchen", rect(0, 0, 4, 3))
+    await _set_geometry(client, "hallway", rect(4, 0, 6, 3))
+    await call(client, type="spatial/floor/update", floor_id="first_floor", elevation_m=9)
+    entry_id = setup_integration.entry_id
+
+    assert await hass.config_entries.async_unload(entry_id)
+    ar.async_get(hass).async_delete("kitchen")
+    fr.async_get(hass).async_delete("first_floor")
+    assert await hass.config_entries.async_setup(entry_id)
+    await hass.async_block_till_done()
+
+    client = await hass_ws_client(hass)
+    msg = await call(client, type="spatial/geojson")
+    assert [f["id"] for f in msg["result"]["features"]] == ["hallway"]
+    msg = await call(client, type="spatial/area/adjacent", area_id="hallway")
+    assert msg["result"] == {"area_ids": []}
+
+    assert await hass.config_entries.async_unload(entry_id)
+    stored = hass_storage[DOMAIN]["data"]
+    assert list(stored["areas"]) == ["hallway"]
+    assert stored["floors"] == {}
+
+
 async def test_data_survives_reload(
     hass: HomeAssistant, hass_ws_client: WebSocketGenerator, setup_integration: MockConfigEntry
 ) -> None:
