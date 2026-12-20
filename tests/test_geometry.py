@@ -114,6 +114,82 @@ def test_snap_drops_corners_that_meet() -> None:
     assert [len(corners) for corners in frame.snap(polygon)] == [3, 3]
 
 
+# A 4 m x 3 m kitchen with an L-shaped hall around two of its sides, in 2.5 cm units.
+KITCHEN: list[Ring] = [[(0, 0), (160, 0), (160, 120), (0, 120)]]
+HALL: list[Ring] = [[(160, 0), (240, 0), (240, 200), (0, 200), (0, 120), (160, 120)]]
+
+
+def _metres_between(start: list[float], end: list[float]) -> float:
+    """Return the geodesic distance between two [lon, lat] positions, from HA's Vincenty."""
+    length_km = vincenty((start[1], start[0]), (end[1], end[0]))
+    assert length_km is not None
+    return length_km * 1000
+
+
+@pytest.mark.parametrize(
+    ("old_deg", "new_deg", "turn_deg"),
+    [
+        (0.0, 0.5, 0.5),
+        (0.0, 37.3, 37.3),
+        (251.2, 252.2, 1.0),
+        (20.0, 110.0, 0.0),
+        (20.0, 200.5, 0.5),
+        (350.0, 82.0, 2.0),
+        (10.0, 330.0, -40.0),
+    ],
+    ids=[
+        "half_a_degree",
+        "a_wall_at_an_angle",
+        "one_degree",
+        "the_next_wall",
+        "the_opposite_wall",
+        "past_north",
+        "anticlockwise",
+    ],
+)
+def test_realigned_plan_turns_as_one_piece(old_deg: float, new_deg: float, turn_deg: float) -> None:
+    """Test a new bearing turns the plan about the origin by the change less whole right angles.
+
+    Against HA's Vincenty, which rounds to whole millimetres: every corner keeps
+    its distance to the origin and moves over the chord 2 d sin(turn / 2). On the
+    lattice the rooms keep their shared walls and their size, and the old bearing
+    brings back the same coordinates, bit for bit, also after JSON.
+    """
+    origin = lonlat(0, 0)
+    old = SiteFrame(origin, old_deg, METRIC.lattice_unit_m)
+    new = SiteFrame(origin, new_deg, METRIC.lattice_unit_m)
+    kitchen, hall = old.to_polygon(KITCHEN), old.to_polygon(HALL)
+
+    kitchen_after, hall_after = old.realigned(kitchen, new), old.realigned(hall, new)
+
+    for before, after in ((kitchen, kitchen_after), (hall, hall_after)):
+        for corner, moved in zip(before["coordinates"][0], after["coordinates"][0], strict=True):
+            radius_m = _metres_between(origin, corner)
+            assert _metres_between(origin, moved) == pytest.approx(radius_m, abs=0.0015)
+            chord_m = 2 * radius_m * math.sin(math.radians(abs(turn_deg)) / 2)
+            assert _metres_between(corner, moved) == pytest.approx(chord_m, abs=0.0015)
+    read_kitchen, read_hall = new.snap(kitchen_after), new.snap(hall_after)
+    assert shared_edge_length(read_kitchen, read_hall) == shared_edge_length(KITCHEN, HALL) == 280
+    assert net_area(read_hall, None, 2, 6) == net_area(HALL, None, 2, 6)
+    assert new.realigned(json.loads(json.dumps(hall_after)), old) == hall
+
+
+def test_realigned_plan_turns_clockwise_and_moves_with_the_origin() -> None:
+    """Test one corner by hand: 10 m north of the origin, 1 degree on, then 3 m east and 4 m north.
+
+    10 sin 1 = 0.17452 m east and 10 cos 1 = 9.99848 m north; 1e-9 degrees is 0.1 mm.
+    """
+    old = SiteFrame(lonlat(0, 0), 0.0, METRIC.lattice_unit_m)
+    turned = SiteFrame(lonlat(0, 0), 1.0, METRIC.lattice_unit_m)
+    moved = SiteFrame(lonlat(3, 4), 0.0, METRIC.lattice_unit_m)
+    room = old.to_polygon([[(400, 0), (800, 0), (800, -400), (400, -400)]])
+
+    assert old.realigned(room, turned)["coordinates"][0][0] == pytest.approx(
+        lonlat(0.17452, 9.99848), abs=1e-9
+    )
+    assert old.realigned(room, moved)["coordinates"][0][0] == pytest.approx(lonlat(3, 14), abs=1e-9)
+
+
 def _ring(*corners: tuple[float, float]) -> list[list[float]]:
     """Return a closed ring through corners given in metres from the origin."""
     return [lonlat(x, y) for x, y in (*corners, corners[0])]

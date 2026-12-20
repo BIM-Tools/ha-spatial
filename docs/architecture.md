@@ -61,6 +61,24 @@ flowchart LR
 - The concepts follow the W3C Building Topology Ontology (BOT); the feed marks each footprint as
   `bot:Space` and conforms to JSON-FG.
 
+## Changing the alignment
+
+Footprints are stored in WGS84 but belong to the lattice of the site frame. A write that
+changes the frame therefore takes the plan along, instead of reading the old coordinates on a
+new lattice:
+
+- A new `bearing_deg`, or an `origin` given in the write, rewrites every stored footprint and
+  the stored outline in the same change: each corner keeps its lattice point
+  (`SiteFrame.realigned` in `geometry.py`). Sizes, shared walls and the relation to the outline
+  are unchanged, and nothing is rounded again.
+- The plan shifts with the origin and turns about it with the bearing. Whole right angles are
+  left out of the turn, so facing another wall of the same building keeps the plan in place and
+  a plan never turns more than 45 degrees.
+- Shapes sent in the same change are stored as sent. Writing the old bearing and origin back
+  restores the stored coordinates; that is how a client undoes it.
+- Every moved footprint gets a new `rev`, so a write based on the old positions that sends its
+  expected revs is refused with `conflict`.
+
 ## Repository layout
 
 | Path | Content |

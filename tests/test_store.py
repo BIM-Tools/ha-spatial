@@ -11,7 +11,7 @@ from pytest_homeassistant.typing import WebSocketGenerator
 
 from custom_components.spatial.const import DOMAIN, EVENT_SPATIAL_UPDATED
 
-from .common import call, lonlat, rect, set_frame, setup_entry
+from .common import FRAME, call, lonlat, rect, set_frame, setup_entry
 
 
 @pytest.fixture(autouse=True)
@@ -205,11 +205,15 @@ async def test_new_writes_are_saved_complete(
 async def test_rev_follows_content(
     hass: HomeAssistant, hass_ws_client: WebSocketGenerator, setup_integration: MockConfigEntry
 ) -> None:
-    """Test a rev changes with its own content only, and survives a reload."""
+    """Test a rev changes with its own content only, and survives a reload.
+
+    A new bearing turns the plan, so it is new content for every footprint too.
+    """
     client = await hass_ws_client(hass)
     await call(
         client,
         type="spatial/area/update_geometries",
+        site=FRAME,
         areas={"kitchen": rect(0, 0, 4, 3), "hallway": rect(4, 0, 6, 3)},
     )
     area_revs, site_rev = await _revs(client)
@@ -221,13 +225,13 @@ async def test_rev_follows_content(
     assert changed_area_revs["hallway"] == area_revs["hallway"]
     assert unchanged_site_rev == site_rev
 
-    await call(client, type="spatial/site/update", bearing_deg=15.0)
-    same_area_revs, changed_site_rev = await _revs(client)
-    assert same_area_revs == changed_area_revs
-    assert changed_site_rev != site_rev
-
     await call(client, type="spatial/area/update_geometries", areas={"kitchen": rect(0, 0, 4, 3)})
     assert (await _revs(client))[0] == area_revs
+
+    await call(client, type="spatial/site/update", bearing_deg=15.0)
+    turned_area_revs, changed_site_rev = await _revs(client)
+    assert all(turned_area_revs[area_id] != rev for area_id, rev in area_revs.items())
+    assert changed_site_rev != site_rev
 
     revs_before_reload = await _revs(client)
     assert await hass.config_entries.async_reload(setup_integration.entry_id)
