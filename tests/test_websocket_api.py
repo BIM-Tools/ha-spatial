@@ -5,10 +5,12 @@ from typing import Any
 from unittest.mock import ANY, patch
 
 import pytest
+from homeassistant.const import EVENT_CORE_CONFIG_UPDATE
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers import area_registry as ar
 from homeassistant.helpers import floor_registry as fr
 from homeassistant.util import dt as dt_util
+from homeassistant.util.unit_system import US_CUSTOMARY_SYSTEM
 from pytest_homeassistant.common import (
     MockConfigEntry,
     MockUser,
@@ -276,6 +278,39 @@ async def test_registry_removal_drops_spatial_data(
     msg = await call(client, type="spatial/geojson")
     [feature] = msg["result"]["features"]
     assert feature["properties"]["base_m"] == 3.0
+
+
+async def test_neighbours_survive_a_unit_system_switch(
+    hass: HomeAssistant, hass_ws_client: WebSocketGenerator
+) -> None:
+    """Test rooms along the site axes keep their neighbours when the lattice goes to inches."""
+    ar.async_get(hass).async_create("Study", floor_id="ground_floor")
+    client = await hass_ws_client(hass)
+    # None of these sizes is a whole number of inches.
+    await _set_geometry(client, "kitchen", rect(0, 0, 4.1, 7.3))
+    await _set_geometry(client, "hallway", rect(4.1, 0, 8.3, 3.7))
+    await _set_geometry(client, "study", rect(4.1, 3.7, 8.3, 7.3))
+
+    async def neighbours() -> dict[str, list[str]]:
+        return {
+            area_id: (await call(client, type="spatial/area/adjacent", area_id=area_id))["result"][
+                "area_ids"
+            ]
+            for area_id in ("kitchen", "hallway", "study")
+        }
+
+    before = await neighbours()
+    assert before == {
+        "kitchen": ["hallway", "study"],
+        "hallway": ["kitchen", "study"],
+        "study": ["hallway", "kitchen"],
+    }
+
+    hass.config.units = US_CUSTOMARY_SYSTEM
+    hass.bus.async_fire(EVENT_CORE_CONFIG_UPDATE)
+    await hass.async_block_till_done()
+
+    assert await neighbours() == before
 
 
 async def test_data_survives_reload(
