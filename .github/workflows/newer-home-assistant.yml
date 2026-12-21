@@ -22,7 +22,7 @@ jobs:
           python-version: "3.14"
 
       # A pre-release in the specifier lets pip take a beta of this one package, which pins the matching homeassistant.
-      - run: pip install "pytest-homeassistant>=2026.11.0b0" home-assistant-frontend
+      - run: pip install "pytest-homeassistant[bluetooth]>=2026.11.0b0" home-assistant-frontend
 
       - run: pytest
 
