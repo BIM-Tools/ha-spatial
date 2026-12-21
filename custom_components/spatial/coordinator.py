@@ -236,16 +236,20 @@ class SpatialCoordinator:
     def _drop_unknown(self) -> None:
         """Drop the data of areas and floors removed while Spatial was not loaded.
 
-        An empty registry drops nothing: Home Assistant starts with one after a lost or
-        unreadable registry file, and that must not take the plan with it.
+        A registry that knows none of the stored ids drops nothing: Home Assistant starts
+        with a rebuilt one after a lost or unreadable registry file, and that must not take
+        the plan with it. Areas and floors are judged apart.
+
+        Known limit: a rebuilt registry that again holds one of the stored ids drops the
+        others, and a single stored area deleted while not loaded is kept.
         """
         areas, floors = ar.async_get(self.hass), fr.async_get(self.hass)
-        gone_areas = [
-            i for i in self.store.areas if areas.areas and areas.async_get_area(i) is None
-        ]
-        gone_floors = [
-            i for i in self.store.floors if floors.floors and floors.async_get_floor(i) is None
-        ]
+        gone_areas = [i for i in self.store.areas if areas.async_get_area(i) is None]
+        gone_floors = [i for i in self.store.floors if floors.async_get_floor(i) is None]
+        if len(gone_areas) == len(self.store.areas):
+            gone_areas = []
+        if len(gone_floors) == len(self.store.floors):
+            gone_floors = []
         for area_id in gone_areas:
             del self.store.areas[area_id]
         for floor_id in gone_floors:
@@ -254,7 +258,8 @@ class SpatialCoordinator:
             _LOGGER.warning(
                 "Dropped the data of removed areas %s and floors %s", gone_areas, gone_floors
             )
-            self._changed()
+            # Nothing listens yet and the footprints were just cleared: only save.
+            self.store.async_schedule_save()
 
     async def async_teardown(self) -> None:
         """Stop following the registries and write pending changes."""

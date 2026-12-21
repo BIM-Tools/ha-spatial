@@ -289,6 +289,7 @@ async def test_removal_while_not_loaded_drops_spatial_data_at_the_next_start(
     await _set_geometry(client, "kitchen", rect(0, 0, 4, 3))
     await _set_geometry(client, "hallway", rect(4, 0, 6, 3))
     await call(client, type="spatial/floor/update", floor_id="first_floor", elevation_m=9)
+    await call(client, type="spatial/floor/update", floor_id="ground_floor", elevation_m=0)
     entry_id = setup_integration.entry_id
 
     assert await hass.config_entries.async_unload(entry_id)
@@ -306,29 +307,36 @@ async def test_removal_while_not_loaded_drops_spatial_data_at_the_next_start(
     assert await hass.config_entries.async_unload(entry_id)
     stored = hass_storage[DOMAIN]["data"]
     assert list(stored["areas"]) == ["hallway"]
-    assert stored["floors"] == {}
+    assert list(stored["floors"]) == ["ground_floor"]
 
 
-async def test_an_empty_registry_drops_no_spatial_data(
+async def test_a_rebuilt_registry_drops_no_spatial_data(
     hass: HomeAssistant,
     hass_ws_client: WebSocketGenerator,
     hass_storage: dict[str, Any],
     setup_integration: MockConfigEntry,
 ) -> None:
-    """Test a registry without any area, as after a lost registry file, keeps the plan."""
+    """Test a registry that knows none of the stored ids, as after a lost file, keeps the plan."""
     client = await hass_ws_client(hass)
     await _set_geometry(client, "kitchen", rect(0, 0, 4, 3))
+    await call(client, type="spatial/floor/update", floor_id="first_floor", elevation_m=9)
     entry_id = setup_integration.entry_id
 
     assert await hass.config_entries.async_unload(entry_id)
-    registry = ar.async_get(hass)
-    for area_id in list(registry.areas):
-        registry.async_delete(area_id)
+    areas, floors = ar.async_get(hass), fr.async_get(hass)
+    for area_id in list(areas.areas):
+        areas.async_delete(area_id)
+    for floor_id in list(floors.floors):
+        floors.async_delete(floor_id)
+    areas.async_create("Attic")
+    floors.async_create("Roof", level=2)
     assert await hass.config_entries.async_setup(entry_id)
     await hass.async_block_till_done()
 
     assert await hass.config_entries.async_unload(entry_id)
-    assert list(hass_storage[DOMAIN]["data"]["areas"]) == ["kitchen"]
+    stored = hass_storage[DOMAIN]["data"]
+    assert list(stored["areas"]) == ["kitchen"]
+    assert list(stored["floors"]) == ["first_floor"]
 
 
 async def test_data_survives_reload(
