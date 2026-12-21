@@ -8,6 +8,7 @@ on:
   schedule:
     - cron: "0 5 * * 1"
   workflow_dispatch:
+  pull_request:  # TEMPORARY: proves the first run, removed before this leaves draft
 
 jobs:
   tests:
