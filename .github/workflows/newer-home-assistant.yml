@@ -35,6 +35,7 @@ jobs:
     env:
       HA_IMAGE_TAG: ${{ matrix.tag }}
 
+    # A copy of the steps in e2e.yml: keep the two in step.
     steps:
       - uses: actions/checkout@v5
 
