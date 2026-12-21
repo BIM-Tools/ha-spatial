@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import hashlib
+import logging
 from typing import Any, NamedTuple, TypedDict
 
 from homeassistant.components.websocket_api import ERR_INVALID_FORMAT
@@ -40,6 +41,8 @@ from .geometry import (
     validate_lattice_polygon,
 )
 from .store import AreaSpatial, Site, SpatialStore, default_origin, new_area
+
+_LOGGER = logging.getLogger(__name__)
 
 
 class SiteFrameView(TypedDict):
@@ -231,15 +234,26 @@ class SpatialCoordinator:
         ]
 
     def _drop_unknown(self) -> None:
-        """Drop the data of areas and floors removed while Spatial was not loaded."""
+        """Drop the data of areas and floors removed while Spatial was not loaded.
+
+        An empty registry drops nothing: Home Assistant starts with one after a lost or
+        unreadable registry file, and that must not take the plan with it.
+        """
         areas, floors = ar.async_get(self.hass), fr.async_get(self.hass)
-        gone_areas = [i for i in self.store.areas if areas.async_get_area(i) is None]
-        gone_floors = [i for i in self.store.floors if floors.async_get_floor(i) is None]
+        gone_areas = [
+            i for i in self.store.areas if areas.areas and areas.async_get_area(i) is None
+        ]
+        gone_floors = [
+            i for i in self.store.floors if floors.floors and floors.async_get_floor(i) is None
+        ]
         for area_id in gone_areas:
             del self.store.areas[area_id]
         for floor_id in gone_floors:
             del self.store.floors[floor_id]
         if gone_areas or gone_floors:
+            _LOGGER.warning(
+                "Dropped the data of removed areas %s and floors %s", gone_areas, gone_floors
+            )
             self._changed()
 
     async def async_teardown(self) -> None:

@@ -309,6 +309,28 @@ async def test_removal_while_not_loaded_drops_spatial_data_at_the_next_start(
     assert stored["floors"] == {}
 
 
+async def test_an_empty_registry_drops_no_spatial_data(
+    hass: HomeAssistant,
+    hass_ws_client: WebSocketGenerator,
+    hass_storage: dict[str, Any],
+    setup_integration: MockConfigEntry,
+) -> None:
+    """Test a registry without any area, as after a lost registry file, keeps the plan."""
+    client = await hass_ws_client(hass)
+    await _set_geometry(client, "kitchen", rect(0, 0, 4, 3))
+    entry_id = setup_integration.entry_id
+
+    assert await hass.config_entries.async_unload(entry_id)
+    registry = ar.async_get(hass)
+    for area_id in list(registry.areas):
+        registry.async_delete(area_id)
+    assert await hass.config_entries.async_setup(entry_id)
+    await hass.async_block_till_done()
+
+    assert await hass.config_entries.async_unload(entry_id)
+    assert list(hass_storage[DOMAIN]["data"]["areas"]) == ["kitchen"]
+
+
 async def test_data_survives_reload(
     hass: HomeAssistant, hass_ws_client: WebSocketGenerator, setup_integration: MockConfigEntry
 ) -> None:
