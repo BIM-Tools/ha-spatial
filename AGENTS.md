@@ -214,7 +214,7 @@ What is and is not checked automatically:
   edge and one corner drag, and nothing else of the panel.
 - Every Monday `Newer Home Assistant` runs the tests on the newest Home Assistant test package,
   betas included, and the e2e on the `stable` and `beta` images; it blocks nothing, a failed run
-  mails the maintainer. It has not run yet; check the first run.
+  mails the maintainer.
 - On a pushed `v*` tag: `Release` builds the panel and `spatial.zip` (the integration with the
   bundle and licences, version taken from the tag), then creates the release with the zip and
   the tag message as notes. The tag-push path has not run yet; check the next release.
