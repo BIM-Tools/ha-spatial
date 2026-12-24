@@ -144,6 +144,8 @@ The panel and the card should look as if they were always part of Home Assistant
 - Stable modules keep only their API guards; a change touches a module's tests only where its
   inputs or outputs changed.
 - A bug fix starts with a failing test, at the layer where the bug was.
+- Before a pull request leaves draft, delete the tests that only served the development: one
+  that cannot fail in CI, a one-time proof, or one that repeats the signal of another test.
 - No tests that read back what they just set, or that assert a mock's return value.
 - Logic sits in pure functions with plain input and output; classes hold state and call them.
   A rule testable only through the panel harness is a reason to extract it.
