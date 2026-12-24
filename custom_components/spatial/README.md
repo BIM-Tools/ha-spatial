@@ -30,7 +30,7 @@
 - `home_pin` keeps its default; no command sets it yet.
 - Each area entry and the site have a `rev`: the first 12 hex characters of the sha256 of the entry as sorted JSON. Derived, never stored; it changes exactly when the content changes, whoever changed it.
 - Names, levels and floor assignment are read from Home Assistant's registries, never copied.
-- Deleting an area or floor in Home Assistant deletes its spatial data.
+- Deleting an area or floor in Home Assistant deletes its spatial data; the data of one deleted while Spatial was not loaded is dropped at the next start, unless that registry knows none of the stored ids (a lost registry file must not take the plan with it).
 - Floors without data stack 3 m per level.
 - Site centre: the middle of the bounding box of all footprints, computed on every read; else the building outline, else the home location. The bearing is null until the first Align.
 - Site origin: the grid origin; the 10 cm (4 in) drawing grid runs along the site bearing from it, or north before the first Align. Set by Align, with the bearing, to the left end of the picked wall while the plan is empty; never moved automatically; the centre may move, the origin does not. The first write to a site without an origin, unless it sets one, stores the default origin: the first corner of the outline, else of the first footprint, else the home location. A site whose origin was removed reads on that default.
