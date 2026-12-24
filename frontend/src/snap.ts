@@ -175,21 +175,39 @@ function guidesAcross(axis: 0 | 1, candidates: SnapCandidates): Guide[][] {
  * across and along, then nearest along, so the corner nearest the pointer lights up; a tie keeps the
  * earlier guide and probe. An axis line counts however far along, and ranks by its corner's distance
  * along, so the nearest corner on it lights up. `probe` is the index of the probe it snaps.
+ * `acrossLimit` replaces `radius` across.
  */
-function nearestGuide(tiers: Guide[][], axis: 0 | 1, probes: readonly Probe[], radius: number): { guide: Guide; probe: number } | undefined {
+function nearestGuide(
+  tiers: Guide[][],
+  axis: 0 | 1,
+  probes: readonly Probe[],
+  radius: number,
+  acrossLimit = radius,
+): { guide: Guide; probe: number } | undefined {
   for (const guides of tiers) {
     let best: { guide: Guide; probe: number; across: number; along: number } | undefined;
     probes.forEach(({ value, along: span }, probe) => {
       for (const guide of guides) {
         const across = Math.abs(value - guide.value);
         const along = gapBetween("reach" in guide ? guide.reach : spanAt(guide.through[otherAxis(axis)]), span);
-        if (across > radius || ("reach" in guide && along > radius)) continue;
+        if (across > acrossLimit || ("reach" in guide && along > radius)) continue;
         if (!best || across < best.across || (across === best.across && along < best.along)) best = { guide, probe, across, along };
       }
     });
     if (best) return best;
   }
   return undefined;
+}
+
+/**
+ * Custom. The wall or corner of a room or the outline that lies less than one grid step from a probe
+ * already rounded to the grid, so rounding leaves no sliver; none when a probe already lies on one.
+ * Guides are whole lattice units, so "less than a step" is at most a step minus one.
+ */
+function gapGuide(candidates: SnapCandidates, axis: 0 | 1, rounded: readonly Probe[], options: SnapOptions) {
+  const walls = guidesAcross(axis, candidates).slice(0, 2);
+  const hit = nearestGuide(walls, axis, rounded, options.radius, options.gridUnits - 1);
+  return hit && hit.guide.value !== rounded[hit.probe].value ? hit : undefined;
 }
 
 /**
@@ -214,7 +232,8 @@ export function snapPoint(
 /**
  * Custom. The delta for a room, given by its rings, moved by `delta`: per axis, the guide nearest
  * any moved corner (tier, then distance, as in `snapLine`) sets the delta; an axis without one moves
- * by whole grid steps, so the room keeps its offset to the grid. A room pushed into a corner thus
+ * by whole grid steps, so the room keeps its offset to the grid, unless that leaves a corner under one
+ * step from a wall (`gapGuide`). A room pushed into a corner thus
  * rests against both walls. Then the move stops at the outline and the neighbours (`stopMoveAtWalls`),
  * with Alt too.
  * `sources` is what lights up, as in `snapPoint`.
@@ -241,8 +260,11 @@ function alignMove(
   const hits = ([0, 1] as const).map((axis) => {
     const along = otherAxis(axis);
     const probes = corners.map((corner) => ({ value: corner[axis] + delta[axis], along: spanAt(corner[along] + delta[along]) }));
-    const hit = nearestGuide(guidesAcross(axis, candidates), axis, probes, options.radius);
-    moved[axis] = hit ? hit.guide.value - corners[hit.probe][axis] + 0 : toGrid(delta[axis], options.gridUnits);
+    const stepped = toGrid(delta[axis], options.gridUnits);
+    const hit =
+      nearestGuide(guidesAcross(axis, candidates), axis, probes, options.radius) ??
+      gapGuide(candidates, axis, probes.map((probe, index) => ({ ...probe, value: corners[index][axis] + stepped })), options);
+    moved[axis] = hit ? hit.guide.value - corners[hit.probe][axis] + 0 : stepped;
     return hit;
   });
   const sources = hits.map((hit, axis) => {
@@ -261,15 +283,19 @@ function landOn(
   along: readonly [number, number],
 ): { value: number; guide?: Guide } {
   if (options.free) return { value: whole(value) };
-  const hit = nearestGuide(guidesAcross(axis, candidates), axis, [{ value, along }], options.radius);
-  return hit ? { value: hit.guide.value, guide: hit.guide } : { value: toGrid(value, options.gridUnits) };
+  const rounded = toGrid(value, options.gridUnits);
+  const hit =
+    nearestGuide(guidesAcross(axis, candidates), axis, [{ value, along }], options.radius) ??
+    gapGuide(candidates, axis, [{ value: rounded, along }], options);
+  return hit ? { value: hit.guide.value, guide: hit.guide } : { value: rounded };
 }
 
 /**
  * Custom. Where a line across `axis` at `value`, spanning `along` on the other axis, lands: on the
  * nearest guide within `radius` (`guidesAcross`), a room's before the outline's before an axis line's
  * (`withAxisLinesThrough`) before the map building's; a wall or corner counts only where it comes within
- * `radius` of `along`, an axis line however far along. Else on a grid line; with `free` on the lattice.
+ * `radius` of `along`, an axis line however far along. Else on a grid line, or on a wall or corner less
+ * than a step from that line (`gapGuide`); with `free` on the lattice.
  * Walls at other angles never count, their corners do.
  */
 export function snapLine(

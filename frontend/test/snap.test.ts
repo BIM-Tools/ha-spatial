@@ -113,6 +113,40 @@ test.each<[string, () => unknown, unknown]>([
   expect(snap()).toEqual(expected);
 });
 
+// A room with its right wall at x 1, and one with its right wall on the grid, at x 0.
+const OFF_GRID = candidatesOf(FRAME, [shapeOf(boxRing(-40, 0, 1, 40))], undefined);
+const ON_GRID = candidatesOf(FRAME, [shapeOf(boxRing(-40, 0, 0, 40))], undefined);
+const WALL_AT_1: LatticeEdge = [
+  [1, 0],
+  [1, 40],
+];
+// A second wall one unit right of the grid line at 4, and the same wall as the map's building and as an axis line.
+const BOTH_SIDES = candidatesOf(FRAME, [shapeOf(boxRing(-40, 0, 0, 40)), shapeOf(boxRing(5, 0, 40, 40))], undefined);
+const MAP_AT_1 = candidatesOf(FRAME, [], undefined, shapeOf(boxRing(-40, 0, 1, 40)));
+
+test.each<[string, SnapCandidates, number, number, SnapSource[]]>([
+  ["closes a gap under one grid step", OFF_GRID, 5.1, 1, [wall(WALL_AT_1)]],
+  ["closes it onto the outline", candidatesOf(FRAME, [], shapeOf(boxRing(-40, 0, 1, 40))), 5.1, 1, [wall(WALL_AT_1)]],
+  ["keeps a gap of one grid step", ON_GRID, 4.4, 4, []],
+  ["stays on a wall the grid puts it on", BOTH_SIDES, -3.9, -4, []],
+  ["does not close onto the map building", MAP_AT_1, 5.1, 4, []],
+  ["does not close onto an axis line", withAxisLinesThrough(candidatesOf(FRAME, [], undefined), [[1, 0]]), 5.1, 4, []],
+])("snapLine off a guide %s", (_name, candidates, value, expected, sources) => {
+  expect(snapLine(value, 0, candidates, OPTIONS, [17, 17])).toEqual({ value: expected, sources });
+});
+
+// The room's left corners lie at x 4.
+test.each<[string, SnapCandidates, number, SnapSource[]]>([
+  ["closes a gap under one grid step", OFF_GRID, -3, [wall(WALL_AT_1)]],
+  ["keeps a gap of one grid step", ON_GRID, 0, []],
+])("snapMove %s", (_name, candidates, moved, sources) => {
+  expect(snapMove([boxRing(4, 8, 12, 16)], [0.4, 0], candidates, OPTIONS)).toEqual({ delta: [moved, 0], sources });
+});
+
+test("Alt leaves a gap under one grid step", () => {
+  expect(snapLine(5.1, 0, OFF_GRID, FREE, [17, 17])).toEqual({ value: 5, sources: [] });
+});
+
 // Two rooms that meet along y 17 to 40 at x 17, so their walls make an inner corner at [17, 17].
 const BESIDE = candidatesOf(FRAME, [shapeOf(boxRing(17, -40, 40, 40)), shapeOf(boxRing(-40, 17, 17, 40))], undefined);
 const BESIDE_LEFT: LatticeEdge = [
