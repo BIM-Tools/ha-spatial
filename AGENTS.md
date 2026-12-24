@@ -50,7 +50,7 @@ Change these only through an issue that names the reason.
 | Measurement | In the integration, in one fixed site frame (local tangent plane, exact WGS84 radii); never UTM, national grids, Mercator or screen space |
 | Footprint | One area has at most one `Polygon`, inner rings (holes) allowed; no MultiPolygon, its parts cannot carry identity |
 | Rooms across floors | `floors_up` per area: the Home Assistant floor is the main and lowest floor; the room occupies the floors above it, contiguous |
-| Adjacency | Derived from shared edges, outer and inner rings, on every floor a room occupies; room edges are wall axes, compared exactly on the lattice; never stored |
+| Adjacency | Derived from shared edges, outer and inner rings, on every floor a room occupies; room edges are wall axes, compared exactly on the lattice, so on a slanted wall both rooms have a corner where they meet; never stored |
 | Address search | The backend may call OpenStreetMap Nominatim only on an explicit search; country geocoders and authoritative outlines stay outside the integration; the server is the one option, default OpenStreetMap's public server |
 | Home location | The panel may offer the picked building's middle as Home Assistant's home; nothing is remembered; a move changes latitude and longitude only, through core config, and can be undone |
 | Units | Display follows Home Assistant's unit system; storage stays metric WGS84 |
