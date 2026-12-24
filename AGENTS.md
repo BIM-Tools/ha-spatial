@@ -144,6 +144,8 @@ The panel and the card should look as if they were always part of Home Assistant
 - Stable modules keep only their API guards; a change touches a module's tests only where its
   inputs or outputs changed.
 - A bug fix starts with a failing test, at the layer where the bug was.
+- Before a pull request leaves draft, delete the tests that only served the development: one
+  that cannot fail in CI, a one-time proof, or one that repeats the signal of another test.
 - No tests that read back what they just set, or that assert a mock's return value.
 - Logic sits in pure functions with plain input and output; classes hold state and call them.
   A rule testable only through the panel harness is a reason to extract it.
@@ -166,6 +168,9 @@ The panel and the card should look as if they were always part of Home Assistant
 - Every code file opens with a one-line header saying why it exists, not what it contains:
   the module docstring in Python, a `//` comment in TypeScript and JavaScript, a `#` comment
   in YAML, Dockerfiles and shell scripts. JSON is exempt.
+- Docs hold only what a reader acts on or would get wrong without it, as list items and table
+  rows; fragments are fine. Prose only in the user guide and the introduction of a README.
+  Never a summary of what a file, function or change contains.
 - Each part has one README: why it exists, how to use it, its architecture in lists and
   tables. The only other Markdown files are the user guide and the architecture in `docs/`.
 - Never add a `CLAUDE.md`, `.claude/CLAUDE.md` or `CLAUDE.local.md`: Claude Code then stops
@@ -212,6 +217,8 @@ What is and is not checked automatically:
 - `E2E` runs on the same triggers but is not a required check yet: it covers two rooms drawn
   with the mouse in the panel of a fresh Home Assistant, the second snapped to the first, and one
   edge and one corner drag, and nothing else of the panel.
+- `Newer Home Assistant`, Mondays, not required: tests on the newest test package (betas
+  included), e2e on the `stable` and `beta` images.
 - On a pushed `v*` tag: `Release` builds the panel and `spatial.zip` (the integration with the
   bundle and licences, version taken from the tag), then creates the release with the zip and
   the tag message as notes. The tag-push path has not run yet; check the next release.

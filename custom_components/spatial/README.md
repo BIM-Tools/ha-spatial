@@ -30,7 +30,7 @@
 - `home_pin` keeps its default; no command sets it yet.
 - Each area entry and the site have a `rev`: the first 12 hex characters of the sha256 of the entry as sorted JSON. Derived, never stored; it changes exactly when the content changes, whoever changed it.
 - Names, levels and floor assignment are read from Home Assistant's registries, never copied.
-- Deleting an area or floor in Home Assistant deletes its spatial data.
+- Deleting an area or floor in Home Assistant deletes its spatial data; the data of one deleted while Spatial was not loaded is dropped at the next start, unless that registry knows none of the stored ids (a lost registry file must not take the plan with it).
 - Floors without data stack 3 m per level.
 - Site centre: the middle of the bounding box of all footprints, computed on every read; else the building outline, else the home location. The bearing is null until the first Align.
 - Site origin: the grid origin; the 10 cm (4 in) drawing grid runs along the site bearing from it, or north before the first Align. Set by Align, with the bearing, to the left end of the picked wall while the plan is empty; never moved automatically; the centre may move, the origin does not. The first write to a site without an origin, unless it sets one, stores the default origin: the first corner of the outline, else of the first footprint, else the home location. A site whose origin was removed reads on that default.
@@ -81,7 +81,7 @@
   expected rev no longer matches; the message lists the area ids and `site`), `search_failed` (the search server could not be reached or gave no usable answer; the message says which, so a client can offer to try again), `unauthorized`.
 - `spatial/address/search` sends the query to the address search server (see Options), one request per second at most across the integration (a search waits for the previous one), with Home Assistant's language and an identifying user agent; see [Privacy](../../README.md#privacy).
 - Options (Settings > Devices & services > Spatial > Configure): a link to the editor and `address_search_server`, default `https://nominatim.openstreetmap.org`, read on every search, so a change needs no restart. It takes https, or plain http only for a host on the local network: a private, loopback or link-local IP address, a name ending in `.local`, or a single-label name. Names are judged by their form, not by what they resolve to. OpenStreetMap's usage policy asks that the server can be changed without a software update.
-- Event `spatial_updated` fires after every change, including every floor registry change (it can change the floors a room occupies); non-admin users follow it through `spatial/subscribe`.
+- Event `spatial_updated` fires after every change, including every area and floor registry change (a room reads its name and floor from the registry, and a floor change can change the floors a room occupies); non-admin users follow it through `spatial/subscribe`.
 
 ### Compatibility
 

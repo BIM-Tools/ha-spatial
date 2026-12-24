@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import hashlib
+import logging
 from typing import Any, NamedTuple, TypedDict
 
 from homeassistant.components.websocket_api import ERR_INVALID_FORMAT
@@ -40,6 +41,8 @@ from .geometry import (
     validate_lattice_polygon,
 )
 from .store import AreaSpatial, Site, SpatialStore, default_origin, new_area
+
+_LOGGER = logging.getLogger(__name__)
 
 
 class SiteFrameView(TypedDict):
@@ -223,11 +226,40 @@ class SpatialCoordinator:
         """Load stored data and follow registry removals and core config changes."""
         await self.store.async_load()
         self._footprints.clear()
+        self._drop_unknown()
         self._unsubscribe = [
             self.hass.bus.async_listen(ar.EVENT_AREA_REGISTRY_UPDATED, self._async_area_updated),
             self.hass.bus.async_listen(fr.EVENT_FLOOR_REGISTRY_UPDATED, self._async_floor_updated),
             self.hass.bus.async_listen(EVENT_CORE_CONFIG_UPDATE, self._async_core_config_updated),
         ]
+
+    def _drop_unknown(self) -> None:
+        """Drop the data of areas and floors removed while Spatial was not loaded.
+
+        A registry that knows none of the stored ids drops nothing: Home Assistant starts
+        with a rebuilt one after a lost or unreadable registry file, and that must not take
+        the plan with it. Areas and floors are judged apart.
+
+        Known limit: a rebuilt registry that again holds one of the stored ids drops the
+        others, and a single stored area deleted while not loaded is kept.
+        """
+        areas, floors = ar.async_get(self.hass), fr.async_get(self.hass)
+        gone_areas = [i for i in self.store.areas if areas.async_get_area(i) is None]
+        gone_floors = [i for i in self.store.floors if floors.async_get_floor(i) is None]
+        if len(gone_areas) == len(self.store.areas):
+            gone_areas = []
+        if len(gone_floors) == len(self.store.floors):
+            gone_floors = []
+        for area_id in gone_areas:
+            del self.store.areas[area_id]
+        for floor_id in gone_floors:
+            del self.store.floors[floor_id]
+        if gone_areas or gone_floors:
+            _LOGGER.warning(
+                "Dropped the data of removed areas %s and floors %s", gone_areas, gone_floors
+            )
+            # Nothing listens yet and the footprints were just cleared: only save.
+            self.store.async_schedule_save()
 
     async def async_teardown(self) -> None:
         """Stop following the registries and write pending changes."""
@@ -238,10 +270,15 @@ class SpatialCoordinator:
 
     @callback
     def _async_area_updated(self, event: Event[ar.EventAreaRegistryUpdatedData]) -> None:
-        """Drop the footprint of a removed area."""
+        """Drop the footprint of a removed area; announce every area change.
+
+        A room's name and floor come from the area registry.
+        """
         if event.data["action"] == "remove" and event.data["area_id"] in self.store.areas:
             del self.store.areas[event.data["area_id"]]
             self._changed()
+        else:
+            self.hass.bus.async_fire(EVENT_SPATIAL_UPDATED)
 
     @callback
     def _async_floor_updated(self, event: Event[fr.EventFloorRegistryUpdatedData]) -> None:

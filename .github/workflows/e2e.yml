@@ -15,6 +15,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 15
 
+    # newer-home-assistant.yml copies these steps: keep the two in step.
     steps:
       - uses: actions/checkout@v5
 

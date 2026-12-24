@@ -339,6 +339,67 @@ async def test_rooms_sharing_corners_on_a_slanted_wall_are_neighbours(
     assert await kitchen_neighbours() == ["hallway"]
 
 
+async def test_removal_while_not_loaded_drops_spatial_data_at_the_next_start(
+    hass: HomeAssistant,
+    hass_ws_client: WebSocketGenerator,
+    hass_storage: dict[str, Any],
+    setup_integration: MockConfigEntry,
+) -> None:
+    """Test an area or floor deleted while Spatial is not loaded loses its data at setup."""
+    client = await hass_ws_client(hass)
+    await _set_geometry(client, "kitchen", rect(0, 0, 4, 3))
+    await _set_geometry(client, "hallway", rect(4, 0, 6, 3))
+    await call(client, type="spatial/floor/update", floor_id="first_floor", elevation_m=9)
+    await call(client, type="spatial/floor/update", floor_id="ground_floor", elevation_m=0)
+    entry_id = setup_integration.entry_id
+
+    assert await hass.config_entries.async_unload(entry_id)
+    ar.async_get(hass).async_delete("kitchen")
+    fr.async_get(hass).async_delete("first_floor")
+    assert await hass.config_entries.async_setup(entry_id)
+    await hass.async_block_till_done()
+
+    client = await hass_ws_client(hass)
+    msg = await call(client, type="spatial/geojson")
+    assert [f["id"] for f in msg["result"]["features"]] == ["hallway"]
+    msg = await call(client, type="spatial/area/adjacent", area_id="hallway")
+    assert msg["result"] == {"area_ids": []}
+
+    assert await hass.config_entries.async_unload(entry_id)
+    stored = hass_storage[DOMAIN]["data"]
+    assert list(stored["areas"]) == ["hallway"]
+    assert list(stored["floors"]) == ["ground_floor"]
+
+
+async def test_a_rebuilt_registry_drops_no_spatial_data(
+    hass: HomeAssistant,
+    hass_ws_client: WebSocketGenerator,
+    hass_storage: dict[str, Any],
+    setup_integration: MockConfigEntry,
+) -> None:
+    """Test a registry that knows none of the stored ids, as after a lost file, keeps the plan."""
+    client = await hass_ws_client(hass)
+    await _set_geometry(client, "kitchen", rect(0, 0, 4, 3))
+    await call(client, type="spatial/floor/update", floor_id="first_floor", elevation_m=9)
+    entry_id = setup_integration.entry_id
+
+    assert await hass.config_entries.async_unload(entry_id)
+    areas, floors = ar.async_get(hass), fr.async_get(hass)
+    for area_id in list(areas.areas):
+        areas.async_delete(area_id)
+    for floor_id in list(floors.floors):
+        floors.async_delete(floor_id)
+    areas.async_create("Attic")
+    floors.async_create("Roof", level=2)
+    assert await hass.config_entries.async_setup(entry_id)
+    await hass.async_block_till_done()
+
+    assert await hass.config_entries.async_unload(entry_id)
+    stored = hass_storage[DOMAIN]["data"]
+    assert list(stored["areas"]) == ["kitchen"]
+    assert list(stored["floors"]) == ["first_floor"]
+
+
 async def test_data_survives_reload(
     hass: HomeAssistant, hass_ws_client: WebSocketGenerator, setup_integration: MockConfigEntry
 ) -> None:
