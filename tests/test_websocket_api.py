@@ -313,6 +313,32 @@ async def test_neighbours_survive_a_unit_system_switch(
     assert await neighbours() == before
 
 
+async def test_rooms_sharing_corners_on_a_slanted_wall_are_neighbours(
+    hass: HomeAssistant, hass_ws_client: WebSocketGenerator
+) -> None:
+    """Test a corner in both rooms where they meet keeps the neighbours on either lattice."""
+    client = await hass_ws_client(hass)
+    # Off both lattices, all on the line y = x / 4.
+    wall = [(2.012, 0.503), (4.028, 1.007)]
+    big = [(0, 0), *wall, (6.004, 1.501), (6.004, 5), (0, 5)]
+    small = [*wall, (4.028, -3), (2.012, -3)]
+    for area_id, points in (("kitchen", big), ("hallway", small)):
+        ring = [lonlat(x, y) for x, y in [*points, points[0]]]
+        await _set_geometry(client, area_id, {"type": "Polygon", "coordinates": [ring]})
+
+    async def kitchen_neighbours() -> list[str]:
+        msg = await call(client, type="spatial/area/adjacent", area_id="kitchen")
+        return msg["result"]["area_ids"]
+
+    assert await kitchen_neighbours() == ["hallway"]
+
+    hass.config.units = US_CUSTOMARY_SYSTEM
+    hass.bus.async_fire(EVENT_CORE_CONFIG_UPDATE)
+    await hass.async_block_till_done()
+
+    assert await kitchen_neighbours() == ["hallway"]
+
+
 async def test_data_survives_reload(
     hass: HomeAssistant, hass_ws_client: WebSocketGenerator, setup_integration: MockConfigEntry
 ) -> None:

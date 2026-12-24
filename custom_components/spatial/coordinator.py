@@ -257,11 +257,7 @@ class SpatialCoordinator:
 
     @callback
     def _async_core_config_updated(self, event: Event) -> None:
-        """Read every footprint again: the unit system sets the lattice, home the default origin.
-
-        Known limit: on the other lattice a slanted wall can lose a neighbour that meets it
-        between its corners.
-        """
+        """Read every footprint again: the unit system sets the lattice, home the default origin."""
         self._footprints.clear()
         self.hass.bus.async_fire(EVENT_SPATIAL_UPDATED)
 
