@@ -212,9 +212,8 @@ What is and is not checked automatically:
 - `E2E` runs on the same triggers but is not a required check yet: it covers two rooms drawn
   with the mouse in the panel of a fresh Home Assistant, the second snapped to the first, and one
   edge and one corner drag, and nothing else of the panel.
-- Every Monday `Newer Home Assistant` runs the tests on the newest Home Assistant test package,
-  betas included, and the e2e on the `stable` and `beta` images; it blocks nothing, a failed run
-  mails the maintainer.
+- `Newer Home Assistant`, Mondays, not required: tests on the newest test package (betas
+  included), e2e on the `stable` and `beta` images.
 - On a pushed `v*` tag: `Release` builds the panel and `spatial.zip` (the integration with the
   bundle and licences, version taken from the tag), then creates the release with the zip and
   the tag message as notes. The tag-push path has not run yet; check the next release.
