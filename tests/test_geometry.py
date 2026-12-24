@@ -5,6 +5,7 @@ import math
 import random
 from fractions import Fraction
 from pathlib import Path
+from typing import Any
 
 import pytest
 from homeassistant.util.location import vincenty
@@ -26,6 +27,7 @@ from custom_components.spatial.geometry import (
 from .common import lonlat, rect
 
 RING_TABLE = Path(__file__).parents[1] / "frontend" / "test" / "rings.json"
+FLOOR_TABLE = RING_TABLE.with_name("floor.json")
 METRIC = METRIC_GRID
 US = US_CUSTOMARY_GRID
 
@@ -216,6 +218,21 @@ def test_net_area_of_rooms_shrunk_by_hand(
 ) -> None:
     """Test against rooms shrunk by hand: 5 cm off interior axes, 15 cm off outline axes."""
     assert net_area(room, outline, 5, 15) == expected_units
+
+
+@pytest.mark.parametrize(
+    "row",
+    [row for row in json.loads(FLOOR_TABLE.read_text()) if row["floor"]],
+    ids=lambda row: row["name"],
+)
+def test_net_area_is_left_wherever_the_panel_finds_floor(row: dict[str, Any]) -> None:
+    """Test the rooms the panel keeps have a net area, from the table its floor check reads."""
+    rings, outline = (
+        [[(x, y) for x, y in corners] for corners in row.get(key, [])]
+        for key in ("rings", "outline")
+    )
+    interior, exterior = METRIC.interior_inset_units, METRIC.exterior_inset_units
+    assert net_area(rings, outline or None, interior, exterior) > 0
 
 
 def test_net_area_on_the_inch_lattice() -> None:

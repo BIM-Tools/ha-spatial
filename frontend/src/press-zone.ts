@@ -1,9 +1,8 @@
 // Decides what a press at the pointer will do, so the cursor, the hint, the touch label and the drag cannot disagree.
 
 import booleanPointInPolygon from "@turf/boolean-point-in-polygon";
-import { type Pixel, resizeCursor } from "./edge-drag";
-import type { Rings } from "./lattice";
-import { type Side, sidesOf } from "./room-push";
+import { type Pixel, resizeCursor, toSegment } from "./edge-drag";
+import { type Rings, type Side, sidesOf } from "./lattice";
 import type { LatticePoint } from "./site-frame";
 
 export type PressZone =
@@ -36,13 +35,6 @@ const TOUCH = { inside: 22, outside: 22, addTo: 46 };
 // Within this inside any wall a drag still draws, so the next room can start on a neighbour.
 const DRAW_DEPTH = 12;
 
-const toSegment = (pixel: Pixel, from: Pixel, to: Pixel) => {
-  const [dx, dy] = [to.x - from.x, to.y - from.y];
-  const squared = dx * dx + dy * dy;
-  const along = squared ? Math.min(Math.max(((pixel.x - from.x) * dx + (pixel.y - from.y) * dy) / squared, 0), 1) : 0;
-  return Math.hypot(pixel.x - (from.x + along * dx), pixel.y - (from.y + along * dy));
-};
-
 const isAlongAxis = ({ from, to }: Side) => from[0] === to[0] || from[1] === to[1];
 
 /** Custom. The selected room's handles, then its add band, then draw near or off any wall, then move or pan. */
@@ -73,8 +65,9 @@ export function zoneAt({ pixel, coarse, rooms, selected, addBand, project }: Zon
     if (addBand && !inside && away > reach.outside && away <= reach.addTo) return { kind: "add", areaId: selected };
   }
 
-  const [areaId, rings] = [...rooms].find(([, shape]) => isInside(shape)) ?? [];
-  if (areaId === undefined || wallsOf(rings!).some(({ distance }) => distance <= DRAW_DEPTH)) return { kind: "draw" };
+  // Stored rooms may overlap; the selected one is then the one to move.
+  const areaId = room && isInside(room) ? selected : [...rooms].find(([, shape]) => isInside(shape))?.[0];
+  if (areaId === undefined || wallsOf(rooms.get(areaId)!).some(({ distance }) => distance <= DRAW_DEPTH)) return { kind: "draw" };
   return { kind: areaId === selected ? "move" : "pan", areaId };
 }
 

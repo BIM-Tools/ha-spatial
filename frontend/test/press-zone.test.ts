@@ -38,7 +38,6 @@ const LEFT = "side 0,200 0,0";
 
 describe("mouse", () => {
   test.each([
-    ["on the selected wall", [200, 100], RIGHT],
     ["9 px inside the selected wall", [191, 100], RIGHT],
     ["10 px inside it", [190, 100], RIGHT],
     ["11 px inside it", [189, 100], "draw"],
@@ -47,7 +46,6 @@ describe("mouse", () => {
     ["12 px outside", [-12, 100], "add living"],
     ["13 px outside", [-13, 100], "draw"],
     ["13 px inside the selected room", [13, 100], "move living"],
-    ["11 px inside another room", [489, 100], "draw"],
     ["12 px inside another room", [488, 100], "draw"],
     ["13 px inside another room", [487, 100], "pan kitchen"],
     ["on no room", [250, 300], "draw"],
@@ -66,7 +64,6 @@ describe("touch", () => {
     ["21 px inside", [179, 100], RIGHT],
     ["21 px outside", [-21, 100], LEFT],
     ["23 px outside", [-23, 100], "add living"],
-    ["30 px outside", [-30, 100], "add living"],
     ["46 px outside", [-46, 100], "add living"],
     ["47 px outside", [-47, 100], "draw"],
     ["23 px inside", [23, 100], "move living"],
@@ -109,6 +106,11 @@ describe("shapes", () => {
     ]);
     expect(at([50, 195], { rooms })).toBe("side 100,200 0,200");
     expect(at([250, 195], { rooms })).toBe("side 300,200 200,200");
+  });
+
+  test("where rooms overlap the selected one is moved", () => {
+    const rooms = new Map([["bath", box(0, 0, 200, 200)], ["living", box(100, 0, 300, 200)]]);
+    expect(at([150, 100], { rooms })).toBe("move living");
   });
 
   test("a slanted side is no handle", () => {

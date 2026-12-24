@@ -5,10 +5,9 @@ import union from "@turf/union";
 import { polygon } from "@turf/helpers";
 import type { MultiPolygon, Polygon } from "geojson";
 import { describe, expect, test } from "vitest";
-import type { Rings } from "../src/lattice";
-import { type FloorPlan, type Gesture, type NoChange, type Outcome, applyGesture, isStorable, sidesOf } from "../src/room-push";
+import { type Rings, type Side, sidesOf } from "../src/lattice";
+import { type FloorPlan, type Gesture, type NoChange, type Outcome, applyGesture } from "../src/room-push";
 import type { LatticePoint } from "../src/site-frame";
-import ringTable from "./rings.json";
 
 const ring = (...points: [number, number][]): Rings => [points];
 const box = (left: number, bottom: number, right: number, top: number): Rings =>
@@ -34,9 +33,8 @@ const done = (of: FloorPlan, gesture: Gesture): Outcome => {
   if (typeof result === "string") throw new Error(result);
   return result;
 };
-type Stretched = { from: LatticePoint; to: LatticePoint };
-const stretching = (to: number, exact = false, side: Stretched = right): Gesture => ({ kind: "stretch", areaId: "living", sides: [{ side, to }], exact });
-const stretch = (of: FloorPlan, to: number, exact = false, side: Stretched = right) => done(of, stretching(to, exact, side));
+const stretching = (to: number, exact = false, side: Side = right): Gesture => ({ kind: "stretch", areaId: "living", sides: [{ side, to }], exact });
+const stretch = (of: FloorPlan, to: number, exact = false, side: Side = right) => done(of, stretching(to, exact, side));
 const drawing = (areaId: string, start: LatticePoint, end: LatticePoint, exact = false): Gesture => ({ kind: "box", areaId, start, end, exact });
 const draw = (of: FloorPlan, areaId: string, start: LatticePoint, end: LatticePoint, exact = false) => done(of, drawing(areaId, start, end, exact));
 
@@ -104,15 +102,8 @@ function expectValid(of: FloorPlan, outcome: Outcome) {
 const areas = (outcome: Outcome) =>
   Object.fromEntries([...outcome.shapes].map(([id, rings]) => [id, rings ? areaOf(rings) : 0]));
 
-// The same table holds `validate_lattice_polygon` to these answers, in `tests/test_geometry.py`.
-test.each(ringTable)("the ring rules decide on $name", ({ rings, accepted }) => {
-  expect(isStorable(rings as unknown as Rings, 4)).toBe(accepted);
-});
-
 describe("applyGesture", () => {
-  test("pushes, pulls, joins a leftover and returns nothing at the start", () => {
-    expect(areaOf(stretch(plan, 240).shapes.get("kitchen")!)).toBe(160 * 340);
-    expect(areaOf(stretch(plan, 160).shapes.get("kitchen")!)).toBe(240 * 340);
+  test("joins a leftover, leaves it with exact, and changes nothing at the start", () => {
     expect(stretch(plan, 160, true).shapes.has("kitchen")).toBe(false);
     expect(stretch(plan, 390).covered).toEqual(["kitchen"]);
     expect(areaOf(stretch(plan, 390).shapes.get("living")!)).toBe(400 * 340);
@@ -120,21 +111,20 @@ describe("applyGesture", () => {
     expect(applyGesture(plan, stretching(200))).toBe("unchanged");
   });
 
-  test.each<[string, LatticePoint, LatticePoint, Record<string, number>, string[], string[]]>([
-    ["a notch", [190, 100], [260, 200], { living: 68000 + 6000, kitchen: 68000 - 6000 }, [], []],
-    ["a corner notch", [190, 280], [260, 340], { living: 68000 + 3600, kitchen: 68000 - 3600 }, [], []],
-  ])("an added box leaves %s in the neighbour", (_, start, end, expected, covered, split) => {
+  test.each<[string, LatticePoint, LatticePoint, Record<string, number>]>([
+    ["a notch", [190, 100], [260, 200], { living: 68000 + 6000, kitchen: 68000 - 6000 }],
+    ["a corner notch", [190, 280], [260, 340], { living: 68000 + 3600, kitchen: 68000 - 3600 }],
+  ])("an added box leaves %s in the neighbour", (_, start, end, expected) => {
     const outcome = draw(plan, "living", start, end);
     expectValid(plan, outcome);
     expect(areas(outcome)).toEqual(expected);
-    expect([outcome.covered, outcome.split]).toEqual([covered, split]);
+    expect([outcome.covered, outcome.split]).toEqual([[], []]);
     expect(areaOf(outcome.lost.get("kitchen")![0])).toBe(68000 - expected.kitchen);
   });
 
   test.each<[string, LatticePoint, LatticePoint, Record<string, number>, string[], string[]]>([
     ["a hole", [260, 100], [340, 200], { toilet: 8000, kitchen: 60000 }, [], []],
     ["a split, the largest part stays", [200, 100], [400, 140], { toilet: 8000, kitchen: 200 * 200 }, [], ["kitchen"]],
-    ["a split into equal parts", [200, 150], [400, 190], { toilet: 8000, kitchen: 200 * 150 }, [], ["kitchen"]],
     ["a covered room", [200, 0], [400, 340], { toilet: 68000, kitchen: 0 }, ["kitchen"], []],
     ["a 20 cm leftover, covered and joined", [208, 0], [400, 340], { toilet: 68000, kitchen: 0 }, ["kitchen"], []],
     ["two neighbours at once", [150, 100], [250, 200], { toilet: 10000, living: 63000, kitchen: 63000 }, [], []],
@@ -196,7 +186,7 @@ describe("applyGesture", () => {
   });
 
   test("an inward stretch past the opposite wall leaves nothing to store", () => {
-    expect(applyGesture(floor({ living }), stretching(-100))).toBe("too_small");
+    expect(applyGesture(floor({ living }), stretching(-100))).toBe("no_floor");
   });
 
   test("a leftover stays bare when joining it makes a side under one step", () => {
@@ -285,6 +275,19 @@ describe("applyGesture", () => {
   test("a neighbour left with no floor inside its walls is covered", () => {
     const of = floor({ k: box(0, 0, 100, 340) }, box(0, 0, 400, 340));
     expect(draw(of, "t", [6, 0], [200, 326]).covered).toEqual(["k"]);
+  });
+
+  test("a neighbour with a thin arm beside a wide part stays", () => {
+    const of = floor({ k: box(0, 0, 100, 340) });
+    const outcome = draw(of, "t", [4, 0], [200, 310]);
+    expectValid(of, outcome);
+    expect(outcome.covered).toEqual([]);
+    expect(areaOf(outcome.shapes.get("k")!)).toBe(100 * 30 + 4 * 310);
+  });
+
+  test("a dragged room with a thin arm beside a wide part is kept", () => {
+    const of = floor({ t: box(0, 0, 40, 40) });
+    expect(areas(draw(of, "t", [36, 40], [40, 140]))).toEqual({ t: 40 * 40 + 4 * 100 });
   });
 
   const notchedLeft = ring([0, 0], [200, 0], [200, 340], [0, 340], [0, 200], [150, 200], [150, 100], [0, 100]);

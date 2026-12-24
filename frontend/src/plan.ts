@@ -5,7 +5,7 @@ import { polygon } from "@turf/helpers";
 import union from "@turf/union";
 import type { Polygon, Position } from "geojson";
 import type { Change } from "./history";
-import { type LatticeEdge, boundsOf, doubleArea, edgesOf, onSegment, properlyCross } from "./lattice";
+import { type LatticeEdge, areaOf, boundsOf, doubleArea, edgesOf, isSimpleRing, lengthOf, onSegment, withoutSpareCorners } from "./lattice";
 import type { LatticePoint, PlanFrame } from "./site-frame";
 import { type HassUnits, type Refusal, formatArea, formatLength } from "./units";
 
@@ -20,12 +20,11 @@ const ringToWgs84 = (frame: PlanFrame, corners: Ring): Position[] => {
   const positions = corners.map((corner) => frame.fromLattice(corner));
   return [...positions, positions[0]];
 };
-const edgeUnits = (from: LatticePoint, to: LatticePoint): number => Math.hypot(to[0] - from[0], to[1] - from[1]);
 
 /** Outer ring edge lengths in metres. */
 export function edgeLengths(frame: PlanFrame, shape: Polygon): number[] {
   const corners = outerCorners(frame, shape);
-  return corners.map((corner, index) => edgeUnits(corner, corners[(index + 1) % corners.length]) * frame.unitM);
+  return corners.map((corner, index) => lengthOf([corner, corners[(index + 1) % corners.length]]) * frame.unitM);
 }
 
 /** The counter-clockwise axis box between two lattice points, or undefined when a side is under one grid step. */
@@ -76,7 +75,7 @@ const nearAxisOf = (from: LatticePoint, to: LatticePoint, tileUnits: number): 0 
 function withoutShortEdges(corners: FloatRing, shortest: number): FloatRing {
   let ring = corners;
   for (;;) {
-    const short = ring.findIndex((corner, index) => edgeUnits(corner, ring[(index + 1) % ring.length]) < shortest);
+    const short = ring.findIndex((corner, index) => lengthOf([corner, ring[(index + 1) % ring.length]]) < shortest);
     if (short < 0 || ring.length < 3) return ring;
     ring = ring.filter((_, index) => index !== (short + 1) % ring.length);
   }
@@ -98,7 +97,7 @@ function withoutJogs(corners: FloatRing, longest: number): FloatRing {
     const at = (index: number) => corners[(index + count) % count];
     const found = corners.findIndex((from, i) => {
       const [to, before, next] = [at(i + 1), at(i - 1), at(i + 2)];
-      const [jog, p, n] = [edgeUnits(from, to), edgeUnits(before, from), edgeUnits(to, next)];
+      const [jog, p, n] = [lengthOf([from, to]), lengthOf([before, from]), lengthOf([to, next])];
       if (!jog || !p || !n || jog >= longest || skipped.has(`${from}|${to}`)) return false;
       const cross = (a: number[], b: number[]) => Math.abs(a[0] * b[1] - a[1] * b[0]);
       const [jv, pv, nv] = [[to[0] - from[0], to[1] - from[1]], [from[0] - before[0], from[1] - before[1]], [next[0] - to[0], next[1] - to[1]]];
@@ -106,7 +105,7 @@ function withoutJogs(corners: FloatRing, longest: number): FloatRing {
     });
     if (found < 0) return corners;
     const [from, to] = [at(found), at(found + 1)];
-    const pLonger = edgeUnits(at(found - 1), from) >= edgeUnits(to, at(found + 2));
+    const pLonger = lengthOf([at(found - 1), from]) >= lengthOf([to, at(found + 2)]);
     // Indices of the two corners the jog drops, and of the far corner that moves by the jog.
     const [dropped, moved, by] = pLonger
       ? [[found, found + 1], found + 2, [from[0] - to[0], from[1] - to[1]]]
@@ -116,7 +115,7 @@ function withoutJogs(corners: FloatRing, longest: number): FloatRing {
     // The moved corner's other edge must not become a jog itself, or merging cascades through real recesses.
     const movedAt = result.findIndex((c) => c[0] === corners[(moved + count) % count][0] + by[0] && c[1] === corners[(moved + count) % count][1] + by[1]);
     const rest = result[(movedAt + (pLonger ? 1 : -1) + result.length) % result.length];
-    const shortened = edgeUnits(result[movedAt], rest) < longest;
+    const shortened = lengthOf([result[movedAt], rest]) < longest;
     if (result.length < 4 || shortened || !isSimpleRing(result)) skipped.add(`${from}|${to}`);
     else corners = result;
   }
@@ -145,7 +144,7 @@ function straighten(corners: FloatRing, tileUnits: number): FloatRing {
     let [weighted, total] = [0, 0];
     for (let step = 0; step < length; step++) {
       const [from, to] = [corners[(first + step) % count], corners[(first + step + 1) % count]];
-      const edge = edgeUnits(from, to);
+      const edge = lengthOf([from, to]);
       weighted += (edge * (from[across] + to[across])) / 2;
       total += edge;
     }
@@ -166,7 +165,7 @@ const closedRing = (corners: FloatRing): Position[] => [...corners, corners[0]];
  */
 function insetShell(corners: FloatRing, distance: number): FloatRing | undefined {
   const band = (from: [number, number], to: [number, number]) => {
-    const length = edgeUnits(from, to);
+    const length = lengthOf([from, to]);
     const [nx, ny] = [((from[1] - to[1]) / length) * distance, ((to[0] - from[0]) / length) * distance];
     return polygon([closedRing([[from[0] + nx, from[1] + ny], [to[0] + nx, to[1] + ny], [to[0] - nx, to[1] - ny], [from[0] - nx, from[1] - ny]])]);
   };
@@ -179,37 +178,6 @@ function insetShell(corners: FloatRing, distance: number): FloatRing | undefined
     rings[0].slice(0, -1).map(([x, y]): [number, number] => [x, y]),
   );
   return shells.reduce((largest, shell) => (Math.abs(doubleArea(shell)) > Math.abs(doubleArea(largest)) ? shell : largest));
-}
-
-// Custom. The boolean engine leaves corners a hair apart where cuts meet; on the lattice they fall on one
-// point or on one straight line. Drops a corner equal to the one before it, then a corner the ring
-// runs straight through.
-export function withoutSpareCorners(corners: Ring): Ring {
-  const at = <T>(ring: T[], index: number): T => ring[(index + ring.length) % ring.length];
-  const distinct = corners.filter(([x, y], index) => {
-    const [px, py] = at(corners, index - 1);
-    return x !== px || y !== py;
-  });
-  return distinct.filter(([x, y], index) => {
-    const [[px, py], [nx, ny]] = [at(distinct, index - 1), at(distinct, index + 1)];
-    const cross = (x - px) * (ny - y) - (y - py) * (nx - x);
-    const along = (x - px) * (nx - x) + (y - py) * (ny - y);
-    return cross !== 0 || along <= 0;
-  });
-}
-
-// No two edges of the ring cross or touch, apart from neighbours at their shared corner.
-export function isSimpleRing(corners: Ring): boolean {
-  const edges: LatticeEdge[] = edgesOf(corners);
-  return edges.every((edge, i) =>
-    edges.every((other, j) => {
-      if (j <= i) return true;
-      const [[a, b], [c, d]] = [edge, other];
-      if (j === i + 1) return !onSegment(d, edge) && !onSegment(a, other);
-      if (i === 0 && j === edges.length - 1) return !onSegment(c, edge) && !onSegment(b, other);
-      return !properlyCross(edge, other) && ![a, b].some((end) => onSegment(end, other)) && ![c, d].some((end) => onSegment(end, edge));
-    }),
-  );
 }
 
 /**
@@ -228,7 +196,7 @@ export function mapOutline(frame: PlanFrame, building: Polygon): Polygon | undef
   if (!inset) return undefined;
   const outline = withoutSpareCorners(inset.map(([x, y]) => [Math.round(x) + 0, Math.round(y) + 0]));
   if (outline.length < 3) return undefined;
-  const edgesLongEnough = outline.every((from, index) => edgeUnits(from, outline[(index + 1) % outline.length]) >= frame.unitsPerStep);
+  const edgesLongEnough = outline.every((from, index) => lengthOf([from, outline[(index + 1) % outline.length]]) >= frame.unitsPerStep);
   // Rounding to the lattice can bring two parts of the ring together that the inset kept apart.
   if (!edgesLongEnough || !isSimpleRing(outline)) return undefined;
   return { type: "Polygon", coordinates: [ringToWgs84(frame, outline)] };
@@ -294,8 +262,7 @@ export function sideHandles(corners: readonly LatticePoint[], roomEdges: readonl
 
 /** Gross area of a draft, holes taken out; saved areas come from the integration. */
 export function areaLabel(frame: PlanFrame, shape: Polygon, units: HassUnits): string {
-  const [outer, ...holes] = latticeRings(frame, shape).map((corners) => Math.abs(doubleArea(corners)) / 2);
-  const squareUnits = holes.reduce((rest, hole) => rest - hole, outer);
+  const squareUnits = areaOf([latticeRings(frame, shape)]);
   return formatArea(squareUnits * frame.unitM * frame.unitM, units);
 }
 
@@ -412,7 +379,7 @@ export function ringChange(frame: PlanFrame, areaId: string, corners: readonly L
 
 // Why a ring cannot be a shape: a side under one grid step, or sides that cross or touch.
 function ringRefusal(frame: PlanFrame, ring: Ring): Refusal | undefined {
-  if (ring.some((corner, index) => edgeUnits(corner, ring[(index + 1) % ring.length]) < frame.unitsPerStep)) return "too_small";
+  if (ring.some((corner, index) => lengthOf([corner, ring[(index + 1) % ring.length]]) < frame.unitsPerStep)) return "too_small";
   return isSimpleRing(ring) ? undefined : "crossing";
 }
 

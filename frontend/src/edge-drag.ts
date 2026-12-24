@@ -189,8 +189,8 @@ export function resizeShape(
   return resize(frame, shape, target, pointer, candidates, options);
 }
 
-// The distance from `pixel` to the segment between `from` and `to`.
-const toSegment = (pixel: Pixel, from: Pixel, to: Pixel) => {
+// Custom. The distance from `pixel` to the segment between `from` and `to`.
+export const toSegment = (pixel: Pixel, from: Pixel, to: Pixel) => {
   const [dx, dy] = [to.x - from.x, to.y - from.y];
   const squared = dx * dx + dy * dy;
   const along = squared ? Math.min(Math.max(((pixel.x - from.x) * dx + (pixel.y - from.y) * dy) / squared, 0), 1) : 0;

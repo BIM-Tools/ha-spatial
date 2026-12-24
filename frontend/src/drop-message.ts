@@ -1,13 +1,12 @@
 // Words what a drag did to the other rooms, so nothing changes beside the dragged room unannounced.
 
-import { type Rings, doubleArea } from "./lattice";
-import type { Outcome, Side } from "./room-push";
+import { areaOf, axisOf } from "./lattice";
+import type { MovedSide, Outcome } from "./room-push";
 import { type HassUnits, formatArea, formatLength } from "./units";
 
 type NameOf = (areaId: string) => string;
 
-const listed = (names: readonly string[]): string =>
-  names.length > 1 ? `${names.slice(0, -1).join(", ")} and ${names[names.length - 1]}` : names[0];
+const listed = (names: readonly string[]): string => new Intl.ListFormat("en-GB").format(names);
 
 /** The toast for a drop: only the most important change to the other rooms. */
 export function dropMessage({ covered, split, lost, gained }: Outcome, areaId: string, name: NameOf): string | undefined {
@@ -19,15 +18,8 @@ export function dropMessage({ covered, split, lost, gained }: Outcome, areaId: s
   return undefined;
 }
 
-const squareUnitsOf = (parts: readonly Rings[]): number =>
-  parts.reduce((total, [outer, ...holes]) => {
-    const inHoles = holes.reduce((sum, hole) => sum + Math.abs(doubleArea(hole)), 0);
-    return total + (Math.abs(doubleArea(outer)) - inHoles) / 2;
-  }, 0);
-
 // A gap runs from a side along a site axis to the coordinate the side went to.
-const gapUnits = ({ side, to }: { side: Side; to: number }): number =>
-  Math.abs(to - side.from[side.from[0] === side.to[0] ? 0 : 1]);
+const gapUnits = ({ side, to }: MovedSide): number => Math.abs(to - side.from[axisOf(side).across]);
 
 /** The chips during a drag, each with the room it belongs on. */
 export function dragChips(
@@ -41,7 +33,7 @@ export function dragChips(
   const chips = gaveWay.map((id) => {
     if (covered.includes(id)) return { areaId: id, text: `${name(id)} goes back to the rooms to place` };
     if (split.includes(id)) return { areaId: id, text: `${name(id)} keeps its largest piece` };
-    const squareMetres = squareUnitsOf(lost.get(id)!) * metresPerUnit ** 2;
+    const squareMetres = areaOf(lost.get(id)!) * metresPerUnit ** 2;
     return { areaId: id, text: `${name(id)} −${formatArea(squareMetres, units, 2)}` };
   });
   const followers = [...gained.keys()].filter((id) => !gaveWay.includes(id));

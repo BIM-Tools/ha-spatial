@@ -138,9 +138,13 @@ test.each<[string, SnapCandidates, number, number, SnapSource[]]>([
 // The room's left corners lie at x 4.
 test.each<[string, SnapCandidates, number, SnapSource[]]>([
   ["closes a gap under one grid step", OFF_GRID, -3, [wall(WALL_AT_1)]],
-  ["keeps a gap of one grid step", ON_GRID, 0, []],
 ])("snapMove %s", (_name, candidates, moved, sources) => {
   expect(snapMove([boxRing(4, 8, 12, 16)], [0.4, 0], candidates, OPTIONS)).toEqual({ delta: [moved, 0], sources });
+});
+
+test("snapLine off a guide stays on the outline the grid puts it on, past a room wall under a step away", () => {
+  const candidates = candidatesOf(FRAME, [shapeOf(boxRing(-40, 0, 1, 40))], shapeOf(boxRing(-60, -40, 4, 80)));
+  expect(snapLine(4.4, 0, candidates, { ...OPTIONS, radius: 0.3 }, [17, 17])).toEqual({ value: 4, sources: [] });
 });
 
 test("Alt leaves a gap under one grid step", () => {

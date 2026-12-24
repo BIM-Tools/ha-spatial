@@ -201,13 +201,14 @@ function nearestGuide(
 
 /**
  * Custom. The wall or corner of a room or the outline that lies less than one grid step from a probe
- * already rounded to the grid, so rounding leaves no sliver; none when a probe already lies on one.
+ * already rounded to the grid, so rounding leaves no sliver; none when a probe already lies on a wall or
+ * corner of either.
  * Guides are whole lattice units, so "less than a step" is at most a step minus one.
  */
 function gapGuide(candidates: SnapCandidates, axis: 0 | 1, rounded: readonly Probe[], options: SnapOptions) {
   const walls = guidesAcross(axis, candidates).slice(0, 2);
-  const hit = nearestGuide(walls, axis, rounded, options.radius, options.gridUnits - 1);
-  return hit && hit.guide.value !== rounded[hit.probe].value ? hit : undefined;
+  if (nearestGuide(walls, axis, rounded, options.radius, 0)) return undefined;
+  return nearestGuide(walls, axis, rounded, options.radius, options.gridUnits - 1);
 }
 
 /**

@@ -54,7 +54,8 @@ licence of every bundled package (listed in that workflow) and creates the relea
 | `src/snap.ts` | The snap engine, pure and in lattice units, per axis in tiers: room walls and corners, then the outline, then the axis lines through corners, then the map's building while there is no outline, else the grid |
 | `src/wall-stop.ts` | Where the outline and the rooms beside it stop a moved room or a stretched side, pure and on lattice integers: a walk over the lattice offsets of the path up to the first one where the outline reaches inside the shape or the shape overlaps a neighbour |
 | `src/lattice.ts` | Ring arithmetic on lattice points, one copy for drawing, snapping and dragging |
-| `src/room-push.ts` | What one drag does to every room of a floor, pure and in lattice units: the dragged room wins, the outline clips it, rooms it meets give way or follow, and only storable shapes come out; booleans with turf |
+| `src/room-shape.ts` | Which room shapes can be stored, and the cuts and joins that keep them so |
+| `src/room-push.ts` | What one drag does to every room of a floor: the dragged room wins |
 | `src/press-zone.ts` | What a press at the pointer does, with its hint, touch label and cursor, so these cannot disagree |
 | `src/drop-message.ts` | The words for what a drag did to the other rooms: the toast and the chips |
 | `src/snap-highlight.ts` | The map layer that lights up what a point snaps to, in the theme's accent colour: a dot on a corner, a line on an edge, a line from a far corner it lines up with; and `distinctSources`, which lights each up once |
