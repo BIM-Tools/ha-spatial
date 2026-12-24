@@ -139,11 +139,11 @@ export function formatDistance(metres: number, hass: HassUnits): string {
   return large < 1 ? `${formatNumber(small, hass, 0)} ${smallUnit}` : `${formatNumber(large, hass, 1)} ${largeUnit}`;
 }
 
-/** Square metres with one decimal, or whole square feet. */
-export const formatArea = (squareMetres: number, hass: HassUnits): string =>
+/** Square metres with one decimal unless asked otherwise, or whole square feet. */
+export const formatArea = (squareMetres: number, hass: HassUnits, metricDecimals = 1): string =>
   isUsCustomary(hass)
     ? `${formatNumber(squareMetres / SQUARE_METRES_PER_SQUARE_FOOT, hass, 0)} ft²`
-    : `${formatNumber(squareMetres, hass, 1)} m²`;
+    : `${formatNumber(squareMetres, hass, metricDecimals)} m²`;
 
 const NUMBER = String.raw`(\d*[.,]?\d+)`;
 const METRIC_LENGTH = new RegExp(String.raw`^${NUMBER}\s*m?$`);
@@ -171,4 +171,15 @@ export function parseLength(text: string, hass: HassUnits): number | undefined {
   const one = FEET_OR_INCHES.exec(typed);
   if (!one) return undefined;
   return numberOf(one[1]) * (one[2] === '"' ? 1 : INCHES_PER_FOOT) * METRES_PER_INCH;
+}
+
+const SHORTEST_LENGTH = { metric: 0.1, us: 4 * METRES_PER_INCH };
+const LONGEST_LENGTH = { metric: 100, us: 328 * INCHES_PER_FOOT * METRES_PER_INCH };
+
+/** Why a typed length cannot be used, or undefined when it can; `metres` is what parseLength read. */
+export function lengthError(metres: number | undefined, hass: HassUnits): string | undefined {
+  const system = isUsCustomary(hass) ? "us" : "metric";
+  if (metres !== undefined && metres >= SHORTEST_LENGTH[system] && metres <= LONGEST_LENGTH[system]) return undefined;
+  if (system === "us") return "Use feet and inches, from 4″ to 328′, like 12′ 6″";
+  return metres === undefined ? "Enter a number, like 3.75" : "Enter a length from 0.10 to 100 m";
 }

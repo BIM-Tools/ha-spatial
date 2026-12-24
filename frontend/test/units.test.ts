@@ -1,7 +1,7 @@
 // Checks lengths and areas in both of Home Assistant's unit systems and in several number formats.
 
 import { expect, test } from "vitest";
-import { type HassUnits, type Refusal, formatArea, formatDistance, formatLength, formatSize, parseLength, refusalMessage, saveFailure, typedLength } from "../src/units";
+import { type HassUnits, type Refusal, formatArea, formatDistance, formatLength, formatSize, lengthError, parseLength, refusalMessage, saveFailure, typedLength } from "../src/units";
 import { METRIC_UNITS as METRIC, US_UNITS as US, unitsOf } from "./units-fixture";
 
 const INCH_M = 0.0254;
@@ -119,6 +119,25 @@ test("a field's starting length reads back within half an inch, or half a centim
 test("a metric length shown with a comma decimal reads back", () => {
   const dutch = unitsOf("km", "language", "nl");
   expect(parseLength(formatLength(4.25, dutch), dutch)).toBeCloseTo(4.25, 9);
+});
+
+const NOT_A_NUMBER = "Enter a number, like 3.75";
+const OUT_OF_RANGE = "Enter a length from 0.10 to 100 m";
+const US_LENGTH = "Use feet and inches, from 4″ to 328′, like 12′ 6″";
+
+test.each<[number | undefined, HassUnits, string | undefined]>([
+  [undefined, METRIC, NOT_A_NUMBER],
+  [0.099, METRIC, OUT_OF_RANGE],
+  [100.01, METRIC, OUT_OF_RANGE],
+  [0.1, METRIC, undefined],
+  [100, METRIC, undefined],
+  [undefined, US, US_LENGTH],
+  [parseLength(`3.9"`, US), US, US_LENGTH],
+  [parseLength("328.1", US), US, US_LENGTH],
+  [parseLength(`4"`, US), US, undefined],
+  [parseLength("328", US), US, undefined],
+])("lengthError of %s metres", (metres, units, message) => {
+  expect(lengthError(metres, units)).toBe(message);
 });
 
 test.each<[Refusal, HassUnits, string]>([
