@@ -80,7 +80,7 @@
   expected rev no longer matches; the message lists the area ids and `site`), `search_failed` (the search server could not be reached or gave no usable answer; the message says which, so a client can offer to try again), `unauthorized`.
 - `spatial/address/search` sends the query to the address search server (see Options), one request per second at most across the integration (a search waits for the previous one), with Home Assistant's language and an identifying user agent; see [Privacy](../../README.md#privacy).
 - Options (Settings > Devices & services > Spatial > Configure): a link to the editor and `address_search_server`, default `https://nominatim.openstreetmap.org`, read on every search, so a change needs no restart. It takes https, or plain http only for a host on the local network: a private, loopback or link-local IP address, a name ending in `.local`, or a single-label name. Names are judged by their form, not by what they resolve to. OpenStreetMap's usage policy asks that the server can be changed without a software update.
-- Event `spatial_updated` fires after every change, including every floor registry change (it can change the floors a room occupies); non-admin users follow it through `spatial/subscribe`.
+- Event `spatial_updated` fires after every change, including every area and floor registry change (a room reads its name and floor from the registry, and a floor change can change the floors a room occupies); non-admin users follow it through `spatial/subscribe`.
 
 ### Compatibility
 

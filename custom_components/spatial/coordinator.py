@@ -270,10 +270,15 @@ class SpatialCoordinator:
 
     @callback
     def _async_area_updated(self, event: Event[ar.EventAreaRegistryUpdatedData]) -> None:
-        """Drop the footprint of a removed area."""
+        """Drop the footprint of a removed area; announce every area change.
+
+        A room's name and floor come from the area registry.
+        """
         if event.data["action"] == "remove" and event.data["area_id"] in self.store.areas:
             del self.store.areas[event.data["area_id"]]
             self._changed()
+        else:
+            self.hass.bus.async_fire(EVENT_SPATIAL_UPDATED)
 
     @callback
     def _async_floor_updated(self, event: Event[fr.EventFloorRegistryUpdatedData]) -> None:
