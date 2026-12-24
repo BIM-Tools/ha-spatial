@@ -16,8 +16,8 @@ services:
     command: sh -c "npm ci && npm run watch"
 
   homeassistant:
-    # Keep in sync with the homeassistant version pinned by requirements_test.txt.
-    image: &homeassistant-image ghcr.io/home-assistant/home-assistant:2026.11.0
+    # Keep in sync with the homeassistant version pinned by requirements_test.txt. HA_IMAGE_TAG picks another release for one run.
+    image: &homeassistant-image ghcr.io/home-assistant/home-assistant:${HA_IMAGE_TAG:-2026.11.0}
     volumes:
       - ./.ha-config:/config
       - ./custom_components:/config/custom_components:ro
