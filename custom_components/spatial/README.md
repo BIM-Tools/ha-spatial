@@ -93,6 +93,7 @@ The `spatial/*` commands are a public contract for tools, bridges and cards.
 - Additions do not raise it: a new optional input, a new result field, a new command. Ignore
   fields you do not know.
 - Before 1.0 a breaking change can still happen, but never silently.
+- A client that writes what it read earlier (an editor, a bridge, an assistant) sends the revs it read (`expected_rev`, `expected_site_rev`) and reads again on `conflict`. A one-off import that is meant to overwrite may leave them out.
 
 ### Panel and card
 
