@@ -144,6 +144,8 @@ The panel and the card should look as if they were always part of Home Assistant
 - Stable modules keep only their API guards; a change touches a module's tests only where its
   inputs or outputs changed.
 - A bug fix starts with a failing test, at the layer where the bug was.
+- Before a pull request leaves draft, delete the tests that only served the development: one
+  that cannot fail in CI, a one-time proof, or one that repeats the signal of another test.
 - No tests that read back what they just set, or that assert a mock's return value.
 - Logic sits in pure functions with plain input and output; classes hold state and call them.
   A rule testable only through the panel harness is a reason to extract it.
@@ -166,6 +168,9 @@ The panel and the card should look as if they were always part of Home Assistant
 - Every code file opens with a one-line header saying why it exists, not what it contains:
   the module docstring in Python, a `//` comment in TypeScript and JavaScript, a `#` comment
   in YAML, Dockerfiles and shell scripts. JSON is exempt.
+- Docs hold only what a reader acts on or would get wrong without it, as list items and table
+  rows; fragments are fine. Prose only in the user guide and the introduction of a README.
+  Never a summary of what a file, function or change contains.
 - Each part has one README: why it exists, how to use it, its architecture in lists and
   tables. The only other Markdown files are the user guide and the architecture in `docs/`.
 - Never add a `CLAUDE.md`, `.claude/CLAUDE.md` or `CLAUDE.local.md`: Claude Code then stops
