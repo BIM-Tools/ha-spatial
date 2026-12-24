@@ -4,6 +4,7 @@ import json
 import math
 import random
 from fractions import Fraction
+from pathlib import Path
 
 import pytest
 from homeassistant.util.location import vincenty
@@ -24,6 +25,7 @@ from custom_components.spatial.geometry import (
 
 from .common import lonlat, rect
 
+RING_TABLE = Path(__file__).parents[1] / "frontend" / "test" / "rings.json"
 METRIC = METRIC_GRID
 US = US_CUSTOMARY_GRID
 
@@ -523,3 +525,16 @@ def test_lattice_and_half_walls_follow_the_grid() -> None:
     assert US.lattice_unit_m * 10000 == 254
     assert (METRIC.interior_inset_units, METRIC.exterior_inset_units) == (2, 6)
     assert (US.interior_inset_units, US.exterior_inset_units) == (2, 3)
+
+
+@pytest.mark.parametrize(
+    "case", json.loads(RING_TABLE.read_text()), ids=lambda case: str(case["name"])
+)
+def test_the_panel_and_the_integration_agree_on_a_ring(case: dict) -> None:
+    """Test a ring the panel accepts or refuses, read from the table vitest reads too."""
+    rings = [[(x, y) for x, y in ring] for ring in case["rings"]]
+    if case["accepted"]:
+        validate_lattice_polygon(rings)
+    else:
+        with pytest.raises(ValueError):
+            validate_lattice_polygon(rings)

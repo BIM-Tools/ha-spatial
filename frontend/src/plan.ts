@@ -5,10 +5,9 @@ import { polygon } from "@turf/helpers";
 import union from "@turf/union";
 import type { Polygon, Position } from "geojson";
 import type { Change } from "./history";
+import { type LatticeEdge, boundsOf, doubleArea, edgesOf, onSegment, properlyCross } from "./lattice";
 import type { LatticePoint, PlanFrame } from "./site-frame";
-import type { LatticeEdge } from "./snap";
 import { type HassUnits, type Refusal, formatArea, formatLength } from "./units";
-import { onSegment, properlyCross } from "./wall-stop";
 
 type Ring = LatticePoint[];
 
@@ -22,12 +21,6 @@ const ringToWgs84 = (frame: PlanFrame, corners: Ring): Position[] => {
   return [...positions, positions[0]];
 };
 const edgeUnits = (from: LatticePoint, to: LatticePoint): number => Math.hypot(to[0] - from[0], to[1] - from[1]);
-// Twice the signed area of a ring, by the shoelace formula; positive when counter-clockwise.
-const doubleArea = (corners: Ring): number =>
-  corners.reduce((sum, [x, y], index) => {
-    const [nextX, nextY] = corners[(index + 1) % corners.length];
-    return sum + x * nextY - nextX * y;
-  }, 0);
 
 /** Outer ring edge lengths in metres. */
 export function edgeLengths(frame: PlanFrame, shape: Polygon): number[] {
@@ -191,7 +184,7 @@ function insetShell(corners: FloatRing, distance: number): FloatRing | undefined
 // Custom. The boolean engine leaves corners a hair apart where cuts meet; on the lattice they fall on one
 // point or on one straight line. Drops a corner equal to the one before it, then a corner the ring
 // runs straight through.
-function withoutSpareCorners(corners: Ring): Ring {
+export function withoutSpareCorners(corners: Ring): Ring {
   const at = <T>(ring: T[], index: number): T => ring[(index + ring.length) % ring.length];
   const distinct = corners.filter(([x, y], index) => {
     const [px, py] = at(corners, index - 1);
@@ -206,8 +199,8 @@ function withoutSpareCorners(corners: Ring): Ring {
 }
 
 // No two edges of the ring cross or touch, apart from neighbours at their shared corner.
-function isSimpleRing(corners: Ring): boolean {
-  const edges = corners.map((corner, index): LatticeEdge => [corner, corners[(index + 1) % corners.length]]);
+export function isSimpleRing(corners: Ring): boolean {
+  const edges: LatticeEdge[] = edgesOf(corners);
   return edges.every((edge, i) =>
     edges.every((other, j) => {
       if (j <= i) return true;
@@ -307,12 +300,7 @@ export function areaLabel(frame: PlanFrame, shape: Polygon, units: HassUnits): s
 }
 
 // The extent of the outer ring along the site axes, in lattice units.
-const latticeBounds = (frame: PlanFrame, shape: Polygon) => {
-  const corners = outerCorners(frame, shape);
-  const xs = corners.map(([x]) => x);
-  const ys = corners.map(([, y]) => y);
-  return { left: Math.min(...xs), bottom: Math.min(...ys), right: Math.max(...xs), top: Math.max(...ys) };
-};
+const latticeBounds = (frame: PlanFrame, shape: Polygon) => boundsOf(outerCorners(frame, shape));
 
 /** Where the area label goes: the middle of the shape's bounding box on the plan. */
 export function centreOf(frame: PlanFrame, shape: Polygon): Position {

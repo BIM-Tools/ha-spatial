@@ -1,12 +1,12 @@
 // Picks where a drawn or moved point lands, so rooms drawn side by side share their walls exactly and stop at the outline and each other.
 
 import type { Polygon } from "geojson";
+import { type LatticeEdge, type Rings, edgesOf } from "./lattice";
 import type { LatticePoint, PlanFrame } from "./site-frame";
 import { distinctSources } from "./snap-highlight";
-import { type Rings, stopMoveAtWalls } from "./wall-stop";
+import { stopMoveAtWalls } from "./wall-stop";
 
-/** An edge in lattice units. */
-export type LatticeEdge = readonly [LatticePoint, LatticePoint];
+export type { LatticeEdge };
 
 /**
  * Room and guide edges run along a site axis; outline edges are all of them. `roomRings` are the rooms
@@ -83,7 +83,7 @@ export function candidatesOf(frame: PlanFrame, rooms: Polygon[], outline: Polygo
     const edges: LatticeEdge[] = [];
     for (const points of shapes.flatMap(ringsOf)) {
       corners.push(...points);
-      points.forEach((point, index) => edges.push([point, points[(index + 1) % points.length]]));
+      edges.push(...edgesOf(points));
     }
     return { corners, edges };
   };

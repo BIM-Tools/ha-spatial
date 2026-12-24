@@ -2,6 +2,7 @@
 
 import type { FeatureCollection } from "geojson";
 import type { GeoJSONSource, Map as MapLibreMap } from "maplibre-gl";
+import { edgesOf } from "./lattice";
 import type { LayerColours } from "./map-paint";
 import type { LatticePoint, PlanFrame } from "./site-frame";
 import type { LatticeEdge, SnapSource } from "./snap";
@@ -22,7 +23,6 @@ export function distinctSources(sources: readonly (SnapSource | undefined)[]): S
 
 const samePoint = (a: LatticePoint, b: LatticePoint) => a[0] === b[0] && a[1] === b[1];
 const sameEdge = ([a, b]: LatticeEdge, [c, d]: LatticeEdge) => (samePoint(a, c) && samePoint(b, d)) || (samePoint(a, d) && samePoint(b, c));
-const ringEdges = (ring: readonly LatticePoint[]): LatticeEdge[] => ring.map((point, index) => [point, ring[(index + 1) % ring.length]]);
 
 // The point `distance` along the wall from its start, its ends exactly.
 const pointAlong = ([from, to]: LatticeEdge, length: number, distance: number): LatticePoint => {
@@ -56,7 +56,7 @@ export function snapMarks(
   halfLength: number,
   own: readonly (readonly LatticePoint[])[] = [],
 ): SnapMarks {
-  const ownEdges = own.flatMap(ringEdges);
+  const ownEdges = own.flatMap(edgesOf);
   const ownCorners = own.flat();
   const walls: LatticeEdge[] = [];
   const dots: LatticePoint[] = [];

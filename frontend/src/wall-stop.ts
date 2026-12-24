@@ -2,12 +2,10 @@
 
 import booleanPointInPolygon from "@turf/boolean-point-in-polygon";
 import type { Polygon } from "geojson";
+import { type LatticeEdge, type Rings, along, boundsOf, doubleArea, edgesOf, onSegment, overlapAlong, properlyCross } from "./lattice";
 import type { LatticePoint } from "./site-frame";
-import type { LatticeEdge, SnapCandidates, SnapSource } from "./snap";
+import type { SnapCandidates, SnapSource } from "./snap";
 import { distinctSources } from "./snap-highlight";
-
-/** The rings of a shape in lattice units, outer ring first. */
-export type Rings = readonly (readonly LatticePoint[])[];
 
 /** Where a walk stopped, as an offset from where it started, and the wall or corner that stopped it. */
 export interface WallStop {
@@ -16,7 +14,7 @@ export interface WallStop {
 }
 
 type Point = readonly [number, number];
-type Box = readonly [number, number, number, number];
+type Bounds = ReturnType<typeof boundsOf>;
 
 /** What a walk may not reach into: the outline's walls, which only count where they reach inside the shape, or a room, whose inside counts too. */
 type Obstacle = { kind: "outline"; edges: LatticeEdge[]; corners: LatticePoint[] } | { kind: "room"; rings: Rings };
@@ -24,51 +22,18 @@ type Obstacle = { kind: "outline"; edges: LatticeEdge[]; corners: LatticePoint[]
 // Adding 0 turns -0 into 0, so equal points compare equal.
 const plus = (point: Point, offset: Point): LatticePoint => [point[0] + offset[0] + 0, point[1] + offset[1] + 0];
 
-// Exact on lattice integers and their halves: every product stays far below 2^53.
-const orientation = (from: Point, to: Point, point: Point) =>
-  Math.sign((to[0] - from[0]) * (point[1] - from[1]) - (to[1] - from[1]) * (point[0] - from[0]));
-
-/** Whether two edges cross at a point inside both. */
-export const properlyCross = ([a, b]: LatticeEdge, [c, d]: LatticeEdge) =>
-  orientation(a, b, c) * orientation(a, b, d) < 0 && orientation(c, d, a) * orientation(c, d, b) < 0;
-
-/** Whether a point lies on an edge, its ends included. */
-export const onSegment = (point: Point, [from, to]: LatticeEdge) =>
-  orientation(from, to, point) === 0 &&
-  point[0] >= Math.min(from[0], to[0]) &&
-  point[0] <= Math.max(from[0], to[0]) &&
-  point[1] >= Math.min(from[1], to[1]) &&
-  point[1] <= Math.max(from[1], to[1]);
-
-// How far `point` lies along `edge`, in units of its squared length.
-const along = (point: Point, [from, to]: LatticeEdge) => (point[0] - from[0]) * (to[0] - from[0]) + (point[1] - from[1]) * (to[1] - from[1]);
-
-// Two edges on one line that share more than a point; `direction` is 1 when they run the same way, else -1.
-const overlapAlong = (edge: LatticeEdge, other: LatticeEdge): number => {
-  if (orientation(edge[0], edge[1], other[0]) || orientation(edge[0], edge[1], other[1])) return 0;
-  const [a, b] = [along(other[0], edge), along(other[1], edge)];
-  const shared = Math.min(Math.max(a, b), along(edge[1], edge)) - Math.max(Math.min(a, b), 0);
-  return shared > 0 ? Math.sign(b - a) : 0;
-};
-
-const edgesOf = (rings: Rings): LatticeEdge[] => rings.flatMap((ring) => ring.map((corner, index): LatticeEdge => [corner, ring[(index + 1) % ring.length]]));
+const wallsOf = (rings: Rings): LatticeEdge[] => rings.flatMap(edgesOf);
 
 // Each edge of `rings` with 1 when the shape lies to its left, -1 when to its right: an outer ring
 // runs counterclockwise or not, inner rings the other way.
 const sidedEdgesOf = (rings: Rings): { edge: LatticeEdge; side: number }[] =>
   rings.flatMap((ring, index) => {
-    const turn = Math.sign(ring.reduce((sum, [x, y], at) => sum + x * ring[(at + 1) % ring.length][1] - ring[(at + 1) % ring.length][0] * y, 0));
+    const turn = Math.sign(doubleArea(ring));
     const side = index === 0 ? turn : -turn;
-    return ring.map((corner, at) => ({ edge: [corner, ring[(at + 1) % ring.length]] as LatticeEdge, side }));
+    return edgesOf(ring).map((edge) => ({ edge, side }));
   });
 
-const boxOf = (rings: Rings): Box => {
-  const corners = rings.flat();
-  const [xs, ys] = [corners.map(([x]) => x), corners.map(([, y]) => y)];
-  return [Math.min(...xs), Math.min(...ys), Math.max(...xs), Math.max(...ys)];
-};
-
-const touchesBox = ([left, bottom, right, top]: Box, points: readonly Point[]) =>
+const touchesBox = ({ left, bottom, right, top }: Bounds, points: readonly Point[]) =>
   Math.max(...points.map(([x]) => x)) >= left &&
   Math.min(...points.map(([x]) => x)) <= right &&
   Math.max(...points.map(([, y]) => y)) >= bottom &&
@@ -95,7 +60,7 @@ const middlesOf = (edge: LatticeEdge, cuts: readonly Point[]): Point[] => {
  * tests on lattice integers, and turf's point in polygon, which is exact on them and their halves.
  */
 function reachingInside(rings: Rings, edges: readonly LatticeEdge[], corners: readonly LatticePoint[]): SnapSource[] {
-  const sides = edgesOf(rings);
+  const sides = wallsOf(rings);
   const cuts = rings.flat();
   const strictlyInside = strictlyInsideOf(rings);
   const inside: SnapSource[] = [];
@@ -115,13 +80,13 @@ function reachingInside(rings: Rings, edges: readonly LatticeEdge[], corners: re
  */
 function blockersOf(rings: Rings, obstacle: Obstacle): SnapSource[] {
   if (obstacle.kind === "outline") return reachingInside(rings, obstacle.edges, obstacle.corners);
-  const walls = edgesOf(obstacle.rings);
+  const walls = wallsOf(obstacle.rings);
   const blockers = reachingInside(rings, walls, obstacle.rings.flat());
   const sides = sidedEdgesOf(rings);
   for (const { edge, side } of sidedEdgesOf(obstacle.rings)) {
     if (sides.some((own) => overlapAlong(own.edge, edge) * own.side * side > 0)) blockers.push({ kind: "edge", edge });
   }
-  if (blockers.length || !reachingInside(obstacle.rings, edgesOf(rings), []).length) return distinctSources(blockers);
+  if (blockers.length || !reachingInside(obstacle.rings, wallsOf(rings), []).length) return distinctSources(blockers);
   return walls.map((edge): SnapSource => ({ kind: "edge", edge }));
 }
 
@@ -156,7 +121,7 @@ function lineOffsets(to: LatticePoint): LatticePoint[] {
 // else the first.
 const stoppedBy = (blockers: SnapSource[], stopped: Rings): SnapSource => {
   const corners = stopped.flat();
-  const edges = edgesOf(stopped);
+  const edges = wallsOf(stopped);
   const walls = blockers.filter((source) => source.kind === "edge");
   return (
     walls.find((source) => edges.some((edge) => overlapAlong(edge, source.edge))) ??
@@ -179,8 +144,7 @@ const stoppedBy = (blockers: SnapSource[], stopped: Rings): SnapSource => {
 export function walkToWall(shapeAt: (offset: LatticePoint) => Rings, to: LatticePoint, candidates: SnapCandidates): WallStop | undefined {
   if (!to[0] && !to[1]) return undefined;
   const start = shapeAt([0, 0]);
-  const [first, last] = [boxOf(start), boxOf(shapeAt(to))];
-  const swept: Box = [Math.min(first[0], last[0]), Math.min(first[1], last[1]), Math.max(first[2], last[2]), Math.max(first[3], last[3])];
+  const swept = boundsOf([...start, ...shapeAt(to)].flat());
   const outline: Obstacle = {
     kind: "outline",
     edges: candidates.outlineEdges.filter((edge) => touchesBox(swept, edge)),
