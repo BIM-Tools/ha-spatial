@@ -3,7 +3,9 @@
 # `python tools/sync_frontend_versions.py` keeps the home-assistant-frontend pin and
 # the frontend/ package versions in step with it. Keep the homeassistant image tag in
 # docker-compose.yml in step too.
-pytest-homeassistant==2026.11.0  # homeassistant==2026.11.0
+# The bluetooth extra pins habluetooth and its companions to what that release ships:
+# a core dependency asks for them without a version, and the plugin patches them.
+pytest-homeassistant[bluetooth]==2026.11.0  # homeassistant==2026.11.0
 pytest-cov==7.1.0
 ruff
 mypy
