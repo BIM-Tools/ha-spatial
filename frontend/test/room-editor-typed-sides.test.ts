@@ -460,3 +460,19 @@ test("a length field under a finger stays on the page through a rebuild, until t
   button.dispatchEvent(new Event("touchend", { bubbles: true }));
   expect(button.isConnected).toBe(false);
 });
+
+test("the pointer hint goes when a length field opens, and does not lie over its error", async () => {
+  await openKitchen();
+  const hint = () => document.querySelector("[data-pointer-hint]");
+  const hover = async () => {
+    handlers.mousemove(mouse(200, 200));
+    await vi.waitFor(() => expect(hint()).not.toBeNull());
+  };
+  await hover();
+  sideButtons()[0].click();
+  expect(hint()).toBeNull();
+  await hover();
+  enterSide("x");
+  expect(sideError()).toBeDefined();
+  expect(hint()).toBeNull();
+});

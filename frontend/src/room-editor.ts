@@ -676,6 +676,8 @@ export class RoomEditor {
     // Closed, or its side is gone: the field does not come back.
     if (!this._sides.moving && !this._saving) this._editing = undefined;
     showMovingWall(this._map, this._sides.moving);
+    // The pointer hint would lie over the open field and its error.
+    if (this._sides.moving) this._interaction?.planChanged();
   }
 
   private _resize(resized: ChangeOrRefusal) {
