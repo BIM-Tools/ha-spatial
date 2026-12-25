@@ -1,5 +1,6 @@
 // @vitest-environment happy-dom
 // Checks what a refused or failed save shows, and that Retry sends it again.
+import type { Polygon } from "geojson";
 import { afterEach, expect, test, vi } from "vitest";
 import {
   EMPTY,
@@ -8,12 +9,19 @@ import {
   toastMessages,
   toasts,
   onUpdateOf,
+  areaEntry,
+  siteReply,
   settle,
   sources,
   resetFakes,
 } from "./panel-harness";
 import {
+  FRAME_DATA,
   KITCHEN,
+  OUTLINE,
+  SITE_BEARING,
+  feature,
+  pixelBox,
   mountEditor,
   chipNames,
   activeChip,
@@ -52,7 +60,7 @@ const expectStoredKitchen = async (panel: Panel) => {
 };
 
 // Each row: how to get there, the action whose save fails, what the map shows after, and whether Undo stays available.
-type Step = (panel: Panel, connection: Connection) => Promise<void>;
+type Step = (panel: Panel, connection: Connection, setFeed?: ReturnType<typeof mountEditor>["setFeed"]) => Promise<void>;
 
 test.each<[string, Step, (panel: Panel) => void, Step, boolean]>([
   ["box", (panel) => showFloor(panel), drawBox, async (_panel, connection) => expect(draftGeometry()).toEqual(saves(connection)[0].areas.bath), false],
@@ -90,10 +98,12 @@ test.each<[string, Step, (panel: Panel) => void, Step, boolean]>([
   ],
   [
     "undo",
-    async (panel, connection) => {
+    async (panel, connection, setFeed) => {
       await showFloor(panel);
       drawBox();
       await vi.waitFor(() => expect(saves(connection)).toHaveLength(1));
+      // As Home Assistant would from here on.
+      setFeed!([feature("kitchen", KITCHEN), feature("bath", saves(connection)[0].areas.bath)]);
       await vi.waitFor(() => expect(buttonNamed(panel, "Undo")!.disabled).toBe(false));
     },
     (panel) => buttonNamed(panel, "Undo")!.click(),
@@ -104,12 +114,12 @@ test.each<[string, Step, (panel: Panel) => void, Step, boolean]>([
   "a failed %s reloads the rooms, says so, records nothing, and Retry sends the same batch",
   async (_name, arrange, act, expectShown, undoAvailable) => {
     let fail = false;
-    const { panel, connection } = mountEditor(async (message) => {
+    const { panel, connection, setFeed } = mountEditor(async (message) => {
       if (message.type === "spatial/area/update_geometries" && fail) throw new Error("connection lost");
       return undefined;
     });
     vi.spyOn(console, "error").mockImplementationOnce(() => {});
-    await arrange(panel, connection);
+    await arrange(panel, connection, setFeed);
     fail = true;
     const feedLoads = sent(connection, "spatial/geojson").length;
     const savesBefore = saves(connection).length;
@@ -248,4 +258,45 @@ test("a failed move whose reload fails too still drops the preview", async () =>
   await vi.waitFor(() => expect(toastMessages()).toEqual(["Could not save"]));
   await expectStoredKitchen(panel);
   vi.restoreAllMocks();
+});
+
+const MOVED_OUTLINE = pixelBox(0, 100, 100, 210);
+const WIDER_KITCHEN = pixelBox(0, 0, 60, 50);
+const moveKitchen = async (panel: Panel) => {
+  await tapRoom(panel, "kitchen");
+  drag([25, 25], [45, 25]);
+};
+// Over Kitchen's right side, so the new room pushes it.
+const addOverKitchen = async (panel: Panel) => {
+  drag([80, 0], [40, 50]);
+  await settle(panel);
+  buttonNamed(panel, "Add room")!.click();
+};
+
+// What fails, the rooms and outline another client leaves before the next reload, and whether Retry stays.
+test.each<[string, (panel: Panel) => unknown, Polygon, Polygon, Polygon | undefined, boolean]>([
+  ["a room it writes changed", moveKitchen, WIDER_KITCHEN, OUTLINE, undefined, false],
+  ["the outline changed", moveKitchen, KITCHEN, MOVED_OUTLINE, undefined, false],
+  ["another room changed", moveKitchen, KITCHEN, OUTLINE, pixelBox(200, 0, 240, 30), true],
+  ["the outline changed under an unsaved box", drawBox, KITCHEN, MOVED_OUTLINE, undefined, false],
+  ["a room a new one would push changed, its area not made yet", addOverKitchen, WIDER_KITCHEN, OUTLINE, undefined, false],
+])("after a failed save, a reload where %s keeps Retry only if it would overwrite nothing", async (_name, act, kitchen, outline, bath, kept) => {
+  let site: object | undefined;
+  const { panel, connection, setFeed, setRegistry } = mountEditor(async ({ type }) => {
+    if (type === "spatial/area/update_geometries" || type === "config/area_registry/create") throw new Error("connection lost");
+    return type === "spatial/site" ? site : undefined;
+  });
+  vi.spyOn(console, "error").mockImplementationOnce(() => {});
+  // With no area left to draw, a box asks before it becomes one.
+  if (act === addOverKitchen) setRegistry([areaEntry("kitchen", "Kitchen", "ground")]);
+  await showFloor(panel);
+  await act(panel);
+  await vi.waitFor(() => expect(toastMessages()).toEqual(["Could not save"]));
+  await settle(panel);
+  setFeed([feature("kitchen", kitchen), ...(bath ? [feature("bath", bath)] : [])]);
+  site = siteReply({ bearing_deg: SITE_BEARING, outline, frame: FRAME_DATA });
+  await onUpdateOf(connection)();
+  await settle(panel);
+  expect(toastMessages()).toEqual(kept ? ["Could not save"] : ["Could not save", ""]);
+  if (!kept) expect([toasts.at(-1)!.duration, sources["spatial-draft"].data]).toEqual([0, EMPTY]);
 });

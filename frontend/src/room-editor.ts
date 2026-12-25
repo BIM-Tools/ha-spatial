@@ -95,6 +95,8 @@ export class RoomEditor {
   private _interaction?: BoxInteraction;
   private _saving = false;
   private _saveFailedShown = false;
+  private _writing: string[] = [];
+  private _checkRetry?: () => void;
   private _sides?: SideControls;
   private _resizeLive = false;
   // The length field that is open or just closed, and after a refusal or a failed save what was typed.
@@ -276,6 +278,7 @@ export class RoomEditor {
     this._footprints = new Map(feed.features.map((feature) => [String(feature.id), feature.geometry as Polygon]));
     if (outline) this._footprints.set(BUILDING, outline);
     this._dropStaleDraft(before);
+    this._checkRetry?.();
     this._properties = new Map(feed.features.map((feature) => [String(feature.id), roomProperties(feature.properties)]));
     const onFloor = [BUILDING, ...this._order().map((area) => area.area_id)];
     if (this._selection !== undefined && !onFloor.includes(this._selection)) this._selection = undefined;
@@ -289,10 +292,13 @@ export class RoomEditor {
     const question = this._question;
     if (!question) return;
     const { outcome, frame } = question;
-    const ids = [...outcome.shapes.keys(), BUILDING];
-    // On the lattice, as a reload words a saved shape in other floats.
-    const stored = (shapes: ReadonlyMap<string, Polygon>) => JSON.stringify(ids.map((id) => shapes.has(id) && frame.ringsOf(shapes.get(id)!)));
-    if (stored(before) !== stored(this._footprints)) this.discardRoom();
+    if (this._changed(frame, [...outcome.shapes.keys()], before)) this.discardRoom();
+  }
+
+  // Whether these rooms or the outline differ now; on the lattice, as a reload words a saved shape in other floats.
+  private _changed(frame: PlanFrame, rooms: readonly string[], before: ReadonlyMap<string, Polygon>) {
+    const stored = (shapes: ReadonlyMap<string, Polygon>) => JSON.stringify([...rooms, BUILDING].map((id) => shapes.has(id) && frame.ringsOf(shapes.get(id)!)));
+    return stored(before) !== stored(this._footprints);
   }
 
   setFloor(floor: string | null | "all") {
@@ -814,6 +820,8 @@ export class RoomEditor {
     if (this._saving) return;
     const floor = this._floor;
     const draft = this._interaction?.kept;
+    const before = this._footprints;
+    this._writing = [];
     this._saving = true;
     this._host.requestUpdate();
     let failure: { error: unknown } | undefined;
@@ -829,12 +837,17 @@ export class RoomEditor {
       this._previewShapes(undefined);
       // A draft discarded while this ran stays gone.
       if (kept && this._floor === floor && (!draft || this._interaction?.kept)) this._interaction?.keepShape(kept);
-      this._saveFailed(failure.error, () => this._whileSaving(action, kept));
+      const rooms = [...this._writing, ...(kept?.outcome.shapes.keys() ?? [])];
+      this._saveFailed(failure.error, () => this._whileSaving(action, kept), () => {
+        if (!rooms.length || !this._changed(this._host.siteFrame()!, rooms, before)) return;
+        if (this._interaction?.kept?.outcome === kept?.outcome) this.discardRoom();
+        this._closeFailureToast();
+      });
     } else {
       // Any save that succeeds supersedes a failed one, also a removal or an undo.
       this._interaction?.dropShape();
       this._host.hideLabels([]);
-      this._saveSucceeded();
+      this._closeFailureToast();
     }
     this._showSides();
     this._host.requestUpdate();
@@ -842,9 +855,10 @@ export class RoomEditor {
     if (failure) await this._host.reloadRooms().catch(console.error);
   }
 
-  private _saveFailed(error: unknown, retry: () => void) {
+  private _saveFailed(error: unknown, retry: () => void, checkRetry?: () => void) {
     this._saveFailedShown = true;
     const failure = saveFailure(error);
+    this._checkRetry = failure.retry ? checkRetry : undefined;
     this._host.toast(
       failure.retry
         ? { id: SAVE_FAILED_ID, message: failure.message, action: { text: "Retry", action: retry }, duration: -1, dismissable: true }
@@ -852,7 +866,7 @@ export class RoomEditor {
     );
   }
 
-  private _saveSucceeded() {
+  private _closeFailureToast() {
     if (!this._saveFailedShown) return;
     this._saveFailedShown = false;
     this._host.toast({ id: SAVE_FAILED_ID, message: "", duration: 0 });
@@ -864,6 +878,7 @@ export class RoomEditor {
     const batch = change[side];
     const site = change.site?.[side];
     const properties = Object.fromEntries(Object.entries(change.properties ?? {}).filter(([areaId]) => batch[areaId]));
+    this._writing = Object.keys(batch);
     await this._connection.sendMessagePromise(
       site
         ? { type: "spatial/area/update_geometries", areas: batch, properties, site }
@@ -910,7 +925,7 @@ export class RoomEditor {
       this._saveFailed(err, () => this._rename(change));
       return;
     }
-    this._saveSucceeded();
+    this._closeFailureToast();
     await this._host.reloadRooms().catch(console.error);
   }
 }
