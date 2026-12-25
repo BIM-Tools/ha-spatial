@@ -78,7 +78,7 @@ button to press is lit.
 3. **Outline.** Use the map's outline of your house, or draw it yourself. Then check one length
    you know, such as the front of the house: click the length and type the real one.
 4. **Rooms.** Drag a box for each room; the next room to draw is picked for you. For an
-   L-shaped room, drag a second box against the first.
+   L-shaped room, click it and drag a second box from just outside its wall.
 
 Everything saves as you go, and you can undo every step. The [user guide](https://github.com/BIM-Tools/ha-spatial/blob/main/docs/user-guide.md)
 walks through every step.

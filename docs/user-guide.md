@@ -1,7 +1,7 @@
 # User guide
 
-Draw your house once, on Home Assistant's own map: the building outline, then each room as
-boxes along one wall. Every action saves at once and can be undone.
+Draw your house once, on Home Assistant's own map: the building outline, then each room with a
+drag, along the walls of your house. Every action saves at once and can be undone.
 
 Needs an administrator account and Spatial installed (see the [README](../README.md#install)).
 
@@ -43,10 +43,10 @@ longitude change; **Undo** is offered. Needs an administrator.
 2. **Draw the building.** Use the map's outline (**Use outline**, dashed, offset to the wall
    axis) or **Draw it myself** (click each corner, click the first to close). Then check one
    length you know and press **Looks right**. Escape or Undo takes back the last corner.
-3. **Draw the rooms.** Draw each room on the wall axes so neighbours share edges. Use **New
-   area** for a room that is not in Home Assistant yet.
+3. **Draw the rooms.** Drag a box (on a phone, hold first) for the room the guide line names,
+   then the next: neighbours share their walls. More in [Editing](#editing).
 
-   ![Draw on the ground floor: the guide line "Draw Utility" and the dashed Utility pill highlighted](images/draw.png)
+   ![The ground floor while its rooms are drawn: the guide line names the next room](images/draw.png)
 
 4. **Next floor** opens the next floor with an area to draw.
 5. **All** shows the floors stacked over the outline.
@@ -56,8 +56,8 @@ longitude change; **Undo** is offered. Needs an administrator.
 ## The panel
 
 The map fills the page under a header with Back (to Spatial's integration page), Help and the
-**More options** menu. The floor buttons float top left, the tools top right, the map controls
-bottom right and the area strip at the bottom.
+**More options** menu. The floor buttons float top left; Undo, Redo and Remove shape top right, with
+Align until you have used it; the map controls bottom right and the area strip at the bottom.
 
 ### More options
 
@@ -78,20 +78,8 @@ bottom right and the area strip at the bottom.
 ### Room labels
 
 Each room on a floor shows its area's icon, name and net area, in m² or ft² as Home Assistant's
-unit system says. A smaller room drops the area, then the name; a tiny room shows its name while pointed at, for 2 s after a tap, or while it is active. The outline
+unit system says. A smaller room drops the area, then the name; a tiny room shows its name while pointed at, for 2 s after a tap, or while it is selected. The outline
 shows the building's name until the floor has rooms.
-
-### Tools
-
-Only the current tool is filled. Before you pick your home none is current; the guide then makes
-Align current, and Draw when it asks you to draw. A finished floor leaves nothing selected. The
-tools work on a floor, not on All.
-
-| Tool | Does |
-| --- | --- |
-| Align | Click a building near a wall to save its direction as the site direction. On an empty plan it also puts the grid origin on the left end of that wall |
-| Draw | Drag a box along the site direction; corners snap to walls and corners, else to a 10 cm (4 in) grid; hold Alt for 2.5 cm (1 in) without snapping |
-| Select | A tap on a room makes it active: it is filled, edged and gets round handles on its corners. Drag the active room to move it, or a side or corner of a rectangle, or of the building outline in any shape, to resize it. Type exact side lengths of a rectangle (below) |
 
 ### The area strip
 
@@ -100,54 +88,127 @@ tools work on a floor, not on All.
 | Building | The outline, under Home Assistant's location name; always first |
 | Filled square | The space has a shape |
 | Dashed square | No shape yet |
-| Highlighted | The active space: the next box goes to it, Select works on it |
-| New area | Creates "Room 1" (the first free number) in Home Assistant at once, on this floor, highlights it in Draw and opens its name |
+| Highlighted | The selected shape, else the next room to draw |
+| New area | Creates "Room 1" (the first free number) in Home Assistant at once, on this floor, makes it the next room to draw and opens its name |
 
 Click the highlighted pill again to rename the area (the Building pill renames the Home
 Assistant location, admins only).
 
-### Draw
+### Editing
 
-- **Draw a box:** drag or click two corners (two taps on a phone).
-- **Join:** a box that touches the active space's shape joins it, so an L-shaped room is two
-  boxes. A box apart from it is refused: "A room is one shape: draw against it".
-- **Snap:** walls and corners nearby, then the map building, then the grid; lit in the accent
-  colour. Hold Alt to place without snapping; phones always snap.
-- **Move:** drag inside the active shape. It stops against the outline and other rooms, never
-  overlaps.
-- **Pan:** hold Space and drag.
-- **Escape** cancels a box; **Delete** removes the active shape.
+There are no tools to choose: what a drag does depends on where you press. The pointer says what
+will happen before you press. Editing works on a floor, not on All.
 
-### Select and side lengths
+![The ground floor with the living room selected, with its corners and side lengths](images/hero.png)
 
-![Select on the ground floor: the living room active, with its corners and side lengths](images/hero.png)
+| Where you press | Drag | Click |
+| --- | --- | --- |
+| Empty floor | Draws the next room | Deselects |
+| On or just inside a wall of a room that is not selected | Draws the next room beside it | Selects that room |
+| Well inside a room that is not selected | Pans the map | Selects that room |
+| Well inside the selected room | Moves it | |
+| A wall of the selected room | Stretches that wall | |
+| A corner of the selected room | Moves its two walls | |
+| Just outside the selected room | Draws the next room, or [adds a piece](#add-a-piece-to-a-room) | |
+| A length on the selected room | | Lets you [type it](#type-a-length) |
 
-- Tap a room or its pill to make it active.
-- Drag it to move it. Drag a side or corner of a rectangle to resize it.
-- Click a length and type a new one (at least 10 cm or 4 in, rounded to the 2.5 cm (1 in)
-  lattice).
-- Drag the corners and sides of the outline, of any shape, to correct it. A shape that would
-  cross itself shows in the warning colour and a toast gives the reason; Spatial refuses an
-  outline that would leave a room outside it.
-- In US customary units a length is typed as 12' 6", 12 6, 150" or 12.5'.
-- **Delete** and **Remove** remove the active shape here too.
+- The guide line names the next room. To draw another one first, click its pill.
+- Points snap to nearby walls and corners, or in line with a corner, which light up, else to a
+  10 cm (4 in) grid. A gap narrower than one grid step closes.
+- A room must be wider than 30 cm (6 in), as its walls take that much. A piece you add needs sides
+  of at least 10 cm (4 in).
+- A drop saves at once. **Esc** during a drag puts everything back.
 
-### Undo, redo and saving
+#### Rooms that meet
 
-- **Undo** and **Redo** (Ctrl+Z, Ctrl+Shift+Z) cover this session.
-- **Remove** is the Delete key.
-- Undo restores footprints only: an area created with New area stays in Home Assistant.
-- Saving is silent. A failure shows a toast with **Retry**. A save Spatial refuses says why
-  (outline, too small, area removed).
+Rooms on a floor do not overlap: the one you drag wins. You see the result while you drag, and
+dragging back restores it.
 
-### Keys
+| You | The neighbour |
+| --- | --- |
+| Drag into it | Makes way; the floor it gives up is hatched |
+| Leave a part of it 30 cm (6 in) wide or less | Loses that part, which joins the room you drag where it fits |
+| Cover it, or leave only such a part | Goes back to the rooms to place |
+| Cut it in two | Keeps its largest piece |
+| Pull a wall in, away from it | Follows and grows |
+| Move a room away from it | Stays as it is |
+| Hold **Alt** | Still makes way, but never follows, so pulling a wall in leaves a gap |
+
+- After the drop the result stays: a neighbour does not grow back when you move the room away
+  later. **Undo** brings it back.
+- A message says what happened to the neighbours, such as "Kitchen made room for Living room",
+  and offers **Undo**.
+- **Alt** also places without snapping, in steps of 2.5 cm (1 in).
+
+#### Type a length
+
+The selected room shows its lengths as fields. Click one, type the new length and press
+**Enter**. **Tab** does the same and opens the next length; **Esc** cancels.
+
+| Length | Wall that moves |
+| --- | --- |
+| Width | The right one; the left one when only the right one is on the outline |
+| Depth | The bottom one; the top one when only the bottom one is on the outline |
+
+- A rectangle shows one width and one depth; any other shape a length per wall. There the width
+  moves the wall at the right end of the side, the depth the wall at its bottom end, with the same
+  exception for the outline.
+- Neighbours make way, but never follow.
+- When the outline stops the wall, it goes as far as it can and a message says so.
+- From 0.10 to 100 m, but a room stays wider than 30 cm (6 in). In US customary units from 4″ to 328′, typed as 12' 6", 12 6, 150" or 12.5'.
+- A small room on screen shows fewer lengths: zoom in.
+
+#### Add a piece to a room
+
+For an L-shaped room:
+
+1. Click the room.
+2. Drag a box that starts just outside one of its walls.
+
+Right after you draw a room, a drag just outside it draws the next room, so rooms in a row need
+no clicks. Clicking the room turns adding on. Once every room on the floor has a shape, a selected
+room takes a piece without that click. The second line of the guide says which it is.
+
+#### The outline
+
+Click the Building pill to correct the outline.
+
+- Drag its corners and sides. A rectangle stays a rectangle.
+- Click a length to type it, on a rectangle only.
+- The outline does not move as a whole, and rooms never change with it. Spatial refuses
+  an outline that cuts through a room; a room left wholly outside it counts as outdoor.
+- An outline that crosses itself or has a side under 10 cm (4 in) shows in the warning colour and
+  is not saved.
+- Rooms stop at the outline. A room you start outside it stays outside, such as a terrace.
+
+#### A room that is not in Home Assistant yet
+
+Press **New area** and draw it. Or, once every room on the floor has a shape, drag on empty floor:
+the box stays dashed and the guide asks `Add a new room?`.
+
+- **Add room** or **Enter** creates the area and opens its name. Neighbours that made way change
+  only now.
+- **Discard**, **Esc** or a click on the map drops the box, and nothing is created.
+
+#### Remove, undo and saving
+
+- **Remove shape** or the **Delete** key removes the selected shape; the area stays. It is then
+  the next room to draw, and a message offers **Undo**.
+- **Undo** and **Redo** cover this session. One drop, neighbours included, is one step.
+- Undo restores shapes only: an area you created stays in Home Assistant.
+- Saving is silent. A failure shows a message with **Retry**, or says why Spatial refuses it.
+
+#### Keys
 
 | Key | Does |
 | --- | --- |
-| Space + drag | Pan |
+| Space + drag, middle button + drag | Pan |
+| Alt + drag | No snapping, no following |
 | Ctrl Z, Ctrl Shift Z | Undo, redo |
-| Esc | Cancel the box, or a side or corner drag; take back the last outline corner |
-| Delete | Remove the active shape |
+| Esc | Cancel a drag or a new room; take back the last outline corner |
+| Delete | Remove the selected shape |
+| Enter | Add the new room; apply a typed length |
+| Tab | Apply a typed length and open the next one |
 
 ### Map controls
 
@@ -160,16 +221,26 @@ Assistant location, admins only).
 
 - The map is Home Assistant's own, light or dark with the theme, with tiles from Home Assistant;
   the plan takes its colours from the theme.
-- Outside Draw, drag to pan; the map also rotates and tilts. In Draw, hold Space to pan.
+- On a floor the map lies flat, turned to the walls of your house; All also rotates and tilts.
 
 ### On a phone
 
-![The ground floor on a phone, the living room active](images/phone.png)
+![The ground floor on a phone, the living room selected](images/phone.png)
 
-- The floors are a chip row under the header.
-- The tools, Undo, Redo and Remove are a bar at the bottom.
-- Two taps draw a box; a long press on a pill renames it.
-- Pinch to zoom and turn.
+The floors are a chip row under the header; Undo, Redo and Remove are a bar at the bottom. A quick
+drag pans the map. To draw, hold first:
+
+| Touch | Does |
+| --- | --- |
+| Quick drag | Pans |
+| Hold on empty floor, or on a wall of a room that is not selected, until the ring is full, then drag | Draws the room the label names |
+| Hold inside the selected room, then drag | Moves it |
+| Hold just outside a room you just drew, then drag | Draws the next room |
+| Hold just outside a room you tapped, then drag | Adds a piece |
+| Drag a wall or corner of the selected room, from on or just inside it | Stretches or resizes at once |
+| Tap | Selects a room; on empty floor deselects; on a length lets you type |
+| A second finger | Cancels the drag; pinch to zoom |
+| Long press on a pill | Renames |
 
 ## Dashboard card
 
@@ -226,10 +297,11 @@ The panel does not edit these; tools and scripts set them through the
 
 ## Known limits
 
-- Boxes follow the site direction; walls at other angles cannot be drawn.
-- Side lengths can only be typed for a rectangle along the site direction.
-- A moved room, dragged side or corner cannot take space from another room; shrink that room
-  first.
+- Rooms follow the site direction. A wall at another angle, as where a room meets a slanted
+  outline, cannot be drawn or stretched.
+- A room that reaches up from another floor does not make way.
+- Where a slanted outline cuts a room, a corner can land off the outline's own corners; then the
+  room can lose its neighbour or facade along that wall.
 - After the first room or the outline, a new Align keeps the grid origin, so the grid turns
   around the old origin.
 - Align needs a building in the map tiles.

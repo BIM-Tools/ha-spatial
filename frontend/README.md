@@ -76,7 +76,7 @@ licence of every bundled package (listed in that workflow) and creates the relea
 | `src/map-view.ts` | Pure helpers: map bearing, style URL, map tiles token, floor order, room framing |
 | `src/outline.ts` | The OSM building under or nearest a click, the bearing of its nearest wall, with turf, and the fields an Align pick writes |
 | `src/site-frame.ts` | Applies the site frame from `spatial/site`: lon/lat to lattice units and back, for points and whole polygons; the minimum width of a room per unit system |
-| `src/plan.ts` | Boxes, side lengths, resizing and moving on the site lattice, and the outline copied from a map building; joining with turf |
+| `src/plan.ts` | Side lengths and area labels of a shape, the rings a clicked or reshaped outline may have, and the outline copied from a map building |
 | `src/units.ts` | Lengths, map distances and areas shown in Home Assistant's unit system and number format (metric to two decimals, one for the outline size the guide offers, US feet and inches with primes), typed lengths read back in metres, and the toast text of a refused gesture (`refusalMessage`) or save (`saveFailure`) |
 | `test/` | Unit tests (vitest) |
 
@@ -97,12 +97,14 @@ licence of every bundled package (listed in that workflow) and creates the relea
   undefined on a deep link; the help sheet is a native `<dialog>` and the More options menu a
   plain list of buttons with `role="menu"`, as `ha-button-menu` is lazy too. Icons are `@mdi/js` named
   imports. The phone layout applies at a width of 600 px or less.
-- Plan geometry (boxes, side lengths, resizing, moving) works on lattice integers in the site frame
-  that `spatial/site` publishes, rebuilt on every site load, so a unit system change reaches the
-  next gesture; turf finds the wall bearing and joins a box to a footprint.
+- Plan geometry works on lattice integers in the site frame that `spatial/site` publishes, rebuilt
+  on every site load, so a unit system change reaches the next gesture; turf finds the wall bearing
+  and cuts and joins rooms.
 - A finger pans, except on a handle, where it drags at once, and after a hold of 300 ms, which
   draws, moves or adds. More than 8 px of movement before that is a pan; a second finger on the map
-  takes the drag back. MapLibre's touch points count every finger on the page, so `touch-press.ts`
+  takes the drag back. A selected room's handles reach outside it only while its add band is on, so
+  the next room can start beside the last. A closed length field passes its touches to the map and
+  never drags at once; its click still opens it. MapLibre's touch points count every finger on the page, so `touch-press.ts`
   reads the browser's own.
 - A press on the selected outline (`isResizable`) is hit-tested on its projected corners, then its
   edges, within the snap radius or 22 px of a finger, so it follows the outline on a turned map. A corner of a rectangle
@@ -117,9 +119,9 @@ licence of every bundled package (listed in that workflow) and creates the relea
   draft's ring may start at another corner, as plain lengths that count along, the held edge's one primary. The
   room labels under the draft hide, as the draft shows the area, and undo, redo and Delete are
   ignored, as the save is made against the room as grabbed.
-- Every box, move, resize, removal, floor clear, start over, undo and redo is one save, one at a
-  time: `spatial/site/update` with `outline` for the building, a change with site fields (start
-  over) as one `spatial/area/update_geometries` with `site`, else one
+- Every drop (with the rooms it pushed or pulled), outline resize, removal, floor clear, start over,
+  undo and redo is one save, one at a time: `spatial/site/update` with `outline` for the building,
+  a change with site fields (start over) as one `spatial/area/update_geometries` with `site`, else one
   `spatial/area/update_geometries` batch; all are recorded in the session history. No expected revs
   are sent, so the last writer wins. The toasts of a floor clear and a start over offer Undo, which
   is the editor's own undo. A refused save reloads the rooms and
@@ -154,7 +156,7 @@ licence of every bundled package (listed in that workflow) and creates the relea
   `side-controls.ts`). While the Building pill is active without an outline, the editor shows it
   dashed with the guide line's question; otherwise, until an outline is stored, it shows dotted.
   Either way every gesture snaps to it in the tier after the axis lines, and it never stops a move.
-  Use outline saves it like a drawn box, in one write and one undo step; nothing about the map
+  Use outline saves it in one write and one undo step; nothing about the map
   building is stored.
 - Without a home location in Home Assistant (unset or 0, 0) and with nothing drawn, the panel
   starts on MapLibre's globe with the search card open. A picked result fits the map to its box,
