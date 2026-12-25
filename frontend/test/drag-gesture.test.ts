@@ -1,7 +1,7 @@
-// Checks which gesture a press and the pointer make, per press zone, snapped and with Alt.
+// Checks which gesture a press and the pointer, or a typed length, make, snapped and with Alt.
 
 import { expect, test } from "vitest";
-import { dragGesture } from "../src/drag-gesture";
+import { dragGesture, floorPlanOf, lengthGesture } from "../src/drag-gesture";
 import type { Rings, Side } from "../src/lattice";
 import type { PressZone } from "../src/press-zone";
 import { type FloorPlan, type Gesture, applyGesture } from "../src/room-push";
@@ -79,4 +79,28 @@ test("the gesture of a drag is one applyGesture takes", () => {
   const { gesture } = drag({ kind: "side", areaId: "kitchen", side: RIGHT }, [40, 20], [59.4, 20])!;
   const outcome = applyGesture(PLAN, gesture);
   expect(outcome).toMatchObject({ shapes: new Map([["kitchen", box(0, 0, 61, 40)]]), covered: [] });
+});
+
+test("the floor plan holds the floor's shaped rooms turned counter-clockwise, and the Building only as outline", () => {
+  const clockwise = [[...box(0, 0, 40, 40)[0]].reverse()];
+  const footprints = new Map([
+    ["kitchen", FRAME.polygonOf(clockwise)],
+    ["#outline", FRAME.polygonOf(box(0, 0, 200, 200))],
+    ["attic", FRAME.polygonOf(box(0, 0, 40, 40))],
+  ]);
+  expect(floorPlanOf(FRAME, ["kitchen", "bath"], footprints, "#outline", false)).toEqual({
+    rooms: new Map([["kitchen", box(0, 0, 40, 40)]]),
+    outline: box(0, 0, 200, 200),
+    unitsPerStep: 4,
+    minWidthUnits: MIN_WIDTH_UNITS.metric,
+  });
+  expect(floorPlanOf(FRAME, [], new Map(), "#outline", true)).toMatchObject({ outline: undefined, minWidthUnits: MIN_WIDTH_UNITS.usCustomary });
+});
+
+// A typed length keeps the edge's start corner: the wall at its far end moves.
+test.each<[string, number, Side, number]>([
+  ["bottom", 0, RIGHT, 60],
+  ["left", 3, { from: [0, 0], to: [40, 0] }, -20],
+])("a typed length of the %s side moves the wall at its end, exactly", (_name, edgeIndex, side, to) => {
+  expect(lengthGesture("kitchen", box(0, 0, 40, 40), edgeIndex, 60)).toEqual({ kind: "stretch", areaId: "kitchen", sides: [{ side, to }], exact: true });
 });

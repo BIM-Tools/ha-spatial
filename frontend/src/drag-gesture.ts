@@ -1,9 +1,10 @@
-// Turns a press and the pointer after it into one gesture, so what a drag does is decided apart from the map.
+// Turns a press and the pointer after it, or a typed length, into one gesture, so what an edit does is decided apart from the map.
 
-import { axisOf, spanOf } from "./lattice";
+import type { Polygon } from "geojson";
+import { type Rings, axisOf, oriented, sidesOf, spanOf } from "./lattice";
 import type { PressZone } from "./press-zone";
 import type { FloorPlan, Gesture } from "./room-push";
-import type { LatticePoint } from "./site-frame";
+import { type LatticePoint, MIN_WIDTH_UNITS, type PlanFrame } from "./site-frame";
 import { type SnapCandidates, type SnapOptions, type SnapSource, snapLine, snapMove, snapPoint, withAxisLinesThrough } from "./snap";
 
 /** A point in lattice units, not rounded. */
@@ -59,4 +60,36 @@ export function dragGesture({ zone, areaId, press, pointer, plan, candidatesWith
       return { gesture: { kind: "move", areaId: zone.areaId, delta, exact: alt }, sources };
     }
   }
+}
+
+/** What a drag or a typed length starts from: the floor's shaped rooms, turned one way, and the outline. */
+export function floorPlanOf(
+  frame: PlanFrame,
+  areaIds: readonly string[],
+  footprints: ReadonlyMap<string, Polygon>,
+  outlineId: string,
+  usCustomary: boolean,
+): FloorPlan {
+  const outline = footprints.get(outlineId);
+  const shaped = areaIds.filter((areaId) => footprints.has(areaId));
+  return {
+    rooms: new Map(shaped.map((areaId) => [areaId, oriented(frame.ringsOf(footprints.get(areaId)!))])),
+    outline: outline && frame.ringsOf(outline),
+    unitsPerStep: frame.unitsPerStep,
+    minWidthUnits: MIN_WIDTH_UNITS[usCustomary ? "usCustomary" : "metric"],
+  };
+}
+
+/**
+ * A typed length of the edge from corner `edgeIndex` of a rectangle's ring: that corner stays and the
+ * wall at the edge's other end moves, without pulling any neighbour along.
+ */
+export function lengthGesture(areaId: string, rings: Rings, edgeIndex: number, units: number): Gesture {
+  const ring = rings[0];
+  const [start, end] = [ring[edgeIndex], ring[(edgeIndex + 1) % ring.length]];
+  const across = end[0] !== start[0] ? 0 : 1;
+  const atEnd = (corner: LatticePoint) => corner[0] === end[0] && corner[1] === end[1];
+  const side = sidesOf(rings).find(({ from, to }) => (atEnd(from) || atEnd(to)) && from[across] === to[across])!;
+  const to = start[across] + Math.sign(end[across] - start[across]) * units;
+  return { kind: "stretch", areaId, sides: [{ side, to }], exact: true };
 }

@@ -13,11 +13,11 @@ export interface MenuItem {
 }
 
 const KEYS: [key: string, does: string][] = [
-  ["Space + drag", "Pan"],
+  ["Space or middle button + drag", "Pan"],
   ["Ctrl Z", "Undo"],
   ["Ctrl Shift Z", "Redo"],
-  ["Esc", "Cancel the box, or take back the last outline corner"],
-  ["Delete", "Remove the active shape"],
+  ["Esc", "Cancel a drag, or take back the last outline corner"],
+  ["Delete", "Remove the selected shape"],
 ];
 
 // The integration's page, whose Configure links back to the editor.
@@ -271,7 +271,7 @@ class SpatialPanelHeader extends LitElement {
         <ul>
           <li><span class="symbol"><span class="square"></span></span>Has a shape</li>
           <li><span class="symbol"><span class="square empty"></span></span>No shape yet</li>
-          <li><span class="symbol"><span class="handle"></span></span>A corner of the active shape</li>
+          <li><span class="symbol"><span class="handle"></span></span>A corner of the selected shape</li>
           <li><span class="symbol"><span class="given-up"></span></span>Given up: the box does not touch the shape it would join</li>
         </ul>
         <h3>Keys</h3>

@@ -123,14 +123,14 @@ test("the panel has a header, the editing tools and the area strip; the card has
   await vi.waitFor(() => expect(panel.shadowRoot?.querySelector("spatial-panel-header")).not.toBeNull());
   await settle(panel);
   expect(panel.shadowRoot!.querySelector("spatial-panel-header")!.shadowRoot!.querySelector("[role=heading]")?.textContent).toBe("Floor plan");
-  for (const name of ["Draw", "Select", "Undo", "Redo", "Remove shape"]) expect(buttonNamed(panel, name)).toBeDefined();
+  for (const name of ["Undo", "Redo", "Remove shape"]) expect(buttonNamed(panel, name)).toBeDefined();
   expect(panel.shadowRoot!.querySelector("spatial-area-strip")).not.toBeNull();
   const card = mountPanel({ card: true }).panel;
   await vi.waitFor(() => expect(mapCreated).toHaveBeenCalledTimes(2));
   await settle(card);
   expect(card.shadowRoot?.querySelector("spatial-panel-header")).toBeNull();
   expect(card.shadowRoot?.querySelector("spatial-area-strip")).toBeNull();
-  for (const name of ["Align", "Draw", "Select", "Undo", "Redo", "Remove shape"]) expect(buttonNamed(card, name)).toBeUndefined();
+  for (const name of ["Align", "Undo", "Redo", "Remove shape"]) expect(buttonNamed(card, name)).toBeUndefined();
 });
 
 const room = (floor_id: string | null, level: number | null) => ({
@@ -363,7 +363,7 @@ const SHED = {
 const EAST_WALL = { lng: 5.00019, lat: 52.00005 };
 
 const click = (lngLat = EAST_WALL) =>
-  handlers.click({ point: { x: 1, y: 2 }, lngLat });
+  handlers.click({ point: { x: 1, y: 2 }, lngLat, originalEvent: {} });
 
 // All floors is a view only, so Align needs a floor. Align is a tool until the site has a direction, then a menu entry.
 const startAligning = async (panel: HTMLElement) => {
@@ -372,8 +372,8 @@ const startAligning = async (panel: HTMLElement) => {
   buttonNamed(panel, "No floor")!.click();
   await settle(panel);
   const tool = buttonNamed(panel, "Align");
-  if (tool) tool.click();
-  else await chooseFromMenu(panel, "Change alignment");
+  if (tool?.getAttribute("aria-pressed") === "false") tool.click();
+  else if (!tool) await chooseFromMenu(panel, "Change alignment");
   await settle(panel);
 };
 
@@ -443,14 +443,19 @@ test("Align is a tool until the first Align; then it leaves the toolbar and the 
   const { panel } = mountPanel(UNALIGNED);
   queryRenderedFeatures.mockReturnValue([{ geometry: HOUSE }]);
   await startAligning(panel);
-  expect(pressedTools(panel)).toEqual(["Align"]);
+  expect(alignPressed(panel)).toBe("true");
   expect(await menuEntries(panel)).toEqual(["Clear floor", "Start over"]);
   click();
   await settle(panel);
-  expect(toolbarButtonNames(panel)).toEqual(["Draw", "Select", "Undo", "Redo", "Remove shape"]);
+  expect(toolbarButtonNames(panel)).toEqual(["Undo", "Redo", "Remove shape"]);
   await chooseFromMenu(panel, "Change alignment");
   expect(guideText(panel)).toBe(ALIGN_LINE);
   expect(buttonNamed(panel, "Show map")!.disabled).toBe(true);
+  // Back in the toolbar while it is on, so it can be left again.
+  expect(alignPressed(panel)).toBe("true");
+  buttonNamed(panel, "Align")!.click();
+  await settle(panel);
+  expect(toolbarButtonNames(panel)).toEqual(["Undo", "Redo", "Remove shape"]);
 });
 
 test("before the site is read neither the toolbar nor the menu offers Align", async () => {
@@ -463,7 +468,7 @@ test("before the site is read neither the toolbar nor the menu offers Align", as
   // Any render while the site is pending, such as one from a changed hass.
   (panel as unknown as { requestUpdate(): void }).requestUpdate();
   await settle(panel);
-  expect(buttonNamed(panel, "Draw")).toBeDefined();
+  expect(buttonNamed(panel, "Undo")).toBeDefined();
   expect(buttonNamed(panel, "Align")).toBeUndefined();
   expect(await menuEntries(panel)).toEqual(["Clear floor", "Start over"]);
   answerSite!(siteReply({ bearing_deg: null }));
@@ -550,12 +555,12 @@ test("the wall is cleared when Align ends, and hovering outside Align does nothi
   await startAligning(panel);
   hover();
   expect(wallSource().geometry).toBeDefined();
-  buttonNamed(panel, "Select")!.click();
+  buttonNamed(panel, "Align")!.click();
   await vi.waitFor(() => expect(sources["spatial-wall"].data).toEqual(EMPTY));
 });
 
 test("in Align a click without a building saves nothing", async () => {
-  // With an outline stored, Select picks no building, so the next click reads none.
+  // With an outline stored, no click picks a building, so the next click reads none.
   const { panel, connection } = mountPanel({ site: DONE_SITE });
   await startAligning(panel);
   click();
@@ -781,7 +786,7 @@ test("the header's Help opens a sheet of symbols and keys that Escape closes, gi
   help.click();
   expect(dialog.open).toBe(true);
   expect(dialog.textContent).toContain("No shape yet");
-  expect(dialog.textContent).toContain("Remove the active shape");
+  expect(dialog.textContent).toContain("Remove the selected shape");
   expect(dialog.querySelector("a")).toMatchObject({ href: "https://github.com/BIM-Tools/ha-spatial", target: "_blank" });
   const escape = new KeyboardEvent("keydown", { key: "Escape", bubbles: true, composed: true, cancelable: true });
   const editorKeys = vi.fn();
@@ -865,7 +870,7 @@ test("a unit system change uses the refetched frame", async () => {
   await vi.waitFor(() => expect(handlers["style.load"]).toBeDefined());
   handlers["style.load"]();
   await showNoFloor(panel);
-  buttonNamed(panel, "Draw")!.click();
+  buildingPill(panel).click();
   await settle(panel);
   frame = siteFrameData(SITE, 0, US_UNIT_M);
   await onUpdateOf(connection)();
@@ -889,8 +894,10 @@ test("a unit system change uses the refetched frame", async () => {
   }
 });
 
-const pressedTools = (panel: HTMLElement) =>
-  ["Align", "Draw", "Select"].filter((name) => buttonNamed(panel, name)?.getAttribute("aria-pressed") === "true");
+const buildingPill = (panel: HTMLElement) =>
+  panel.shadowRoot!.querySelector("spatial-area-strip")!.shadowRoot!.querySelector<HTMLButtonElement>("button.pill")!;
+
+const alignPressed = (panel: HTMLElement) => buttonNamed(panel, "Align")!.getAttribute("aria-pressed");
 
 const showNoFloor = async (panel: HTMLElement) => {
   await vi.waitFor(() => expect(buttonNamed(panel, "No floor")).toBeDefined());
@@ -898,29 +905,28 @@ const showNoFloor = async (panel: HTMLElement) => {
   await settle(panel);
 };
 
-test("no tool is current before the first pick; after that exactly one is", async () => {
+test("Align is pressed while it is on, and a second press ends it", async () => {
   const { panel } = mountPanel(UNALIGNED);
   await showNoFloor(panel);
-  expect(pressedTools(panel)).toEqual([]);
-  for (const name of ["Draw", "Draw", "Align"]) {
-    buttonNamed(panel, name)!.click();
+  for (const pressed of ["true", "false"]) {
+    buttonNamed(panel, "Align")!.click();
     await settle(panel);
-    expect(pressedTools(panel)).toEqual([name]);
+    expect(alignPressed(panel)).toBe(pressed);
   }
 });
 
-test("in All floors every tool is disabled and none is pressed; Align ends there", async () => {
+test("in All floors the toolbar is disabled; Align ends there", async () => {
   const { panel } = mountPanel(UNALIGNED);
   await vi.waitFor(() => expect(buttonNamed(panel, "Align")).toBeDefined());
   buttonNamed(panel, "All")!.click();
   await settle(panel);
-  for (const name of ["Align", "Draw", "Select", "Undo", "Redo", "Remove shape"]) expect(buttonNamed(panel, name)!.disabled).toBe(true);
-  expect(pressedTools(panel)).toEqual([]);
+  for (const name of ["Align", "Undo", "Redo", "Remove shape"]) expect(buttonNamed(panel, name)!.disabled).toBe(true);
+  expect(alignPressed(panel)).toBe("false");
   await startAligning(panel);
   buttonNamed(panel, "All")!.click();
   buttonNamed(panel, "No floor")!.click();
   await settle(panel);
-  expect(pressedTools(panel)).toEqual([]);
+  expect(alignPressed(panel)).toBe("false");
 });
 
 test("the selected floor is pressed and stays enabled", async () => {
@@ -975,7 +981,7 @@ test("Align turns the map on with the toggle disabled, and its end turns it off 
   expect(buttonNamed(panel, "Show map")!.getAttribute("aria-pressed")).toBe("true");
   await vi.waitFor(() => expect(setStyle).toHaveBeenCalledTimes(1));
   expect(groundOnly(setStyle.mock.calls[0][0])).toBe(false);
-  buttonNamed(panel, "Select")!.click();
+  buttonNamed(panel, "Align")!.click();
   await settle(panel);
   await vi.waitFor(() => expect(setStyle).toHaveBeenCalledTimes(2));
   expect(groundOnly(setStyle.mock.calls[1][0])).toBe(true);
@@ -997,14 +1003,12 @@ test("the compass turns with the map", async () => {
   expect(needle()).toContain("rotate(-315deg)");
 });
 
-test("before any Align the map opens north up and the compass faces north, also in Draw", async () => {
+test("before any Align the map opens north up and the compass faces north, also on a floor", async () => {
   const { panel } = mountPanel(UNALIGNED);
   await vi.waitFor(() => expect(mapCreated).toHaveBeenCalled());
   // The plan opens flat on No floor, where Align is the next step.
   expect(mapCreated.mock.calls[0][0]).toMatchObject({ bearing: 0, pitch: 0 });
   await showNoFloor(panel);
-  buttonNamed(panel, "Draw")!.click();
-  await settle(panel);
   expect(buttonNamed(panel, "Face the house")).toBeUndefined();
   expect(buttonNamed(panel, "Face north")!.disabled).toBe(false);
   buttonNamed(panel, "Face north")!.click();
@@ -1017,13 +1021,11 @@ test("before any Align a static card shows its stack from the front corner of th
   expect(jumpTo.mock.calls[0][0]).toMatchObject({ bearing: 315 });
 });
 
-test("a stored bearing of 0 is a wall direction too: the compass returns the view to 270, also in Draw", async () => {
+test("a stored bearing of 0 is a wall direction too: the compass returns the view to 270, also on a floor", async () => {
   const { panel } = mountPanel({ site: DONE_SITE });
   await vi.waitFor(() => expect(mapCreated).toHaveBeenCalled());
   expect(mapCreated.mock.calls[0][0]).toMatchObject({ bearing: 225 });
   await showNoFloor(panel);
-  buttonNamed(panel, "Draw")!.click();
-  await settle(panel);
   expect(buttonNamed(panel, "Face the house")!.disabled).toBe(false);
   buttonNamed(panel, "Face the house")!.click();
   expect(easeTo).toHaveBeenLastCalledWith({ bearing: 270 });
@@ -1074,10 +1076,10 @@ test("on a phone the floors are chips under the header, the tools a bottom bar, 
   const phone = { matches: true, addEventListener: () => {}, removeEventListener: () => {} };
   const query = vi.spyOn(window, "matchMedia").mockReturnValue(phone as unknown as MediaQueryList);
   const { panel } = mountPanel();
-  await vi.waitFor(() => expect(buttonNamed(panel, "Draw")).toBeDefined());
+  await vi.waitFor(() => expect(buttonNamed(panel, "Undo")).toBeDefined());
   await settle(panel);
   const root = panel.shadowRoot!;
-  expect(toolbarButtonNames(panel)).toEqual(["Draw", "Select", "Undo", "Redo", "Remove shape"]);
+  expect(toolbarButtonNames(panel)).toEqual(["Undo", "Redo", "Remove shape"]);
   expect(root.querySelector("spatial-floor-selector")?.hasAttribute("chips")).toBe(true);
   expect(root.querySelector(".stage spatial-floor-selector")).toBeNull();
   expect(root.querySelector("spatial-editor-toolbar")?.hasAttribute("bar")).toBe(true);

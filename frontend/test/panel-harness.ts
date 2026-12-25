@@ -272,6 +272,7 @@ export const fakeMapLibre = {
     setVerticalFieldOfView(fov: number) {
       mapFieldOfViewNow = fov;
     }
+    panBy() {}
     zoomIn() {
       zoomIn();
     }

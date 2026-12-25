@@ -1,7 +1,7 @@
 // @vitest-environment happy-dom
 // Checks Select: selecting rooms, corner handles and typing a side's length.
 import { afterEach, expect, test, vi } from "vitest";
-import { buttonNamed, chooseFromMenu, toasts, onUpdateOf, settle, SITE, siteReply, resetFakes } from "./panel-harness";
+import { buttonNamed, chooseFromMenu, toasts, onUpdateOf, settle, SITE, siteReply, resetFakes, liveMarkers } from "./panel-harness";
 import {
   FRAME,
   INCH_FRAME,
@@ -10,13 +10,11 @@ import {
   mountEditor,
   editorMarkers,
   chip,
-  tap,
-  drag,
   sent,
   saves,
   pixelShape,
   feature,
-  startSelecting,
+  showFloor,
   tapRoom,
   sideButtons,
   sideField,
@@ -42,7 +40,7 @@ test("a side field typed while a new frame's refresh is pending resizes in the f
     if (message.type === "config/area_registry/list") await new Promise<void>((resolve) => (releaseRegistry = resolve));
     return undefined;
   });
-  await startSelecting(panel);
+  await showFloor(panel);
   await tapRoom(panel, "kitchen");
   sideButtons()[0].click();
   turned = true;
@@ -63,7 +61,7 @@ test("a side field typed while a new frame's refresh is pending resizes in the f
 test("a rectangular room shows a button per side, the width and depth once, an L-shaped room none", async () => {
   const { panel, connection, setFeed } = mountEditor();
   const lShape = pixelShape([100, 0], [200, 0], [200, 50], [150, 50], [150, 100], [100, 100]);
-  await startSelecting(panel);
+  await showFloor(panel);
   setFeed([feature("kitchen", KITCHEN), feature("bath", lShape)]);
   await onUpdateOf(connection)();
   await tapRoom(panel, "kitchen");
@@ -74,7 +72,7 @@ test("a rectangular room shows a button per side, the width and depth once, an L
 
 test("typing 5 on a side saves the room with that side 5 m long, in one batch", async () => {
   const { panel, connection, setFeed } = mountEditor();
-  await startSelecting(panel);
+  await showFloor(panel);
   setFeed([feature("kitchen", pixelShape([0, 0], [40, 0], [40, 30], [0, 30]))]);
   await onUpdateOf(connection)();
   await tapRoom(panel, "kitchen");
@@ -89,20 +87,21 @@ test("typing 5 on a side saves the room with that side 5 m long, in one batch", 
 
 test("a typed 3.47 m reads back as the saved lattice length, shown as 3.48 m, on the side and in its field", async () => {
   const { panel, connection, setFeed } = mountEditor();
-  await startSelecting(panel);
+  await showFloor(panel);
   setFeed([feature("kitchen", pixelShape([0, 0], [40, 0], [40, 30], [0, 30]))]);
   await onUpdateOf(connection)();
   await tapRoom(panel, "kitchen");
   typeSide(0, "3.47");
   await vi.waitFor(() => expect(saves(connection)).toHaveLength(1));
-  await vi.waitFor(() => expect(sideButtons()[2]?.textContent).toBe("3.48 m"));
-  sideButtons()[0].click();
+  const typed = () => sideButtons().find((button) => button.textContent === "3.48 m");
+  await vi.waitFor(() => expect(typed()).toBeDefined());
+  typed()!.click();
   expect(sideField()!.value).toBe("3.48 m");
 });
 
 test("a refused side length saves nothing, keeps its field and says why", async () => {
   const { panel, connection } = mountEditor();
-  await startSelecting(panel);
+  await showFloor(panel);
   await tapRoom(panel, "kitchen");
   typeSide(0, "0.05");
   await settle(panel);
@@ -113,11 +112,12 @@ test("a refused side length saves nothing, keeps its field and says why", async 
 
 test("Enter on an unchanged side field leaves the edit without a save or an undo step", async () => {
   const { panel, connection } = mountEditor();
-  await startSelecting(panel);
+  await showFloor(panel);
   await tapRoom(panel, "kitchen");
   sideButtons()[0].click();
   const field = sideField()!;
   expect(field.value).toBe("5.00 m");
+  expect(liveMarkers().find((marker) => marker.element.firstElementChild === field)!.element.style.visibility).not.toBe("hidden");
   field.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter" }));
   await settle(panel);
   expect(saves(connection)).toEqual([]);
@@ -127,7 +127,7 @@ test("Enter on an unchanged side field leaves the edit without a save or an undo
 
 test("in US customary units a side shows feet and inches and reads a typed length in feet and inches", async () => {
   const { panel, connection, setFeed } = mountEditor(undefined, OUTLINE, US_UNITS);
-  await startSelecting(panel);
+  await showFloor(panel);
   setFeed([feature("kitchen", pixelShape([0, 0], [40, 0], [40, 30], [0, 30]))]);
   await onUpdateOf(connection)();
   await tapRoom(panel, "kitchen");
@@ -142,7 +142,7 @@ test("in US customary units a side shows feet and inches and reads a typed lengt
 
 test("corner handles sit on the active room's corners only, and not on All", async () => {
   const { panel } = mountEditor();
-  await startSelecting(panel);
+  await showFloor(panel);
   expect(handleCorners()).toEqual([]);
   await tapRoom(panel, "kitchen");
   expect(handleCorners()).toEqual(KITCHEN.coordinates[0].slice(0, -1));
@@ -154,22 +154,16 @@ test("corner handles sit on the active room's corners only, and not on All", asy
   expect(handleCorners()).toEqual([]);
 });
 
-test("in Select taps and drags save nothing, and leaving leaves no side markers", async () => {
-  const { panel, connection } = mountEditor();
-  await startSelecting(panel);
-  tap(100, 0);
-  drag([100, 0], [160, 40]);
-  await settle(panel);
-  expect(saves(connection)).toEqual([]);
-  const leavers = ["Draw", "Loft", "Change alignment"];
-  for (const name of leavers) {
+test("leaving the floor or aligning leaves no side markers", async () => {
+  const { panel } = mountEditor();
+  await showFloor(panel);
+  for (const name of ["Loft", "Change alignment"]) {
     await tapRoom(panel, "kitchen");
     expect(sideButtons()).toHaveLength(4);
     if (name === "Change alignment") await chooseFromMenu(panel, name);
     else buttonNamed(panel, name)!.click();
     await settle(panel);
     expect(editorMarkers()).toEqual([]);
-    if (buttonNamed(panel, "Select")!.getAttribute("aria-pressed") !== "true") await startSelecting(panel);
+    await showFloor(panel);
   }
-  expect(saves(connection)).toEqual([]);
 });

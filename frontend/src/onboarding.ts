@@ -40,15 +40,19 @@ export interface Plan {
   // In the floor selector's order.
   floors: PlanFloor[];
   floor: Floor;
-  tool: "align" | "draw" | "select";
-  // The area id of the active pill, or the Building's.
-  active: string;
+  aligning: boolean;
+  // The area id of the selected room, or the Building's.
+  selected: string | undefined;
+  // A press just outside the selected room adds to it.
+  addBand: boolean;
+  // The area id the next box draws, or the Building's; undefined when every room has a shape.
+  next: string | undefined;
   // The pointer is a finger, so the guide says tap.
   coarse?: boolean;
 }
 
-/** A control the guide can light: a tool in the toolbar or a button on the guide line. */
-export type Control = "draw" | "pick-again" | "draw-myself" | "use-outline" | "looks-right" | "next-floor";
+/** A button on the guide line, which the guide can light. */
+export type Control = "pick-again" | "draw-myself" | "use-outline" | "looks-right" | "next-floor";
 
 export interface GuideButton {
   control: Control;
@@ -65,7 +69,6 @@ export interface Step {
     | "check-length"
     | "draw-outline"
     | "room"
-    | "editing"
     | "floor-done"
     | "done";
   text?: string;
@@ -92,12 +95,6 @@ export const fitsAfter = (last: Step["kind"] | undefined, kind: Step["kind"]) =>
   return last === "room" && kind === "floor-done";
 };
 
-/**
- * Drawing the floor's last room leaves nothing selected. Only that step: floor-done is also reached by
- * picking a room in Select (for example while the outline is still to draw), and that pick stays.
- */
-export const clearsSelection = (last: Step["kind"] | undefined, kind: Step["kind"]) => kind === "floor-done" && last === "room";
-
 const CHOOSE_FLOOR = "Choose a floor to edit its rooms";
 const ZOOM_IN = "Zoom in to your house.";
 
@@ -113,25 +110,33 @@ const nextFloor = (floors: PlanFloor[], current: Floor): PlanFloor | undefined =
   return [...floors.slice(at + 1), ...floors.slice(0, Math.max(at, 0))].find(unshaped);
 };
 
+// How to add to the selected room: a click turns its add band on first.
+const addLine = (plan: Plan, floor: PlanFloor): string | undefined => {
+  const room = floor.areas.find((area) => area.area_id === plan.selected && area.shaped);
+  if (!room) return undefined;
+  if (!plan.addBand) return `${plan.coarse ? "Tap" : "Click"} ${room.name} to add to it`;
+  return `${plan.coarse ? "Hold" : "Start a drag"} just outside ${room.name} to add to it`;
+};
+
 /**
  * Custom. The one step the plan is at, in this order: find the home when Home Assistant has none or
- * the map draws no building there; pick the home's building in any tool but Align; on All, which floor to open; align, with Pick another building
- * before the first Align once a building is picked; check one length after a new outline; the outline, as
- * the map's question or drawn by hand; the active area while it has no shape; the floor done with Next
- * floor; done. An area the user picked to edit, while others wait, says nothing. While the building is
- * still to be picked and the map is too far out, the detail says to zoom in.
+ * the map draws no building there; pick the home's building unless aligning; on All, which floor to open;
+ * align, with Pick another building before the first Align once a building is picked; check one length
+ * after a new outline; the outline, as the map's question or drawn by hand; the next room to draw; the
+ * floor done with Next floor; done. With a room selected the second line says how to add to it. While the
+ * building is still to be picked and the map is too far out, the detail says to zoom in.
  */
 export function nextStep(plan: Plan): Step {
   const floor = plan.floor === "all" ? workFloor(plan.floors) : plan.floor;
   if (!plan.aligned && !plan.searched && (!plan.homeKnown || plan.buildingAtHome === false)) return { kind: "find", floor };
   const tap = plan.coarse ? "Tap" : "Click";
-  if (!plan.aligned && plan.tool !== "align") {
+  if (!plan.aligned && !plan.aligning) {
     const detail = plan.zoomedOut ? ZOOM_IN : plan.coarse ? "Tap its building on the map" : "Point at a building to light it up, then click it.";
     return { kind: "pick", text: `${tap} your home`, detail, floor };
   }
   const done = plan.aligned && plan.outlineStored && !plan.floors.some(unshaped);
   if (plan.floor === "all") return done ? { kind: "done", text: CHOOSE_FLOOR } : { kind: "choose-floor", text: CHOOSE_FLOOR, floor };
-  if (plan.tool === "align") {
+  if (plan.aligning) {
     return {
       kind: "align",
       text: `${tap} the front wall of your home`,
@@ -150,8 +155,7 @@ export function nextStep(plan: Plan): Step {
       floor,
     };
   }
-  const drawLit = plan.tool === "draw" ? undefined : "draw";
-  if (plan.active === BUILDING && !plan.outlineStored) {
+  if ((plan.selected ?? plan.next) === BUILDING && !plan.outlineStored) {
     if (plan.outlineOffer) {
       return {
         kind: "outline-question",
@@ -165,27 +169,27 @@ export function nextStep(plan: Plan): Step {
         floor,
       };
     }
-    return { kind: "draw-outline", text: "Draw the outline of your home", detail: `${tap} each corner; ${tap.toLowerCase()} the first corner to finish. Or ${tap.toLowerCase()} another building.`, lit: drawLit, floor };
+    return { kind: "draw-outline", text: "Draw the outline of your home", detail: `${tap} each corner; ${tap.toLowerCase()} the first corner to finish. Or ${tap.toLowerCase()} another building.`, floor };
   }
   const here = plan.floors.find((entry) => entry.floor === floor) ?? { floor, name: "", areas: [] };
-  const active = here.areas.find((area) => area.area_id === plan.active);
-  if (active && !active.shaped) {
-    const shaped = here.areas.filter((area) => area.shaped).length;
-    const count = `${shaped + 1} of ${here.areas.length}`;
+  const add = addLine(plan, here);
+  const at = here.areas.findIndex((area) => area.area_id === plan.next && !area.shaped);
+  if (at >= 0) {
+    const { name } = here.areas[at];
+    const count = `${at + 1} of ${here.areas.length}`;
     return {
       kind: "room",
-      text: `Draw ${active.name}`,
-      detail: floor === null ? count : `${count} on the ${here.name}`,
-      lit: drawLit,
+      text: plan.coarse ? `Hold and drag to draw ${name}` : `Next room: ${name}`,
+      detail: add ?? (floor === null ? count : `${count} on the ${here.name}`),
       floor,
     };
   }
-  if (unshaped(here)) return { kind: "editing", floor };
-  if (done) return { kind: "done" };
+  if (done) return here.areas.length ? { kind: "done", text: `${here.name} done`, detail: add } : { kind: "done" };
   const next = nextFloor(plan.floors, floor);
   return {
     kind: "floor-done",
     text: here.areas.length ? `${here.name} done` : `No areas on ${here.name}`,
+    detail: add,
     buttons: next ? [{ control: "next-floor", label: "Next floor" }] : undefined,
     lit: next ? "next-floor" : undefined,
     floor: next?.floor ?? floor,

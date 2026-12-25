@@ -1,6 +1,8 @@
 // Session undo and redo of footprint and site changes; the caller sends the returned side to the server.
 
 import type { FeatureCollection, GeoJsonProperties, Polygon } from "geojson";
+import type { Outcome } from "./room-push";
+import type { PlanFrame } from "./site-frame";
 
 export type FootprintBatch = Record<string, Polygon | null>;
 
@@ -58,9 +60,24 @@ export const clearChange = (
   return {
     before: Object.fromEntries(shaped.map((areaId) => [areaId, footprints.get(areaId)!])),
     after: Object.fromEntries(shaped.map((areaId) => [areaId, null])),
-    properties: Object.fromEntries(shaped.filter((areaId) => properties.has(areaId)).map((areaId) => [areaId, properties.get(areaId)!])),
+    properties: storedProperties(shaped, properties),
   };
 };
+
+const storedProperties = (areaIds: readonly string[], properties: ReadonlyMap<string, RoomProperties>) =>
+  Object.fromEntries(areaIds.filter((areaId) => properties.has(areaId)).map((areaId) => [areaId, properties.get(areaId)!]));
+
+/** The change a drop saves: every room it changed; a covered one takes its properties along for the undo. */
+export const dropChange = (
+  { shapes, covered }: Pick<Outcome, "shapes" | "covered">,
+  frame: PlanFrame,
+  footprints: ReadonlyMap<string, Polygon>,
+  properties: ReadonlyMap<string, RoomProperties>,
+): Change => ({
+  before: Object.fromEntries([...shapes.keys()].map((areaId) => [areaId, footprints.get(areaId) ?? null])),
+  after: Object.fromEntries([...shapes].map(([areaId, rings]) => [areaId, rings && frame.polygonOf(rings)])),
+  ...(covered.length && { properties: storedProperties(covered, properties) }),
+});
 
 export class History {
   private _done: Change[] = [];

@@ -1,6 +1,8 @@
 // Checks the session undo history: what each step hands back to the caller.
 import { expect, test } from "vitest";
-import { History, clearChange } from "../src/history";
+import { History, clearChange, dropChange } from "../src/history";
+import { PlanFrame } from "../src/site-frame";
+import { siteFrameData } from "./site-frame-fixture";
 
 const change = (name: string) => ({
   before: { [name]: null },
@@ -72,4 +74,17 @@ test.each([
   ["nothing for a floor without areas", [], undefined],
 ])("clearing a floor removes %s", (_name, areaIds, change) => {
   expect(clearChange(areaIds, FOOTPRINTS, PROPERTIES)).toEqual(change);
+});
+
+test("a drop puts every changed room in one change, a covered one with its properties for the undo", () => {
+  const frame = PlanFrame.fromSite(siteFrameData([5, 52], 0));
+  const shape = [[[0, 0], [4, 0], [4, 4]]] as const;
+  const shapes = new Map([["hall", shape], ["kitchen", null]]);
+  expect(dropChange({ shapes, covered: ["kitchen"] }, frame, FOOTPRINTS, PROPERTIES)).toEqual({
+    before: { hall: square(2), kitchen: square(1) },
+    after: { hall: frame.polygonOf(shape), kitchen: null },
+    properties: { kitchen: PROPERTIES.get("kitchen") },
+  });
+  const drawn = dropChange({ shapes: new Map([["study", shape]]), covered: [] }, frame, FOOTPRINTS, PROPERTIES);
+  expect(drawn).toEqual({ before: { study: null }, after: { study: frame.polygonOf(shape) } });
 });

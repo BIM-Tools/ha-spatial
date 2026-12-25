@@ -1,11 +1,10 @@
-// Plan geometry for drawing rooms on the site lattice: boxes, rings of corners, side lengths, resizing, moving and joining shapes.
+// Plan geometry on the site lattice: rings of corners, side lengths, the changes they make, and the outline a map building offers.
 
 import difference from "@turf/difference";
 import { polygon } from "@turf/helpers";
-import union from "@turf/union";
 import type { Polygon, Position } from "geojson";
 import type { Change } from "./history";
-import { type LatticeEdge, areaOf, boundsOf, doubleArea, edgesOf, isSimpleRing, lengthOf, onSegment, withoutSpareCorners } from "./lattice";
+import { type LatticeEdge, areaOf, boundsOf, doubleArea, isSimpleRing, lengthOf, withoutSpareCorners } from "./lattice";
 import type { LatticePoint, PlanFrame } from "./site-frame";
 import { type HassUnits, type Refusal, formatArea, formatLength } from "./units";
 
@@ -17,20 +16,6 @@ const outerCorners = (frame: PlanFrame, shape: Polygon): Ring => frame.ringsOf(s
 export function edgeLengths(frame: PlanFrame, shape: Polygon): number[] {
   const corners = outerCorners(frame, shape);
   return corners.map((corner, index) => lengthOf([corner, corners[(index + 1) % corners.length]]) * frame.unitM);
-}
-
-/** The counter-clockwise axis box between two lattice points, or undefined when a side is under one grid step. */
-export function boxFromCorners(frame: PlanFrame, a: LatticePoint, b: LatticePoint): Polygon | undefined {
-  const [left, right] = [Math.min(a[0], b[0]), Math.max(a[0], b[0])];
-  const [bottom, top] = [Math.min(a[1], b[1]), Math.max(a[1], b[1])];
-  if (right - left < frame.unitsPerStep || top - bottom < frame.unitsPerStep) return undefined;
-  const corners: Ring = [
-    [left, bottom],
-    [right, bottom],
-    [right, top],
-    [left, top],
-  ];
-  return frame.polygonOf([corners]);
 }
 
 // The map shows the outer face of a building's walls; the outline lies on their axis.
@@ -286,43 +271,6 @@ export function isAxisRectangle(frame: PlanFrame, shape: Polygon): boolean {
   );
 }
 
-/**
- * Gives edge `edgeIndex` and its opposite the length, rounded to whole lattice units; the edge's
- * start corner and the other two lengths stay. Undefined under one grid step.
- */
-export function resizeSide(frame: PlanFrame, rectangle: Polygon, edgeIndex: number, lengthM: number): Polygon | undefined {
-  const units = Math.round(lengthM / frame.unitM);
-  if (units < frame.unitsPerStep) return undefined;
-  const corners = outerCorners(frame, rectangle);
-  const at = (offset: number) => (edgeIndex + offset) % 4;
-  const [startX, startY] = corners[at(0)];
-  const [endX, endY] = corners[at(1)];
-  const direction = [Math.sign(endX - startX), Math.sign(endY - startY)];
-  const stretched = ([x, y]: LatticePoint): LatticePoint => [x + direction[0] * units, y + direction[1] * units];
-  const result = [...corners];
-  result[at(1)] = stretched(corners[at(0)]);
-  result[at(2)] = stretched(corners[at(3)]);
-  return frame.polygonOf([result]);
-}
-
-/** Moves every corner by a lattice delta. */
-export function movePolygon(frame: PlanFrame, shape: Polygon, delta: LatticePoint): Polygon {
-  return frame.polygonOf(frame.ringsOf(shape).map((corners) => corners.map(([x, y]) => [x + delta[0], y + delta[1]] as const)));
-}
-
-/**
- * The footprint with the box added, or undefined when the result is not one Polygon. Joined on
- * lattice units, where shared walls are exact; in lon/lat a partly shared edge can open a gap.
- */
-export function addToFootprint(frame: PlanFrame, existing: Polygon | undefined, box: Polygon): Polygon | undefined {
-  if (!existing) return box;
-  const onLattice = (shape: Polygon) =>
-    polygon(frame.ringsOf(shape).map((corners) => [...corners, corners[0]].map(([x, y]) => [x, y])));
-  const joined = union({ type: "FeatureCollection", features: [onLattice(existing), onLattice(box)] });
-  if (joined?.geometry.type !== "Polygon") return undefined;
-  return frame.polygonOf(joined.geometry.coordinates.map((ring) => ring.slice(0, -1).map((corner) => [corner[0], corner[1]] as const)));
-}
-
 /** What saving a gesture changes, or why it saves nothing. */
 export type ChangeOrRefusal = { change: Change } | { refusal: Refusal };
 
@@ -330,13 +278,6 @@ const footprintChange = (areaId: string, before: Polygon | null, after: Polygon 
   before: { [areaId]: before },
   after: { [areaId]: after },
 });
-
-/** A drawn box joins the area's footprint, or starts it; a box the footprint cannot join is refused. */
-export function boxChange(frame: PlanFrame, areaId: string, current: Polygon | undefined, box: Polygon): ChangeOrRefusal {
-  const footprint = addToFootprint(frame, current, box);
-  if (!footprint) return { refusal: "apart" };
-  return { change: footprintChange(areaId, current ?? null, footprint) };
-}
 
 /** The corners of an open ring with `point` added; a repeat of the last corner, as from a double click, adds nothing. */
 export function addCorner(corners: readonly LatticePoint[], point: LatticePoint): LatticePoint[] {
@@ -377,17 +318,4 @@ function ringRefusal(frame: PlanFrame, ring: Ring): Refusal | undefined {
 export function reshapeChange(frame: PlanFrame, areaId: string, before: Polygon, after: Polygon): ChangeOrRefusal {
   const refusal = ringRefusal(frame, outerCorners(frame, after));
   return refusal ? { refusal } : { change: footprintChange(areaId, before, after) };
-}
-
-/** A typed side length resizes the rectangle; an unreadable length or one under a grid step is refused. */
-export function resizeChange(
-  frame: PlanFrame,
-  areaId: string,
-  rectangle: Polygon,
-  edgeIndex: number,
-  lengthM: number | undefined,
-): ChangeOrRefusal {
-  const resized = lengthM === undefined ? undefined : resizeSide(frame, rectangle, edgeIndex, lengthM);
-  if (!resized) return { refusal: "too_small" };
-  return { change: footprintChange(areaId, rectangle, resized) };
 }

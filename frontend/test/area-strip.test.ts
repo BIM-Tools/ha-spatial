@@ -32,9 +32,12 @@ test("nextActive is the first area without a footprint, and nothing once all hav
 });
 
 test.each<[string, string[], string]>([
-  ["without an outline the outline", ["a"], BUILDING],
+  ["on a first visit, with nothing drawn, the outline", [], BUILDING],
+  ["with shapes but no outline the first area without a footprint", ["a"], "b"],
+  ["with shapes elsewhere but none on the floor, the floor's first area", ["z"], "a"],
+  ["with shapes but no outline, every area drawn, nothing", ["a", "b"], ""],
   ["with an outline the first area without a footprint", [BUILDING, "a"], "b"],
-  ["with every area drawn the outline", [BUILDING, "a", "b"], BUILDING],
+  ["with an outline and every area drawn the outline", [BUILDING, "a", "b"], BUILDING],
 ])("firstToDraw is %s", (_name, linked, expected) => {
   expect(firstToDraw([area("a", "A"), area("b", "B")], new Set(linked))).toBe(expected);
 });

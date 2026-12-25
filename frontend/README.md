@@ -36,12 +36,12 @@ licence of every bundled package (listed in that workflow) and creates the relea
 | `src/panel-state.ts` | The panel's reactive controller for what Spatial sends: site, frame, rooms, the floors with rooms, the floor in view and the stored bearing; `alignPlace` says whether Align sits in the toolbar or the header menu |
 | `src/panel-header.ts` | The panel's header in the look of Home Assistant's subpage: Back, title, Help and its sheet in a native dialog, and the More options menu the panel fills |
 | `src/floor-selector.ts` | Floor buttons: a floating segmented control, or a chip row on a phone |
-| `src/editor-toolbar.ts` | Align (until the site has a direction), Draw, Select, Undo, Redo and Remove, with the tool the guide lights: floating, or a bottom bar on a phone |
+| `src/editor-toolbar.ts` | Align until the site has a direction, Undo, Redo and Remove: floating, or a bottom bar on a phone |
 | `src/map-stack.ts` | Address search button, map toggle, zoom and compass |
 | `src/address-search.ts` | The Find your home card: field, Search, up to five results, the no result and unavailable states; sends one `spatial/address/search` per Enter or press, never while typing |
 | `src/address.ts` | Pure rules of the address search: when a query may be sent, the street and town lines of a result, where the map goes for it, when Home Assistant has no home location, and whether to offer the home for a picked place (turf's distance, 25 m) |
 | `src/map-paint.ts` | The map layers' colours, read from Home Assistant's theme at style load and on a theme change; a room's fill by its value (MapLibre feature state) for a card with `colour_by` |
-| `src/map-cursor.ts` | The map's mouse pointer from the tool and what lies under the pointer |
+| `src/map-cursor.ts` | The map's mouse pointer while no drag or press zone sets it |
 | `src/floor-stack.ts` | All floors as an exploded stack of their rooms, pure and in site frame metres: floor order, floor heights, room fills and walls, the outline on the ground, the camera fit from the front corner, and the floor labels beside each floor |
 | `src/room-values.ts` | `colour_by`: per area the brightest light that is on, or the temperature (the area's chosen sensor, else the average of its sensors), as the text under the name and the number its colour follows |
 | `src/draft-labels.ts` | The one placement rule for length chips and room names on screen: outside the sides, apart from each other and from other labels, kept on screen, moved off a small shape |
@@ -50,9 +50,10 @@ licence of every bundled package (listed in that workflow) and creates the relea
 | `src/onboarding.ts` | `nextStep`: the guide line's one step and its lit control, derived from the plan every time |
 | `src/room-editor.ts` | The space editor controller: the area strip, what the guide reads of the plan, the map's outline offered to the Building, undo and redo, saving each action, area creation and rename |
 | `src/side-controls.ts` | A handle on each side of the active axis rectangle, a length chip on one side per axis (`sideHandles` in `plan.ts` picks it) and a grip on the other: dragged, it stretches the side through the edge drag; tapped, it opens the length field. On an outline of another shape a length chip on every side that only drags |
-| `src/box-interaction.ts` | Pointer and keyboard drafting input on the map, snapped corners, moves, edge and corner drags, Alt to place freely, Space pan, draft preview |
+| `src/box-interaction.ts` | Mouse and keys on the map turned into drags of rooms, outline handles and room picks, with the draft preview |
+| `src/pointer-snap.ts` | The pointer in lattice units, what it can snap to, and the marks that show it |
+| `src/corner-ring.ts` | The outline drawn corner by corner |
 | `src/snap.ts` | The snap engine, pure and in lattice units, per axis in tiers: room walls and corners, then the outline, then the axis lines through corners, then the map's building while there is no outline, else the grid |
-| `src/wall-stop.ts` | Where the outline and the rooms beside it stop a moved room or a stretched side, pure and on lattice integers: a walk over the lattice offsets of the path up to the first one where the outline reaches inside the shape or the shape overlaps a neighbour |
 | `src/lattice.ts` | Ring arithmetic on lattice points, one copy for drawing, snapping and dragging |
 | `src/room-shape.ts` | Which room shapes can be stored, and the cuts and joins that keep them so |
 | `src/room-push.ts` | What one drag does to every room of a floor: the dragged room wins |
@@ -61,7 +62,7 @@ licence of every bundled package (listed in that workflow) and creates the relea
 | `src/drop-message.ts` | The words for what a drag did to the other rooms: the toast and the chips |
 | `src/snap-highlight.ts` | The map layer that lights up what a point snaps to, in the theme's accent colour: a dot on a corner, a line on an edge, a line from a far corner it lines up with; and `distinctSources`, which lights each up once |
 | `src/draft-labels.ts` | Where a draft's labels go on screen: each side's length outside its side, the area inside only when it fits |
-| `src/edge-drag.ts` | Edge and corner drag of an axis rectangle, or of the outline in any shape, pure and in lattice units: where the dragged edge or corner lands (a rectangle stopped at the outline and the neighbours, an outline corner free and snapped, an outline edge along its normal), which one a pointer grabs, and its cursor |
+| `src/edge-drag.ts` | Edge and corner drag of the outline in any shape, pure and in lattice units, and which one a pointer grabs |
 | `src/area-strip.ts` | The strip of pills, Building first: order, next area, new area names, rename field, long press, arrow keys |
 | `src/history.ts` | Session undo and redo; a change that removes rooms keeps their floors and facade for the undo |
 | `src/spatial-card.ts` | The card: wraps the panel element, without the header and tools; validates `colour_by`, and its editor (`getConfigForm`) offers `colour_by` only; loads the panel bundle when created |

@@ -288,7 +288,7 @@ test("Pick another building goes back to picking with the pick kept, and the nex
   await settle(panel);
   buttonNamed(panel, "Pick another building")!.click();
   await settle(panel);
-  expect(toolPressed(panel, "Select")).toBe("true");
+  expect(toolPressed(panel, "Align")).toBe("false");
   expect(sources["spatial-pick"].data).toEqual(TOWER);
   expect(guideText(panel)).toBe(PICK_LINE);
   buildingsUnderPointer([{ geometry: ANNEX }]);

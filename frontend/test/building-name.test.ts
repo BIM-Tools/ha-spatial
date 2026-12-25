@@ -88,6 +88,9 @@ test("without a location name the building is called Building", async () => {
 test("an admin renames the building like a room, which renames the location in Home Assistant", async () => {
   const { panel, connection } = mountHome("Home");
   await showGroundFloor(panel);
+  // The first click selects the Building, the second renames it.
+  buildingPill(panel).click();
+  await settle(panel);
   buildingPill(panel).click();
   await settle(panel);
   const field = nameField(panel)!;
@@ -108,6 +111,8 @@ test("a failed building rename offers Retry", async () => {
   });
   vi.spyOn(console, "error").mockImplementationOnce(() => {});
   await showGroundFloor(panel);
+  buildingPill(panel).click();
+  await settle(panel);
   buildingPill(panel).click();
   await settle(panel);
   nameField(panel)!.value = "Cottage";

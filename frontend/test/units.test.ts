@@ -146,6 +146,7 @@ test.each<[Refusal, HassUnits, string]>([
   ["too_small", US, "Too small: every side needs at least 4 in"],
   ["too_few_corners", METRIC, "An outline needs at least three corners"],
   ["crossing", METRIC, "The outline cannot cross itself"],
+  ["no_floor", METRIC, "Too small: no floor is left inside the walls"],
 ])("refusalMessage words %s", (refusal, units, message) => {
   expect(refusalMessage(refusal, units)).toBe(message);
 });

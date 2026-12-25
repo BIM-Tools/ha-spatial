@@ -1,4 +1,4 @@
-// Picks where a drawn or moved point lands, so rooms drawn side by side share their walls exactly and stop at the outline and each other.
+// Picks where a drawn or moved point lands, so rooms drawn side by side share their walls exactly.
 
 import type { Polygon } from "geojson";
 import { type LatticeEdge, type Rings, edgesOf } from "./lattice";
@@ -6,9 +6,8 @@ import type { LatticePoint, PlanFrame } from "./site-frame";
 import { distinctSources } from "./snap-highlight";
 
 /**
- * Room and guide edges run along a site axis; outline edges are all of them. `roomRings` are the rooms
- * that stop a move, each whole; snapping does not read them. The guide, the map's building while no
- * outline is stored, never stops a move.
+ * Room and guide edges run along a site axis; outline edges are all of them. The guide is the map's
+ * building while no outline is stored.
  * `lineCorners` are the corners whose site axis lines snap however far along (`withAxisLinesThrough`).
  */
 export interface SnapCandidates {
@@ -19,7 +18,6 @@ export interface SnapCandidates {
   lineCorners: LatticePoint[];
   guideCorners: LatticePoint[];
   guideEdges: LatticeEdge[];
-  roomRings: Rings[];
 }
 
 /**
@@ -69,9 +67,8 @@ function sourceOf(guide: Guide, axis: 0 | 1, along: readonly [number, number]): 
 }
 
 /**
- * Every corner of every ring, outer and inner; of rooms only the edges that run along a site axis,
- * of the outline every edge, since every outline edge stops a moved or resized room; and each room's
- * rings, since a room stops one too. Of the `guide` every corner and the edges along a site axis.
+ * Every corner of every ring, outer and inner; of rooms and the `guide` only the edges that run along
+ * a site axis, of the outline every edge.
  */
 export function candidatesOf(frame: PlanFrame, rooms: Polygon[], outline: Polygon | undefined, guide?: Polygon): SnapCandidates {
   const of = (shapes: Polygon[]) => {
@@ -94,14 +91,12 @@ export function candidatesOf(frame: PlanFrame, rooms: Polygon[], outline: Polygo
     lineCorners: [],
     guideCorners: map.corners,
     guideEdges: map.edges.filter(isAxisEdge),
-    roomRings: rooms.map((room) => frame.ringsOf(room)),
   };
 }
 
 /**
  * The candidates of a gesture: the footprints of the floor's areas and the outline, stored under
  * `outlineId`, without the shape `exclude` names, so a moved or resized shape does not snap to itself.
- * The outline snaps to rooms but no room stops it, since it is the limit and not a room.
  */
 export function snapCandidatesFor(
   frame: PlanFrame,
@@ -112,14 +107,14 @@ export function snapCandidatesFor(
   guide?: Polygon,
 ): SnapCandidates {
   const rooms = floorAreaIds.filter((areaId) => areaId !== exclude).flatMap((areaId) => footprints.get(areaId) ?? []);
-  if (exclude === outlineId) return { ...candidatesOf(frame, rooms, undefined, guide), roomRings: [] };
+  if (exclude === outlineId) return candidatesOf(frame, rooms, undefined, guide);
   return candidatesOf(frame, rooms, footprints.get(outlineId), guide);
 }
 
 /**
  * Custom, like the smart guides of drawing programs. The candidates with the site axis lines through
  * each of `corners`, so a point lines up with a corner however far along the line it lies, and walls
- * drawn by corners far apart come out straight; they never stop a move. Known limits: lines run along
+ * drawn by corners far apart come out straight. Known limits: lines run along
  * the site axes only, not along a slanted wall; with many corners nearly every point lies near one of
  * them.
  */

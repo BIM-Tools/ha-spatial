@@ -18,13 +18,11 @@ import {
   chipNames,
   activeChip,
   activeFilter,
-  startDrawing,
-  tap,
+  showFloor,
   drag,
   sent,
   saves,
   activateKitchen,
-  startSelecting,
   tapRoom,
   typeSide,
   ctrlZ,
@@ -42,28 +40,26 @@ afterEach(resetFakes);
 type Panel = HTMLElement;
 type Connection = { sendMessagePromise: unknown };
 
-const drawBox = () => {
-  tap(100, 0);
-  tap(140, 30);
-};
+const drawBox = () => drag([100, 0], [140, 30]);
 
-// A room with a stored shape shows only that one, still active; a failed first box stays on the map.
+// A room with a stored shape shows only that one, still selected; a failed first box stays on the map.
 const expectStoredKitchen = async (panel: Panel) => {
   await settle(panel);
   expect(sources["spatial-draft"].data).toEqual(EMPTY);
   expect(activeFilter()).toEqual(["==", ["get", "area_id"], "kitchen"]);
   expect(handleCorners()).toEqual(KITCHEN.coordinates[0].slice(0, -1));
+  expect((sources.areas.data as { features: { geometry: unknown }[] }).features.map((room) => room.geometry)).toEqual([KITCHEN]);
 };
 
 // Each row: how to get there, the action whose save fails, what the map shows after, and whether Undo stays available.
 type Step = (panel: Panel, connection: Connection) => Promise<void>;
 
 test.each<[string, Step, (panel: Panel) => void, Step, boolean]>([
-  ["box", (panel) => startDrawing(panel), drawBox, async (_panel, connection) => expect(draftGeometry()).toEqual(saves(connection)[0].areas.bath), false],
+  ["box", (panel) => showFloor(panel), drawBox, async (_panel, connection) => expect(draftGeometry()).toEqual(saves(connection)[0].areas.bath), false],
   [
     "move",
     async (panel) => {
-      await startSelecting(panel);
+      await showFloor(panel);
       await tapRoom(panel, "kitchen");
     },
     () => drag([25, 25], [45, 25]),
@@ -73,7 +69,7 @@ test.each<[string, Step, (panel: Panel) => void, Step, boolean]>([
   [
     "resize",
     async (panel) => {
-      await startSelecting(panel);
+      await showFloor(panel);
       await tapRoom(panel, "kitchen");
     },
     () => typeSide(0, "7"),
@@ -83,12 +79,11 @@ test.each<[string, Step, (panel: Panel) => void, Step, boolean]>([
   [
     "extension",
     async (panel) => {
-      await startDrawing(panel);
+      await showFloor(panel);
       await activateKitchen(panel);
     },
     () => {
-      tap(50, 0);
-      tap(100, 50);
+      drag([55, 2], [100, 50]);
     },
     expectStoredKitchen,
     false,
@@ -96,7 +91,7 @@ test.each<[string, Step, (panel: Panel) => void, Step, boolean]>([
   [
     "undo",
     async (panel, connection) => {
-      await startDrawing(panel);
+      await showFloor(panel);
       drawBox();
       await vi.waitFor(() => expect(saves(connection)).toHaveLength(1));
       await vi.waitFor(() => expect(buttonNamed(panel, "Undo")!.disabled).toBe(false));
@@ -142,7 +137,7 @@ test("a save while Spatial is still starting says so and offers Retry", async ()
     return undefined;
   });
   vi.spyOn(console, "error").mockImplementationOnce(() => {});
-  await startDrawing(panel);
+  await showFloor(panel);
   drawBox();
   await vi.waitFor(() => expect(toastMessages()).toEqual(["Spatial is still starting, try again in a moment"]));
   expect(toasts[0]).toMatchObject({ action: { text: "Retry" }, duration: -1, dismissable: true });
@@ -154,7 +149,7 @@ test("a box Spatial refuses says why and offers no Retry", async () => {
     return undefined;
   });
   vi.spyOn(console, "error").mockImplementationOnce(() => {});
-  await startDrawing(panel);
+  await showFloor(panel);
   drawBox();
   await vi.waitFor(() => expect(toastMessages()).toEqual(["Rooms must stay inside the outline"]));
   expect(toasts[0].action).toBeUndefined();
@@ -171,7 +166,7 @@ test("a reload that hangs after a failed save does not block the next box", asyn
     return undefined;
   });
   vi.spyOn(console, "error").mockImplementationOnce(() => {});
-  await startDrawing(panel);
+  await showFloor(panel);
   drawBox();
   await vi.waitFor(() => expect(toastMessages()).toContain("Could not save"));
   drawBox();
@@ -187,11 +182,11 @@ test("a refresh held back until after a save is acknowledged keeps the saved foo
     await new Promise<void>((resolve) => (release = resolve));
     return undefined;
   });
-  await startDrawing(panel);
+  await showFloor(panel);
   hold = true;
   const refreshed = onUpdateOf(connection)();
   drawBox();
-  await vi.waitFor(() => expect(activeChip(panel)).toBe("Hall"));
+  await vi.waitFor(() => expect(activeChip(panel)).toBe("Bath"));
   release();
   await refreshed;
   await settle(panel);
@@ -200,7 +195,7 @@ test("a refresh held back until after a save is acknowledged keeps the saved foo
 
 test("a new map style keeps the shape of a failed save on the map", async () => {
   const { panel } = failingFirstSave();
-  await startDrawing(panel);
+  await showFloor(panel);
   drawBox();
   await vi.waitFor(() => expect(toastMessages()).toEqual(["Could not save"]));
   const kept = draftGeometry();
@@ -210,7 +205,7 @@ test("a new map style keeps the shape of a failed save on the map", async () => 
 
 test("Ctrl+Z with nothing to undo keeps the failure toast and the failed shape", async () => {
   const { panel } = failingFirstSave();
-  await startDrawing(panel);
+  await showFloor(panel);
   drawBox();
   await vi.waitFor(() => expect(toastMessages()).toEqual(["Could not save"]));
   ctrlZ();
@@ -227,11 +222,10 @@ test("an undo that saves after a failed first box clears the failed shape and it
     return undefined;
   });
   vi.spyOn(console, "error").mockImplementationOnce(() => {});
-  await startDrawing(panel);
+  await showFloor(panel);
   drawBox();
   await vi.waitFor(() => expect(buttonNamed(panel, "Undo")!.disabled).toBe(false));
-  tap(100, 60);
-  tap(140, 90);
+  drag([100, 60], [140, 90]);
   await vi.waitFor(() => expect(toastMessages()).toEqual(["Could not save"]));
   await vi.waitFor(() => expect(draftGeometry()).toBeDefined());
   ctrlZ();

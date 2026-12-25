@@ -1,4 +1,4 @@
-"""Smoke test: a fresh Home Assistant, the Spatial panel, rooms drawn and resized with the mouse."""
+"""Smoke test: a fresh Home Assistant, the Spatial panel, rooms drawn and their walls moved with the mouse."""
 
 import json
 import os
@@ -6,7 +6,7 @@ import time
 import urllib.parse
 import urllib.request
 
-from playwright.sync_api import sync_playwright
+from playwright.sync_api import expect, sync_playwright
 from websockets.sync.client import connect
 
 BASE_URL = os.environ.get("HA_URL", "http://homeassistant-e2e:8123")
@@ -130,42 +130,61 @@ def top_right_on_screen(panel, ring):
     return max(corners_on_screen(panel, ring), key=lambda corner: corner[0] - corner[1])
 
 
-def wait_for_larger(websocket, name, area_m2):
-    """The area's feature once its area_m2 exceeds the given one, or as it is after 10 s."""
+def area_m2(websocket, name):
+    return features_named(websocket, name)[0]["properties"]["area_m2"]
+
+
+def wait_for_change(websocket, name, before_m2):
+    """The area's area_m2 once it differs from the given one, or as it is after 10 s."""
     deadline = time.monotonic() + 10
-    while True:
-        feature = features_named(websocket, name)[0]
-        if feature["properties"]["area_m2"] > area_m2 or time.monotonic() > deadline:
-            return feature
+    while (now_m2 := area_m2(websocket, name)) == before_m2 and time.monotonic() < deadline:
         time.sleep(0.5)
+    return now_m2
 
 
-def resize_kitchen(page, panel, websocket, kitchen):
-    """In Select drags Kitchen's left edge 40 px left, then its top left corner 30 px out."""
-    panel.get_by_role("button", name="Select", exact=True).click()
-    panel.get_by_role("button", name="Kitchen", exact=True).click()
-    left_corners = sorted(corners_on_screen(panel, kitchen["geometry"]["coordinates"][0]))[:2]
-    x = (left_corners[0][0] + left_corners[1][0]) / 2
-    y = (left_corners[0][1] + left_corners[1][1]) / 2
-    drag(page, (x, y), (x - 40, y))
-    stretched = wait_for_larger(websocket, "Kitchen", kitchen["properties"]["area_m2"])
-    # The store can answer before the panel has its save reply, and a press while it saves does
-    # nothing; the side chips show again once the save has settled.
-    panel.locator("button.side-chip").first.wait_for(state="visible")
-    # The top left corner faces free space; Bedroom lies to the right.
-    corner_x, corner_y = min(
-        corners_on_screen(panel, stretched["geometry"]["coordinates"][0]),
-        key=lambda corner: corner[0] + corner[1],
+def settle(panel):
+    """Waits until the save has settled and the map stands still: a press before does nothing."""
+    expect(panel.get_by_role("button", name="Undo")).to_be_enabled()
+    panel.evaluate(
+        """(panel) => new Promise((done) =>
+            panel._map.isMoving() ? panel._map.once("moveend", done) : done())"""
     )
-    drag(page, (corner_x, corner_y), (corner_x - 30, corner_y - 30))
-    cornered = wait_for_larger(websocket, "Kitchen", stretched["properties"]["area_m2"])
-    return stretched, cornered
+
+
+def right_wall_on_screen(panel, websocket, name):
+    """Page pixels of the middle of the room's wall furthest right on the screen."""
+    ring = features_named(websocket, name)[0]["geometry"]["coordinates"][0]
+    top, bottom = sorted(corners_on_screen(panel, ring), key=lambda corner: -corner[0])[:2]
+    return (top[0] + bottom[0]) / 2, (top[1] + bottom[1]) / 2
+
+
+def move_shared_wall(page, panel, websocket):
+    """Selects Kitchen, pulls its wall against Bedroom 40 px in, pushes it 80 px out and undoes
+    that; returns Bedroom's area_m2 as drawn, and both rooms' area_m2 after each of the three."""
+
+    def both():
+        settle(panel)
+        return area_m2(websocket, "Kitchen"), area_m2(websocket, "Bedroom")
+
+    drawn = both()
+    x, y = right_wall_on_screen(panel, websocket, "Kitchen")
+    page.mouse.click(x - 40, y)
+    drag(page, (x - 3, y), (x - 43, y))
+    wait_for_change(websocket, "Bedroom", drawn[1])
+    pulled = both()
+    x, y = right_wall_on_screen(panel, websocket, "Kitchen")
+    drag(page, (x - 3, y), (x + 77, y))
+    wait_for_change(websocket, "Bedroom", pulled[1])
+    pushed = both()
+    panel.get_by_role("button", name="Undo").click()
+    wait_for_change(websocket, "Bedroom", pushed[1])
+    return drawn, pulled, pushed, both()
 
 
 def draw_rooms(websocket, kitchen_id):
-    """Draws Kitchen, then Bedroom from 5 px right of Kitchen's top right corner, then resizes
-    Kitchen; returns Kitchen as drawn, Bedroom, Kitchen's neighbours then, and Kitchen after
-    each resize."""
+    """Draws Kitchen, then Bedroom from 5 px right of Kitchen's top right corner without a click
+    between, then moves their shared wall; returns Kitchen, Bedroom, Kitchen's neighbours then,
+    and the areas of the wall moves."""
     with sync_playwright() as playwright:
         page = playwright.chromium.launch().new_page(viewport={"width": 1280, "height": 800})
         # Proves the panel draws without map tiles.
@@ -177,7 +196,6 @@ def draw_rooms(websocket, kitchen_id):
         panel = page.locator("spatial-panel")
         panel.locator(".maplibregl-canvas").wait_for()
         panel.get_by_role("button", name="Ground", exact=True).click()
-        panel.get_by_role("button", name="Draw", exact=True).click()
         # Without an outline the Building pill comes first.
         panel.get_by_role("button", name="Kitchen", exact=True).click()
         box = panel.locator("#map").bounding_box()
@@ -186,15 +204,13 @@ def draw_rooms(websocket, kitchen_id):
         drag(page, (x, y), (x + 150, y + 150))
         kitchen = wait_for_features(websocket, "Kitchen")
         assert len(kitchen) == 1, kitchen
-        # After a first shape the editor moves on, here to the building's pill; then pick Bedroom.
-        panel.get_by_role("button", name="Kitchen", exact=True, pressed=False).wait_for()
-        panel.get_by_role("button", name="Bedroom", exact=True).click()
+        settle(panel)
         corner_x, corner_y = top_right_on_screen(panel, kitchen[0]["geometry"]["coordinates"][0])
         drag(page, (corner_x + 5, corner_y), (corner_x + 155, corner_y + 150))
         bedroom = wait_for_features(websocket, "Bedroom")
-        # Before the resizes, as the dragged corner leaves Bedroom's wall.
+        # Before the wall moves, which the last undo only takes back in part.
         adjacent = websocket.call("spatial/area/adjacent", area_id=kitchen_id)["area_ids"]
-        return kitchen, bedroom, adjacent, resize_kitchen(page, panel, websocket, kitchen[0])
+        return kitchen, bedroom, adjacent, move_shared_wall(page, panel, websocket)
 
 
 def main():
@@ -215,19 +231,20 @@ def main():
         )
     websocket.call("spatial/site/update", bearing_deg=20)
 
-    kitchen, bedroom, adjacent, (stretched, cornered) = draw_rooms(
+    kitchen, bedroom, adjacent, (drawn, pulled, pushed, undone) = draw_rooms(
         websocket, areas["Kitchen"]["area_id"]
     )
     assert kitchen[0]["properties"]["area_m2"] > 0, kitchen[0]
     print(f"PASS: Kitchen drawn, {kitchen[0]['properties']['area_m2']} m2")
     assert len(bedroom) == 1, bedroom
     assert areas["Bedroom"]["area_id"] in adjacent, adjacent
-    print("PASS: Bedroom snapped to Kitchen")
-    drawn_m2 = kitchen[0]["properties"]["area_m2"]
-    assert stretched["properties"]["area_m2"] > drawn_m2, stretched
-    print(f"PASS: Kitchen edge dragged, {stretched['properties']['area_m2']} m2")
-    assert cornered["properties"]["area_m2"] > stretched["properties"]["area_m2"], cornered
-    print(f"PASS: Kitchen corner dragged, {cornered['properties']['area_m2']} m2")
+    print("PASS: Bedroom drawn beside Kitchen with no click between, snapped to it")
+    assert pulled[0] < drawn[0] and pulled[1] > drawn[1], (drawn, pulled)
+    print(f"PASS: shared wall pulled, Bedroom grew to {pulled[1]} m2")
+    assert pushed[0] > pulled[0] and pushed[1] < pulled[1], (pulled, pushed)
+    print(f"PASS: shared wall pushed, Bedroom shrank to {pushed[1]} m2")
+    assert undone == pulled, (pulled, undone)
+    print(f"PASS: one Undo restored both rooms, {undone[0]} and {undone[1]} m2")
 
 
 if __name__ == "__main__":

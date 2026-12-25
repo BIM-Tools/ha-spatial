@@ -115,12 +115,6 @@ export const showFloor = async (panel: HTMLElement, floor = "Ground floor") => {
   await settle(panel);
 };
 
-export const startDrawing = async (panel: HTMLElement, floor = "Ground floor") => {
-  await showFloor(panel, floor);
-  buttonNamed(panel, "Draw")!.click();
-  await settle(panel);
-};
-
 export const mouse = (x: number, y: number) => {
   const [lng, lat] = unprojectPixel([x, y]);
   return { point: { x, y }, lngLat: { lng, lat }, originalEvent: { button: 0 }, preventDefault: vi.fn() };
@@ -161,10 +155,14 @@ export const expectOnGrid = (frame: PlanFrame, shape: Polygon, step = frame.unit
   }
 };
 
-export const expectCornersNear = (actual: Polygon, expected: Polygon) =>
-  actual.coordinates[0].forEach((corner, index) =>
-    expect(distance(corner, expected.coordinates[0][index], { units: "meters" })).toBeLessThan(0.01),
-  );
+// The same corners, wherever each ring starts.
+export const expectCornersNear = (actual: Polygon, expected: Polygon) => {
+  const corners = actual.coordinates[0].slice(0, -1);
+  expect(corners).toHaveLength(expected.coordinates[0].length - 1);
+  for (const corner of expected.coordinates[0]) {
+    expect(Math.min(...corners.map((other) => distance(corner, other, { units: "meters" })))).toBeLessThan(0.01);
+  }
+};
 
 export const activateKitchen = async (panel: HTMLElement) => {
   chip(panel, "Kitchen").click();
@@ -186,15 +184,9 @@ export const feature = (id: string, geometry: Polygon, areaM2?: number) => ({
   properties: { floor_id: "ground", level: 0, area_m2: areaM2 },
 });
 
-export const startSelecting = async (panel: HTMLElement) => {
-  await showFloor(panel);
-  buttonNamed(panel, "Select")!.click();
-  await settle(panel);
-};
-
 export const tapRoom = async (panel: HTMLElement, areaId: string) => {
   queryRenderedFeatures.mockReturnValue([{ properties: { area_id: areaId } }]);
-  handlers.click(mouse(10, 10));
+  tap(10, 10);
   await settle(panel);
 };
 
@@ -230,8 +222,6 @@ export const buildingHighlight = () =>
   layers.find((layer) => layer.id === "spatial-active-building")?.layout?.visibility;
 
 export const renameField = (panel: HTMLElement) => strip(panel)?.shadowRoot?.querySelector("input") ?? null;
-
-export const toolPressed = (panel: HTMLElement, name: string) => buttonNamed(panel, name)!.getAttribute("aria-pressed");
 
 export const hoverFilter = () => layers.find((layer) => layer.id === "spatial-hover")?.filter;
 

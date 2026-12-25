@@ -1,5 +1,5 @@
 // @vitest-environment happy-dom
-// Checks map pointer, drag and keyboard events that draft boxes, move rooms and pick areas.
+// Checks what map pointer, drag and keyboard events light, draft and report: drags, outline handles and keys.
 
 import type { Feature, FeatureCollection, Point, Polygon, Position } from "geojson";
 import type { Map as MapLibreMap } from "maplibre-gl";
@@ -11,9 +11,9 @@ import { METRIC_UNITS } from "./units-fixture";
 
 vi.mock("maplibre-gl", async () => (await import("./panel-harness")).fakeMapLibre);
 
-import { type ActiveRoom, BoxInteraction, type BoxInteractionCallbacks } from "../src/box-interaction";
+import { BUILDING } from "../src/area-strip";
+import { BoxInteraction, type BoxInteractionCallbacks, type EditorSnapshot } from "../src/box-interaction";
 import { layerColours, readMapPaint } from "../src/map-paint";
-import type { Tool } from "../src/room-editor";
 import { PlanFrame } from "../src/site-frame";
 
 let mounted: BoxInteraction | undefined;
@@ -27,45 +27,50 @@ afterEach(() => {
 
 const ROOM = pixelBox(0, 0, 50, 50);
 
-// The neighbours are snap candidates, each a room by its index.
+// The neighbours are rooms by their index, and snap candidates; "hall" is the next room to draw.
 const mountInteraction = (
-  tool: Tool = "draw",
-  activeRoom?: ActiveRoom,
-  framed = true,
-  { neighbours = [] as Polygon[], frame = () => FRAME as PlanFrame | undefined } = {},
+  { neighbours = [] as Polygon[], frame = () => FRAME as PlanFrame | undefined, ...state }: Partial<EditorSnapshot> & {
+    neighbours?: Polygon[];
+    frame?: () => PlanFrame | undefined;
+  } = {},
 ) => {
   const map = new fakeMapLibre.Map({ bearing: 300 }) as unknown as MapLibreMap;
-  const onBox = vi.fn();
-  const onMove = vi.fn();
-  const onPickRoom = vi.fn();
-  const onResize = vi.fn();
-  const onResizing = vi.fn<BoxInteractionCallbacks["onResizing"]>(() => []);
+  const callbacks = {
+    onDrop: vi.fn<BoxInteractionCallbacks["onDrop"]>(),
+    onPreview: vi.fn<BoxInteractionCallbacks["onPreview"]>(),
+    onRefused: vi.fn(),
+    onPickRoom: vi.fn(),
+    onResize: vi.fn<BoxInteractionCallbacks["onResize"]>(),
+    onResizing: vi.fn<BoxInteractionCallbacks["onResizing"]>(() => []),
+  };
   mounted = new BoxInteraction(map, {
+    ...callbacks,
     snapshot: () => ({
-      tool,
+      aligning: false,
       floorPicked: true,
       saving: false,
-      activeRoom,
+      selected: undefined,
+      addBand: false,
+      next: "hall",
       siteBearing: 30,
-      siteFrame: framed ? frame() : undefined,
+      siteFrame: frame(),
       units: METRIC_UNITS,
       floorAreaIds: neighbours.map((_, index) => String(index)),
       footprints: new Map(neighbours.map((neighbour, index) => [String(index), neighbour])),
       mapGuide: undefined,
       outlineByCorners: false,
+      ...state,
     }),
-    onBox,
-    onMove,
-    onResize,
-    onResizing,
-    onPickRoom,
     onRing: vi.fn(() => true),
     onCornersChanged: vi.fn(),
   });
   mounted.addLayers(layerColours(readMapPaint(document.body, false)));
-  return { onBox, onMove, onPickRoom, onResize, onResizing };
+  return callbacks;
 };
 
+// The room a drop drew.
+const drawn = ({ onDrop }: { onDrop: ReturnType<typeof mountInteraction>["onDrop"] }, frame = FRAME) =>
+  onDrop.mock.calls[0][0].shapes.get("hall")![0].map((corner) => frame.toLattice(frame.fromLattice(corner)));
 const pointEvent = (x: number, y: number, button = 0, altKey = false) => {
   const [lng, lat] = unprojectPixel([x, y], 300);
   return {
@@ -83,13 +88,14 @@ const highlighted = () =>
   );
 const highlightedTypes = () => highlighted().map(({ type }) => type);
 const marker = () => (sources["spatial-snap-marker"].data as FeatureCollection<Point>).features.map(({ geometry }) => FRAME.toLattice(geometry.coordinates));
-// A hover in Draw snaps on the next animation frame.
+// A hover snaps on the next animation frame.
 const hoverAt = async (x: number, y: number, altKey = false) => {
   handlers.mousemove(pointEvent(x, y, 0, altKey));
   await nextFrame();
 };
 // A point snapped onto a neighbour's corner lights the two walls that meet there, and the corner.
 const CORNER_SNAP = ["LineString", "LineString", "Point"];
+const drawnShapes = (shapes: ReadonlyMap<string, Polygon | null>) => [...shapes].map(([id, shape]) => [id, [boxCorners(shape!).slice(0, -1)]]);
 const boxCorners = (box: Polygon, frame = FRAME) => box.coordinates[0].map((corner) => frame.toLattice(corner));
 const pointer = (coarse: boolean) =>
   vi.spyOn(window, "matchMedia").mockImplementation(
@@ -104,29 +110,31 @@ const pointer = (coarse: boolean) =>
 // The neighbour's top right corner sits at pixel (50, 0).
 const NEIGHBOUR = pixelBox(0, 0, 50, 50);
 
-test("a box corner snaps to a neighbour corner and lights both its walls", () => {
-  const { onBox } = mountInteraction("draw", undefined, true, { neighbours: [NEIGHBOUR] });
+test("a box corner snaps to a neighbour corner and lights both its walls", async () => {
+  const callbacks = mountInteraction({ neighbours: [NEIGHBOUR] });
   handlers.mousedown(pointEvent(150, 100));
   handlers.mousemove(pointEvent(140, 90));
   handlers.mousemove(pointEvent(54, 3));
+  await nextFrame();
   expect(highlightedTypes()).toEqual(CORNER_SNAP);
   handlers.mouseup(pointEvent(54, 3));
-  expect(boxCorners(onBox.mock.calls[0][0])).toContainEqual(cornerAt(50, 0));
+  expect(drawn(callbacks)).toContainEqual(cornerAt(50, 0));
   expect(highlighted()).toEqual([]);
 });
 
-test("a box corner near an axis edge lands exactly on it, and the edge lights up", () => {
-  const { onBox } = mountInteraction("draw", undefined, true, { neighbours: [NEIGHBOUR] });
+test("a box corner near an axis edge lands exactly on it, and the edge lights up", async () => {
+  const callbacks = mountInteraction({ neighbours: [NEIGHBOUR] });
   handlers.mousedown(pointEvent(150, 100));
   handlers.mousemove(pointEvent(140, 90));
   handlers.mousemove(pointEvent(53, 30.2));
+  await nextFrame();
   expect(highlighted().map(({ type }) => type)).toEqual(["LineString"]);
   handlers.mouseup(pointEvent(53, 30.2));
-  expect(boxCorners(onBox.mock.calls[0][0])).toContainEqual([cornerAt(50, 0)[0], cornerAt(0, 30)[1]]);
+  expect(drawn(callbacks)).toContainEqual([cornerAt(50, 0)[0], cornerAt(0, 30)[1]]);
 });
 
 test("a wall lights only 24 px either side of the snapped point, up to its end", async () => {
-  mountInteraction("draw", undefined, true, { neighbours: [NEIGHBOUR] });
+  mountInteraction({ neighbours: [NEIGHBOUR] });
   await hoverAt(53, 30.2);
   const ends = (highlighted()[0].coordinates as unknown as Position[]).map((end) => FRAME.toLatticeUnits(end));
   const expected = [FRAME.toLatticeUnits(unprojectPixel([50, 6], 300)), FRAME.toLatticeUnits(unprojectPixel([50, 50], 300))];
@@ -137,41 +145,56 @@ test("a wall lights only 24 px either side of the snapped point, up to its end",
   });
 });
 
-test("the active room's own walls never light up while drawing next to it", async () => {
-  mountInteraction("draw", { areaId: "0", footprint: NEIGHBOUR }, true, { neighbours: [NEIGHBOUR] });
+test("the selected room's own walls never light up while drawing next to it", async () => {
+  mountInteraction({ selected: "0", neighbours: [NEIGHBOUR] });
   await hoverAt(52, 1);
   expect(highlighted()).toEqual([]);
 });
 
-test("the hover in Draw marks where the first corner lands and lights what the first click then snaps to", async () => {
-  mountInteraction("draw", undefined, true, { neighbours: [NEIGHBOUR] });
+test("a hover marks where a press would land and lights what it snaps to", async () => {
+  mountInteraction({ neighbours: [NEIGHBOUR] });
   await hoverAt(120, 120);
   expect(highlighted()).toEqual([]);
   expect(marker()).toHaveLength(1);
+  expect(mounted!.cursor).toBe("crosshair");
   handlers.mouseout();
   expect(marker()).toEqual([]);
   await hoverAt(54, 3);
   expect(highlightedTypes()).toEqual(CORNER_SNAP);
   expect(marker()).toEqual([cornerAt(50, 0)]);
-  const lit = highlighted();
-  handlers.click(pointEvent(54, 3));
-  expect(FRAME.toLattice((sources["spatial-draft"].data as Feature<Point>).geometry.coordinates)).toEqual(cornerAt(50, 0));
-  expect(highlighted()).toEqual(lit);
-  expect(marker()).toEqual([]);
+});
+
+test("with every room placed, a press off the rooms is left to the map", () => {
+  const { onDrop } = mountInteraction({ next: undefined });
+  const press = pointEvent(100, 100);
+  handlers.mousedown(press);
+  handlers.mousemove(pointEvent(200, 200));
+  handlers.mouseup(pointEvent(200, 200));
+  expect(press.preventDefault).not.toHaveBeenCalled();
+  expect(onDrop).not.toHaveBeenCalled();
+});
+
+test("while the outline is next, a press off the rooms is left to the map, as the outline is never a box", () => {
+  const { onDrop } = mountInteraction({ next: BUILDING });
+  const press = pointEvent(100, 100);
+  handlers.mousedown(press);
+  handlers.mousemove(pointEvent(140, 130));
+  handlers.mouseup(pointEvent(140, 130));
+  expect(press.preventDefault).not.toHaveBeenCalled();
+  expect(onDrop).not.toHaveBeenCalled();
 });
 
 test("Alt places on the lattice without a highlight", async () => {
-  const { onBox } = mountInteraction("draw", undefined, true, { neighbours: [NEIGHBOUR] });
+  const callbacks = mountInteraction({ neighbours: [NEIGHBOUR] });
   await hoverAt(54, 3, true);
   expect(highlighted()).toEqual([]);
   handlers.mousedown(pointEvent(54, 3, 0, true));
-  handlers.mousemove(pointEvent(140, 90, 0, true));
   handlers.mousemove(pointEvent(150.3, 100.3, 0, true));
+  await nextFrame();
   expect(highlighted()).toEqual([]);
   handlers.mouseup(pointEvent(150.3, 100.3, 0, true));
-  const corners = boxCorners(onBox.mock.calls[0][0]);
-  expect(corners).toContainEqual(cornerAt(54, 3));
-  expect(corners).toContainEqual(cornerAt(150.3, 100.3));
+  expect(drawn(callbacks)).toContainEqual(cornerAt(54, 3));
+  expect(drawn(callbacks)).toContainEqual(cornerAt(150.3, 100.3));
 });
 
 test("Alt keydown and keyup are prevented while drawing", () => {
@@ -183,37 +206,98 @@ test("Alt keydown and keyup are prevented while drawing", () => {
   }
 });
 
-test("in Select Alt is prevented through the release of a move made with it, and left alone otherwise", () => {
-  const room = pixelBox(60, 0, 100, 50);
-  mountInteraction("select", { areaId: "1", footprint: room }, true, { neighbours: [NEIGHBOUR, room] });
+test("Alt is prevented through the release of a drag made with it", () => {
+  mountInteraction({ selected: "1", neighbours: [NEIGHBOUR, pixelBox(60, 0, 100, 50)] });
   const alt = (type: string) => {
     const event = new KeyboardEvent(type, { key: "Alt", cancelable: true });
     window.dispatchEvent(event);
     return event.defaultPrevented;
   };
-  expect(alt("keydown")).toBe(false);
   handlers.mousedown(pointEvent(80, 25, 0, true));
   handlers.mousemove(pointEvent(70, 25, 0, true));
+  alt("keydown");
   handlers.mouseup(pointEvent(70, 25, 0, true));
   expect(alt("keyup")).toBe(true);
-  expect(alt("keydown")).toBe(false);
-  expect(alt("keyup")).toBe(false);
 });
 
-test("a moved room snaps its corner to a neighbour's corner", () => {
+test("a moved room snaps its corner to a neighbour's corner, and lights both its walls", async () => {
   const room = pixelBox(60, 0, 100, 50);
-  const { onMove } = mountInteraction("select", { areaId: "1", footprint: room }, true, { neighbours: [NEIGHBOUR, room] });
+  const { onDrop } = mountInteraction({ selected: "1", neighbours: [NEIGHBOUR, room] });
   handlers.mousedown(pointEvent(80, 25));
   handlers.mousemove(pointEvent(75, 25));
+  await nextFrame();
   expect(highlightedTypes()).toEqual(CORNER_SNAP);
   handlers.mouseup(pointEvent(75, 25));
-  expect(boxCorners(onMove.mock.calls[0][1])[0]).toEqual(cornerAt(50, 0));
+  expect(onDrop.mock.calls[0][0].shapes.get("1")![0]).toContainEqual(cornerAt(50, 0));
   expect(highlighted()).toEqual([]);
+});
+
+test("a press that moves a few pixels is a click: a wall off the grid stays", () => {
+  const { onDrop, onPickRoom, onPreview } = mountInteraction({ selected: "0", neighbours: [pixelBox(0, 0, 50.3, 50)] });
+  handlers.mousedown(pointEvent(48, 25));
+  handlers.mousemove(pointEvent(51, 25));
+  handlers.mouseup(pointEvent(51, 25));
+  handlers.click(pointEvent(51, 25));
+  expect(onDrop).not.toHaveBeenCalled();
+  expect(onPreview).not.toHaveBeenCalled();
+  expect(onPickRoom).toHaveBeenCalledTimes(1);
+});
+
+test("an animation frame previews only when the snapped gesture changed, and the release drops the last outcome", async () => {
+  const { onDrop, onPreview } = mountInteraction();
+  handlers.mousedown(pointEvent(100, 0));
+  handlers.mousemove(pointEvent(140, 40));
+  await nextFrame();
+  handlers.mousemove(pointEvent(140.2, 40.2));
+  await nextFrame();
+  expect(onPreview).toHaveBeenCalledTimes(1);
+  handlers.mouseup(pointEvent(140.2, 40.2));
+  expect(onDrop).toHaveBeenCalledTimes(1);
+  expect([...onDrop.mock.calls[0][0].shapes]).toEqual([...drawnShapes(onPreview.mock.calls[0][0]!)]);
+});
+
+test("a release outside the map ends the drag once, at the last position", () => {
+  const { onDrop } = mountInteraction();
+  handlers.mousedown(pointEvent(100, 0));
+  handlers.mousemove(pointEvent(140, 40));
+  window.dispatchEvent(new MouseEvent("mouseup", { button: 0 }));
+  window.dispatchEvent(new MouseEvent("mouseup", { button: 0 }));
+  expect(onDrop).toHaveBeenCalledTimes(1);
+  expect(onDrop.mock.calls[0][0].shapes.get("hall")![0]).toContainEqual(cornerAt(140, 40));
+});
+
+test.each<[string, () => void]>([
+  ["Escape", () => window.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape" }))],
+  ["a window blur", () => window.dispatchEvent(new Event("blur"))],
+])("%s during a drag drops nothing, shows the stored shapes, and the release is no click", async (_name, cancel) => {
+  const { onDrop, onPreview, onPickRoom } = mountInteraction();
+  handlers.mousedown(pointEvent(100, 0));
+  handlers.mousemove(pointEvent(140, 40));
+  await nextFrame();
+  cancel();
+  expect(onPreview).toHaveBeenLastCalledWith(undefined);
+  handlers.mouseup(pointEvent(140, 40));
+  handlers.click(pointEvent(140, 40));
+  expect(onDrop).not.toHaveBeenCalled();
+  expect(onPickRoom).not.toHaveBeenCalled();
+  expect(sources["spatial-draft"].data).toEqual(EMPTY);
+});
+
+test("a middle button drag pans the map and draws nothing", () => {
+  const panBy = vi.spyOn(fakeMapLibre.Map.prototype, "panBy");
+  const { onDrop } = mountInteraction();
+  const press = pointEvent(100, 0, 1);
+  handlers.mousedown({ ...press, originalEvent: { ...press.originalEvent, clientX: 100, clientY: 50, preventDefault: vi.fn() } });
+  window.dispatchEvent(new MouseEvent("mousemove", { clientX: 90, clientY: 70 }));
+  window.dispatchEvent(new MouseEvent("mouseup", { button: 1 }));
+  window.dispatchEvent(new MouseEvent("mousemove", { clientX: 0, clientY: 0 }));
+  expect(panBy.mock.calls).toEqual([[[10, -20], { duration: 0 }]]);
+  expect(onDrop).not.toHaveBeenCalled();
 });
 
 test("the radius is 12 px on a coarse pointer and 8 px on a fine one", async () => {
   const query = pointer(false);
-  mountInteraction("draw", undefined, true, { neighbours: [NEIGHBOUR] });
+  mountInteraction({ neighbours: [NEIGHBOUR] });
   // 10 px from the neighbour's corner and from the lines through its corners.
   await hoverAt(60, 10);
   expect(highlighted()).toEqual([]);
@@ -225,41 +309,28 @@ test("the radius is 12 px on a coarse pointer and 8 px on a fine one", async () 
 });
 
 test("a drawn corner far along the line through a neighbour's corner lines up with it, lit from that corner", async () => {
-  mountInteraction("draw", undefined, true, { neighbours: [NEIGHBOUR] });
+  mountInteraction({ neighbours: [NEIGHBOUR] });
   await hoverAt(150, 2);
   expect(highlightedTypes()).toEqual(["LineString", "Point"]);
 });
 
-test("on a coarse pointer two taps each snap, and the highlight shows after the first tap", () => {
-  pointer(true);
-  const other = pixelBox(150, 100, 200, 150);
-  const { onBox } = mountInteraction("draw", undefined, true, { neighbours: [NEIGHBOUR, other] });
-  handlers.click(pointEvent(60, 0));
-  expect(highlightedTypes()).toEqual(CORNER_SNAP);
-  handlers.click(pointEvent(140, 100));
-  const corners = boxCorners(onBox.mock.calls[0][0]);
-  expect(corners).toContainEqual(cornerAt(50, 0));
-  expect(corners).toContainEqual(cornerAt(150, 100));
-  expect(highlighted()).toEqual([]);
-  vi.restoreAllMocks();
-});
-
-test("a site update during a drag keeps the gesture's frame and candidates", () => {
+test("a site update during a drag keeps the gesture's frame and candidates", async () => {
   let frame = FRAME;
   const turned = PlanFrame.fromSite(siteFrameData(SITE, 75));
-  const { onBox } = mountInteraction("draw", undefined, true, { neighbours: [NEIGHBOUR], frame: () => frame });
+  const callbacks = mountInteraction({ neighbours: [NEIGHBOUR], frame: () => frame });
   handlers.mousedown(pointEvent(150, 100));
   handlers.mousemove(pointEvent(140, 90));
   frame = turned;
   handlers.mousemove(pointEvent(54, 3));
+  await nextFrame();
   expect(highlightedTypes()).toEqual(CORNER_SNAP);
   handlers.mouseup(pointEvent(54, 3));
-  expect(onBox).toHaveBeenCalledWith(expect.anything(), FRAME);
-  expect(boxCorners(onBox.mock.calls[0][0])).toContainEqual(cornerAt(50, 0));
+  expect(callbacks.onDrop).toHaveBeenCalledWith(expect.anything(), "hall", FRAME);
+  expect(drawn(callbacks)).toContainEqual(cornerAt(50, 0));
 });
 
-test("Escape, Space and a tool change clear the highlight", async () => {
-  mountInteraction("draw", undefined, true, { neighbours: [NEIGHBOUR] });
+test("Escape, Space and a mode change clear the highlight", async () => {
+  mountInteraction({ neighbours: [NEIGHBOUR] });
   const hover = async () => {
     await hoverAt(52, 1);
     expect(highlightedTypes()).toEqual(CORNER_SNAP);
@@ -274,83 +345,47 @@ test("Escape, Space and a tool change clear the highlight", async () => {
   expect(highlighted()).toEqual([]);
   window.dispatchEvent(new KeyboardEvent("keyup", { key: " " }));
   await hover();
-  mounted!.toolChanged();
+  mounted!.modeChanged();
   expect(highlighted()).toEqual([]);
 });
 
 
-test("the first of two taps shows the start dot, and the box once each side is a grid step", () => {
-  mountInteraction();
-  const draftType = () => (sources["spatial-draft"].data as { geometry: { type: string } }).geometry.type;
-  handlers.click(pointEvent(0, 0));
-  expect(draftType()).toBe("Point");
-  handlers.mousemove(pointEvent(80, 60));
-  expect(draftType()).toBe("Polygon");
-});
-
 test.each([
   ["a drag on the grid narrower than half a step", false, 0.3],
   ["an Alt drag 3 lattice units wide", true, 0.75],
-])("%s yields no box, and shows only the start dot while drawn", (_name, altKey, widthPx) => {
-  const { onBox } = mountInteraction();
+])("%s shows only the start dot, and the release says why it saves nothing", async (_name, altKey, widthPx) => {
+  const { onDrop, onRefused } = mountInteraction();
   handlers.mousedown(pointEvent(100, 0, 0, altKey));
   handlers.mousemove(pointEvent(100 + widthPx, 30, 0, altKey));
+  await nextFrame();
   const draft = sources["spatial-draft"].data as Feature;
   expect(draft.geometry.type).toBe("Point");
   expect(FRAME.toLattice((draft.geometry as Point).coordinates)).toEqual([400, 0]);
   expect(layers.find((layer) => layer.id === "spatial-draft-point")).toMatchObject({ type: "circle", source: "spatial-draft" });
   expect(liveMarkers()).toEqual([]);
   handlers.mouseup(pointEvent(100 + widthPx, 30, 0, altKey));
-  expect(onBox).not.toHaveBeenCalled();
+  expect(onDrop).not.toHaveBeenCalled();
+  expect(onRefused).toHaveBeenCalledWith("too_small");
   expect(sources["spatial-draft"].data).toEqual(EMPTY);
 });
 
-test("a press or taps while Space is held draw nothing", () => {
-  const { onBox } = mountInteraction();
-  const tapAt = (x: number, y: number) => {
-    handlers.mousedown(pointEvent(x, y));
-    handlers.mouseup(pointEvent(x, y));
-    handlers.click(pointEvent(x, y));
-  };
-  window.dispatchEvent(new KeyboardEvent("keydown", { key: " " }));
+test.each<[string, Parameters<typeof mountInteraction>[0]]>([
+  ["while Space is held", {}],
+  ["before the site frame arrives", { frame: () => undefined }],
+])("a press or a click %s edits nothing", (name, state) => {
+  const { onDrop, onPickRoom } = mountInteraction(state);
+  if (name === "while Space is held") window.dispatchEvent(new KeyboardEvent("keydown", { key: " " }));
   handlers.mousedown(pointEvent(100, 0));
-  handlers.mousemove(pointEvent(102, 2));
   handlers.mousemove(pointEvent(140, 30));
   handlers.mouseup(pointEvent(140, 30));
-  tapAt(100, 0);
-  tapAt(140, 30);
+  if (name === "while Space is held") handlers.click(pointEvent(140, 30));
   window.dispatchEvent(new KeyboardEvent("keyup", { key: " " }));
-  expect(onBox).not.toHaveBeenCalled();
+  expect(onDrop).not.toHaveBeenCalled();
+  expect(onPickRoom).not.toHaveBeenCalled();
 });
 
-test("before the site frame arrives presses and taps draw and move nothing", () => {
-  const { onBox, onMove } = mountInteraction("draw", { areaId: "room", footprint: ROOM }, false);
-  handlers.mousedown(pointEvent(25, 25));
-  handlers.mousemove(pointEvent(45, 25));
-  handlers.mouseup(pointEvent(45, 25));
-  handlers.click(pointEvent(100, 100));
-  handlers.click(pointEvent(180, 160));
-  expect(onBox).not.toHaveBeenCalled();
-  expect(onMove).not.toHaveBeenCalled();
-  expect(sources["spatial-draft"].data).toEqual({ type: "FeatureCollection", features: [] });
-});
-
-
-test("a click without movement inside the active footprint starts drafting a box", () => {
-  const { onBox, onMove } = mountInteraction("draw", { areaId: "room", footprint: ROOM });
-  handlers.mousedown(pointEvent(25, 25));
-  handlers.mouseup(pointEvent(25, 25));
-  handlers.click(pointEvent(25, 25));
-  expect(onBox).not.toHaveBeenCalled();
-  expect(onMove).not.toHaveBeenCalled();
-
-  handlers.click(pointEvent(80, 80));
-  expect(onBox).toHaveBeenCalledTimes(1);
-});
-
-
-test("in Select a press on an edge of the active rectangle resizes it instead of moving it, and says when it starts and ends", () => {
-  const { onMove, onResize, onResizing } = mountInteraction("select", { areaId: "room", footprint: ROOM });
+test("a press on a handle of the selected outline resizes it, and says when it starts and ends", () => {
+  const { onDrop, onResize, onResizing } = mountInteraction({ selected: BUILDING, footprints: new Map([[BUILDING, ROOM]]) });
   const press = pointEvent(48, 25);
   handlers.mousedown(press);
   expect(press.preventDefault).toHaveBeenCalled();
@@ -360,37 +395,18 @@ test("in Select a press on an edge of the active rectangle resizes it instead of
   expect(onResizing).toHaveBeenLastCalledWith({ target: { kind: "edge", index: 1 }, draft: expect.objectContaining({ type: "Polygon" }) });
   expect(boxCorners(onResizing.mock.lastCall![0]!.draft)).toContainEqual(cornerAt(62, 0));
   handlers.mouseup(pointEvent(70, 25));
-  expect(onMove).not.toHaveBeenCalled();
+  expect(onDrop).not.toHaveBeenCalled();
   expect(onResizing).toHaveBeenLastCalledWith(undefined);
   const corners = boxCorners(onResize.mock.calls[0][1]);
   expect(corners).toContainEqual(cornerAt(72, 0));
   expect(corners).toContainEqual(cornerAt(0, 50));
 });
 
-test("in Draw an edge press of the active room moves it, as edges resize only in Select", () => {
-  const { onMove, onResize } = mountInteraction("draw", { areaId: "room", footprint: ROOM });
-  handlers.mousedown(pointEvent(48, 25));
-  handlers.mousemove(pointEvent(60, 25));
-  handlers.mouseup(pointEvent(60, 25));
-  expect(onResize).not.toHaveBeenCalled();
-  expect(onMove).toHaveBeenCalledTimes(1);
-});
-
-test("Escape cancels an in-progress draft", () => {
-  mountInteraction();
-  handlers.click(pointEvent(0, 0));
-  handlers.mousemove(pointEvent(50, 50));
-  expect(sources["spatial-draft"].data).not.toEqual({ type: "FeatureCollection", features: [] });
-
-  window.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape" }));
-  expect(sources["spatial-draft"].data).toEqual({ type: "FeatureCollection", features: [] });
-});
-
-test("a box being drawn shows one length chip per axis and its area", () => {
+test("a box being drawn shows one length chip per axis and its area", async () => {
   mountInteraction();
   handlers.mousedown(pointEvent(100, 0));
-  handlers.mousemove(pointEvent(110, 10));
   handlers.mousemove(pointEvent(260, 100));
+  await nextFrame();
   const shown = liveMarkers().map((marker) => marker.element.style.visibility !== "hidden");
   // Four side chips and the area: two side chips hide, whichever sides they sit on.
   expect(shown).toHaveLength(5);

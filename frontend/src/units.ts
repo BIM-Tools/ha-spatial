@@ -14,10 +14,12 @@ const METRES_PER_MILE = 1609.344;
 export const isUsCustomary =(hass: HassUnits): boolean => hass.config.unit_system.length === "mi";
 
 /**
- * Why a gesture saves nothing: a box apart from its room, a side under one grid step, a ring of
- * corners with fewer than three, or one whose sides cross or touch.
+ * Why a gesture saves nothing: a box apart from its room, a side under one grid step, no floor inside
+ * the walls, a ring of corners with fewer than three, or one whose sides cross or touch.
  */
-export type Refusal = "apart" | "too_small" | "too_few_corners" | "crossing";
+export type Refusal = "apart" | "too_small" | "no_floor" | "too_few_corners" | "crossing";
+
+const NO_FLOOR = "Too small: no floor is left inside the walls";
 
 /** The toast for a refused gesture; the minimum side is the drawing grid step of the unit system. */
 export const refusalMessage = (refusal: Refusal, hass: HassUnits): string => {
@@ -30,6 +32,8 @@ export const refusalMessage = (refusal: Refusal, hass: HassUnits): string => {
       return "The outline cannot cross itself";
     case "too_small":
       return `Too small: every side needs at least ${isUsCustomary(hass) ? "4 in" : "10 cm"}`;
+    case "no_floor":
+      return NO_FLOOR;
   }
 };
 
@@ -68,7 +72,7 @@ export function saveFailure(error: unknown): SaveFailure {
     case "invalid_format":
       // Spatial names the area after its reason, "(kitchen)", or lists the areas after a colon.
       return message.startsWith("No net area")
-        ? { message: "Too small: no floor is left inside the walls", retry: false }
+        ? { message: NO_FLOOR, retry: false }
         : { message: message.replace(/\s*\([^()]*\)$/, "") || "Spatial cannot store this shape", retry: false };
     default:
       return { message: message || "Could not save", retry: false };

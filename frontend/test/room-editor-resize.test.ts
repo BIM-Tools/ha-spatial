@@ -2,7 +2,7 @@
 // Checks how the panel wires an edge or corner drag in Select: what it saves, records, hides and shows.
 import type { Polygon, Position } from "geojson";
 import { afterEach, expect, test, vi } from "vitest";
-import { EMPTY, buttonNamed, handlers, liveMarkers, mapCanvas, onUpdateOf, queryRenderedFeatures, resetFakes, settle, sources } from "./panel-harness";
+import { EMPTY, buttonNamed, handlers, liveMarkers, mapCanvas, nextFrame, onUpdateOf, queryRenderedFeatures, resetFakes, settle, sources } from "./panel-harness";
 import {
   FRAME,
   KITCHEN,
@@ -18,7 +18,7 @@ import {
   sideButtons,
   sideField,
   siteSaves,
-  startSelecting,
+  showFloor,
   tapRoom,
   typeSide,
 } from "./room-editor-fixture";
@@ -74,34 +74,29 @@ const dragThrough = (points: [number, number][]) => {
   handlers.mouseup(mouse(...points[points.length - 1]));
 };
 
-const selectKitchen = async () => {
-  const mounted = mountEditor();
-  await startSelecting(mounted.panel);
+const selectKitchen = async (outline?: null) => {
+  const mounted = mountEditor(undefined, outline);
+  await showFloor(mounted.panel);
   await tapRoom(mounted.panel, "kitchen");
   return mounted;
 };
 
-// The 70 x 50 px draft is too small for its area label, which shows only from 96 x 40 px.
-test("an edge drag counts the width on its chip in place, rings the held side, hides the room label under a draft too small for its area, and saves once with one undo step", async () => {
+test("an edge drag of a room shows the new shape without its side controls, and saves once with one undo step", async () => {
   const { panel, connection } = await selectKitchen();
   expect(kitchenLabelShown()).toBe(true);
   const press = mouse(1, 25);
   handlers.mousedown(press);
   expect(press.preventDefault).toHaveBeenCalled();
   handlers.mousemove(mouse(-19.2, 25));
-  expect(sideTexts()).toEqual(["", "", "7.00 m", "5.00 m"]);
-  expect(sideAt(2)).toEqual([60, -200]);
-  // The 5.00 m depth chip of this small room stands at the right side.
-  expect(sideAt(3)).toEqual([200, -100]);
-  expect(held()).toEqual([false, true, false, false]);
-  expect(draftLabels()).toEqual([]);
+  await nextFrame();
+  expect(draftLabels()).toContain("7.00 m");
   expect(kitchenLabelShown()).toBe(false);
+  // On the control itself, as MapLibre writes the opacity of the Marker element.
+  expect(sideButtons().map((button) => button.style.opacity)).toEqual(["0", "0", "0", "0"]);
   handlers.mouseup(mouse(-19.2, 25));
   await vi.waitFor(() => expect(saves(connection)).toHaveLength(1));
   expect(cornerSet(saves(connection)[0].areas.kitchen)).toEqual(latticeBox(-80, -200, 200, 0));
-  // Rebuilt on the saved box, whose ring starts at its bottom left.
-  await vi.waitFor(() => expect(held()).toEqual([false, false, false, false]));
-  expect(sideTexts()).toEqual(["7.00 m", "", "", "5.00 m"]);
+  await vi.waitFor(() => expect(sideTexts()).toEqual(["7.00 m", "", "", "5.00 m"]));
   expect(kitchenLabelShown()).toBe(true);
   buttonNamed(panel, "Undo")!.click();
   await vi.waitFor(() => expect(saves(connection)).toHaveLength(2));
@@ -119,10 +114,9 @@ test("an edge drag released where it started saves nothing and records no undo s
   expect(saves(connection)).toEqual([]);
   expect(buttonNamed(panel, "Undo")!.disabled).toBe(true);
   expect(sideTexts()).toEqual(["", "", "5.00 m", "5.00 m"]);
-  expect(held()).toEqual([false, false, false, false]);
 });
 
-test("the pointer turns into a resize arrow over an edge of the active rectangle, and a move arrow inside it", async () => {
+test("the pointer turns into a resize arrow over an edge of the selected room, and a move arrow inside it", async () => {
   await selectKitchen();
   handlers.mousemove(mouse(1, 25));
   expect(mapCanvas.style.cursor).toBe("ew-resize");
@@ -146,7 +140,7 @@ test("with the map turned 40 degrees off the site axis the edge drag follows the
 
 test("an edge drag of the Building rectangle hides the room labels under its draft and saves the outline", async () => {
   const { panel, connection } = mountEditor();
-  await startSelecting(panel);
+  await showFloor(panel);
   chip(panel, "Building").click();
   await settle(panel);
   handlers.mousedown(mouse(99, 150));
@@ -172,14 +166,12 @@ test("Escape cancels an edge drag without a save", async () => {
   expect(kitchenLabelShown()).toBe(true);
 });
 
-test("a refresh during an edge drag keeps the side controls on the draft, and the release saves", async () => {
+test("a refresh during an edge drag keeps the drag, and the release saves", async () => {
   const { panel, connection } = await selectKitchen();
   handlers.mousedown(mouse(1, 25));
   handlers.mousemove(mouse(-12, 25));
   await onUpdateOf(connection)();
   await settle(panel);
-  expect(sideTexts()).toEqual(["", "", "6.30 m", "5.00 m"]);
-  expect(held()).toEqual([false, true, false, false]);
   handlers.mouseup(mouse(-19.2, 25));
   await vi.waitFor(() => expect(saves(connection)).toHaveLength(1));
   expect(cornerSet(saves(connection)[0].areas.kitchen)).toEqual(latticeBox(-80, -200, 200, 0));
@@ -233,7 +225,8 @@ const pressChip = (chip: HTMLElement, points: [number, number][]) => {
 };
 
 test("dragging a side chip stretches its own edge and saves once, without opening the field or pressing the map", async () => {
-  const { panel, connection, setFeed } = await selectKitchen();
+  // No outline, which would clip a room this size.
+  const { panel, connection, setFeed } = await selectKitchen(null);
   // A room of 200 x 150 px, whose left chip stands at its own side.
   setFeed([feature("kitchen", pixelBox(0, 0, 200, 150))]);
   await onUpdateOf(connection)();
@@ -263,15 +256,11 @@ test("a tap on a grip opens the length field filled with its side's length and s
   expect(saves(connection)).toEqual([]);
 });
 
-test("dragging the depth chip that stands at the right side rings it alone and counts the width on the bottom chip", async () => {
+test("dragging the depth chip that stands at the right side stretches the width", async () => {
   const { panel, connection } = await selectKitchen();
   const right = sideButtons()[3];
   pointer(right, "pointerdown", [50, 25]);
   pointer(right, "pointermove", [60, 25]);
-  // The chip stands at the right side and the right grip moved to the left: only the chip is ringed.
-  expect(held()).toEqual([false, false, false, true]);
-  expect(sideTexts()).toEqual(["", "", "6.00 m", "5.00 m"]);
-  expect(sideAt(3)).toEqual([240, -100]);
   pointer(right, "pointerup", [60, 25]);
   await vi.waitFor(() => expect(saves(connection)).toHaveLength(1));
   expect(cornerSet(saves(connection)[0].areas.kitchen)).toEqual(latticeBox(0, -200, 240, 0));
@@ -279,6 +268,7 @@ test("dragging the depth chip that stands at the right side rings it alone and c
 });
 
 test("a side shared with another room on the floor carries a grip, and its length moves to the opposite side", async () => {
+  touchScreen();
   const { panel, connection, setFeed } = await selectKitchen();
   setFeed([feature("kitchen", KITCHEN), feature("bath", pixelBox(0, 50, 50, 80))]);
   await onUpdateOf(connection)();
@@ -313,25 +303,21 @@ test("a refresh while a chip is pressed keeps the chip, so its drag still saves"
 const CHIP_LABEL = "5.00 m side: drag to stretch, or press to type a length";
 const GRIP_LABEL = "Side of 5.00 m: drag to stretch, or press to type a length";
 
-test.each<[string, boolean, string, boolean]>([
-  ["a touch screen", true, "44px", true],
-  ["a mouse", false, "", false],
-])("with %s the chips name their length and the grips their side; only a finger gets 44 px targets and a mark on the chips", async (_, coarse, minimum, chipMark) => {
+test.each<[string, boolean, string, (string | null)[][]]>([
+  ["a touch screen", true, "44px", [[GRIP_LABEL, "rotate(90deg)", ""], [GRIP_LABEL, "", ""], [CHIP_LABEL, "", "5.00 m"], [CHIP_LABEL, "", "5.00 m"]]],
+  ["a mouse, whose walls are the grips,", false, "", [[CHIP_LABEL, null, "5.00 m"], [CHIP_LABEL, null, "5.00 m"]]],
+])("with %s the side controls name their length or side; only a finger gets grips, 44 px targets and a mark on the chips", async (_, coarse, minimum, controls) => {
   if (coarse) touchScreen();
   await selectKitchen();
   const icon = (button: HTMLButtonElement) => button.querySelector<HTMLElement>("ha-svg-icon");
-  expect(
-    sideButtons().map((button) => [button.getAttribute("aria-label"), button.style.minWidth, button.style.minHeight, icon(button)?.style.transform ?? null, button.textContent]),
-  ).toEqual([
-    [GRIP_LABEL, minimum, minimum, "rotate(90deg)", ""],
-    [GRIP_LABEL, minimum, minimum, "", ""],
-    [CHIP_LABEL, minimum, minimum, chipMark ? "" : null, "5.00 m"],
-    [CHIP_LABEL, minimum, minimum, chipMark ? "" : null, "5.00 m"],
-  ]);
+  const shown = sideButtons().filter((button) => coarse || button.className === "side-chip");
+  expect(shown.map((button) => [button.getAttribute("aria-label"), icon(button)?.style.transform ?? null, button.textContent])).toEqual(controls);
+  expect(shown.map((button) => [button.style.minWidth, button.style.minHeight])).toEqual(shown.map(() => [minimum, minimum]));
 });
 
 // The placement rule at work on the side controls: an unmeasured pill is 0 x 0 px, so a chip sits 8 px off its edge.
 test("a room of 200 x 150 px keeps its two chips 8 px outside the bottom and left sides and its grips on their edges", async () => {
+  touchScreen();
   const { panel, connection, setFeed } = await selectKitchen();
   setFeed([feature("kitchen", pixelBox(0, 0, 200, 150))]);
   await onUpdateOf(connection)();
@@ -341,6 +327,7 @@ test("a room of 200 x 150 px keeps its two chips 8 px outside the bottom and lef
 });
 
 test("a room under 60 px shows its width chip below and its depth chip right of it, and hides the grips", async () => {
+  touchScreen();
   await selectKitchen();
   // The depth chip is the left side's, moved to the right side, where the rule puts it.
   expect(sideOffset(2)).toEqual([0, 8]);
@@ -350,12 +337,14 @@ test("a room under 60 px shows its width chip below and its depth chip right of 
 });
 
 test("a press on a chip of a small room brings the grips back", async () => {
+  touchScreen();
   await selectKitchen();
   pointer(sideButtons()[2], "pointerdown", [25, 50]);
   expect([0, 1, 2, 3].map(sideShown)).toEqual([true, true, true, true]);
 });
 
 test("once the grips are revealed a small room has exactly one control on each of its four sides", async () => {
+  touchScreen();
   await selectKitchen();
   pointer(sideButtons()[2], "pointerdown", [25, 50]);
   // Top, left (the right grip moved over, as its chip left), bottom, right (the depth chip).

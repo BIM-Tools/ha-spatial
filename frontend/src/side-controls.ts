@@ -1,12 +1,13 @@
-// Every side of the active rectangle is a handle that stretches it by drag or opens a field to type its length; each length shows once, on a chip. Every side of an outline of another shape is a chip with its length that drags it.
+// The lengths of the selected rectangle are chips that stretch it by drag or open a field to type them; on a touch screen every side is a handle. Every side of an outline of another shape is a chip with its length that drags it.
 
 import { mdiDragVertical } from "@mdi/js";
 import type { Polygon, Position } from "geojson";
 import { type Map as MapLibreMap, Marker } from "maplibre-gl";
-import { type BoxInteraction, coarsePointer } from "./box-interaction";
+import type { BoxInteraction } from "./box-interaction";
 import { type ScreenBox, type Size, isSmall, placeLabels, screenShape, viewportOf } from "./draft-labels";
 import { type Pixel, type ResizeTarget, resizeCursor } from "./edge-drag";
-import { type ChangeOrRefusal, type SideHandle, axisSides, edgeLengths, isAxisRectangle, resizeChange, sideHandles, sideLabels } from "./plan";
+import { type SideHandle, axisSides, edgeLengths, isAxisRectangle, sideHandles, sideLabels } from "./plan";
+import { coarsePointer } from "./pointer-snap";
 import type { LatticePoint, PlanFrame } from "./site-frame";
 import type { LatticeEdge } from "./lattice";
 import { planPill, planPillHeld } from "./styles";
@@ -28,7 +29,8 @@ export interface SideActions {
   open(edgeIndex: number): void;
   // Escape, or Enter on an unchanged length, in the field; also a drag the browser cancelled.
   close(): void;
-  resize(resized: ChangeOrRefusal): void;
+  // Enter on a new length; undefined when it does not read as one.
+  type(edgeIndex: number, metres: number | undefined): void;
 }
 
 /** The Markers of the side controls. */
@@ -38,6 +40,8 @@ export interface SideControls {
    * primary ring. Returns where the visible pills now sit on the map.
    */
   follow(draft: Polygon, held: ResizeTarget): ScreenBox[];
+  // Out of sight while a drag shows other shapes; a held control keeps its place in the page.
+  hide(hidden: boolean): void;
   remove(): void;
 }
 
@@ -115,7 +119,12 @@ export function showSideControls(
       controls.push(sideHandle(map, interaction, room, edgeIndex, handles[edgeIndex], text, across, rectangle, actions, reveal));
     }
     const control = controls[edgeIndex].element;
-    for (const type of MAP_EVENTS) control.addEventListener(type, (event) => event.stopPropagation());
+    for (const type of MAP_EVENTS) {
+      control.addEventListener(type, (event) => {
+        // A middle button drag pans from anywhere.
+        if (!(type === "mousedown" && (event as MouseEvent).button === 1)) event.stopPropagation();
+      });
+    }
     const element = document.createElement("span");
     element.append(control);
     return new Marker({ element }).setLngLat(at as [number, number]).addTo(map);
@@ -161,7 +170,9 @@ export function showSideControls(
       // The grip of a flipped chip's pair takes the side the chip left, so each side keeps one control.
       const stands = chipFlipped(edgeIndex) || (!chip && chipFlipped((edgeIndex + 2) % count)) ? (edgeIndex + 2) % count : edgeIndex;
       control.edge = stands;
-      const offset = chip ? given[stands] : small && !revealed ? undefined : { x: 0, y: 0 };
+      // With a mouse the wall itself is the handle, so only a finger gets grips; an open length field always shows.
+      const grip = control.element === field || (coarsePointer() && !(small && !revealed)) ? { x: 0, y: 0 } : undefined;
+      const offset = chip ? given[stands] : grip;
       marker.setLngLat(labelOf(stands).at as [number, number]);
       marker.setOffset(offset ? [offset.x, offset.y] : [0, 0]);
       marker.getElement().style.visibility = offset ? "" : "hidden";
@@ -185,6 +196,10 @@ export function showSideControls(
         return [{ centre: { x: left + width / 2 - mapBox.left, y: top + height / 2 - mapBox.top }, size: { width, height } }];
       });
     },
+    hide(hidden) {
+      // Not on the Marker element, whose opacity MapLibre writes itself.
+      for (const { element } of controls) element.style.opacity = hidden ? "0" : "";
+    },
     remove() {
       map.off("move", onMove);
       for (const marker of markers) marker.remove();
@@ -192,8 +207,7 @@ export function showSideControls(
   };
 }
 
-// The field holds the frame it was built in, so a refresh still in flight cannot pair it with another one.
-function lengthField({ areaId, footprint, frame, units }: SideRoom, edgeIndex: number, actions: SideActions) {
+function lengthField({ footprint, frame, units }: SideRoom, edgeIndex: number, actions: SideActions) {
   const prefilled = typedLength(edgeLengths(frame, footprint)[edgeIndex], units);
   const field = Object.assign(document.createElement("input"), { type: "text", value: prefilled });
   field.style.cssText = `${planPill}; width: 6em`;
@@ -201,13 +215,13 @@ function lengthField({ areaId, footprint, frame, units }: SideRoom, edgeIndex: n
   field.addEventListener("keydown", (event) => {
     // An unchanged field leaves the edit: saving its rounded length would shift the side and add an undo step.
     if (event.key === "Escape" || (event.key === "Enter" && field.value === prefilled)) actions.close();
-    else if (event.key === "Enter") actions.resize(resizeChange(frame, areaId, footprint, edgeIndex, parseLength(field.value, units)));
+    else if (event.key === "Enter") actions.type(edgeIndex, parseLength(field.value, units));
   });
   return field;
 }
 
-// The chip or grip sits on its edge and covers part of it, so a press on it drags that edge through the
-// map's edge drag; mouse and finger alike, captured so the drag follows the pointer off the control.
+// The chip or grip sits on its edge and covers part of it, so a press on it drags that edge as a press on
+// the wall does; mouse and finger alike, captured so the drag follows the pointer off the control.
 // Only a `typed` side opens its length field on a click.
 function sideHandle(
   map: MapLibreMap,
@@ -255,15 +269,15 @@ function sideHandle(
   button.addEventListener("pointerdown", (event) => {
     dragged = false;
     reveal();
-    if (event.button === 0 && interaction.startResize(target(), pixelOn(map, event), event.altKey)) button.setPointerCapture?.(event.pointerId);
+    if (event.button === 0 && interaction.pressSide(control.edge, pixelOn(map, event), event.altKey)) button.setPointerCapture?.(event.pointerId);
   });
-  button.addEventListener("pointermove", (event) => interaction.resizeTo(pixelOn(map, event), event.altKey));
+  button.addEventListener("pointermove", (event) => interaction.dragTo(pixelOn(map, event), event.altKey));
   button.addEventListener("pointerup", (event) => {
-    dragged = interaction.endResize(pixelOn(map, event), event.altKey);
+    dragged = interaction.release(pixelOn(map, event), event.altKey);
   });
   // The controls were not rebuilt while it was pressed, so a cancelled press rebuilds them.
   button.addEventListener("pointercancel", () => {
-    if (interaction.resizing) interaction.cancel();
+    if (interaction.holding) interaction.cancel();
     actions.close();
   });
   // A click follows the release, also of a drag; Enter or Space on the focused control opens the field too.

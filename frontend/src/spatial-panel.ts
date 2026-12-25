@@ -35,17 +35,17 @@ import "./floor-selector";
 import { mapCursor } from "./map-cursor";
 import "./map-stack";
 import { type MapPaint, layerColours, readMapPaint, repaint } from "./map-paint";
-import { coarsePointer } from "./box-interaction";
+import { coarsePointer } from "./pointer-snap";
 import { type ThemeState, darkModeOf, freeAreaPadding, mapBearing, styleUrl, withMapTilesToken, workerUrl } from "./map-view";
 import { type AlignFields, type TileBuildings, alignFields, nearestBuilding, reachesUnreadTiles, wallAt } from "./outline";
 import "./panel-header";
 import type { MenuItem } from "./panel-header";
-import { type Control, type Step, clearsSelection, fitsAfter, nextStep } from "./onboarding";
+import { type Control, type Step, fitsAfter, nextStep } from "./onboarding";
 import { EMPTY, PanelState, alignPlace } from "./panel-state";
 import { mapOutline } from "./plan";
 import type { PlanFrame } from "./site-frame";
 import { BUILDING } from "./area-strip";
-import { RoomEditor, type Toast, type Tool } from "./room-editor";
+import { RoomEditor, type Toast } from "./room-editor";
 import { type AreaInfo, RoomLabels, roomLabelStyles } from "./room-labels";
 import { type ColourBy, type RoomHass, type RoomValue, roomValues } from "./room-values";
 import { floatingSurface, litControl, phoneBar } from "./styles";
@@ -453,7 +453,7 @@ class SpatialPanel extends LitElement {
   };
 
   private get _aligning() {
-    return this._editor?.tool === "align";
+    return Boolean(this._editor?.aligning);
   }
 
   // Read on every use: when Home Assistant resolves darkMode later, it hands over new themes, which updates the panel.
@@ -517,19 +517,17 @@ class SpatialPanel extends LitElement {
     ></spatial-floor-selector>`;
   }
 
-  // No tool is current before the first pick, so none is shown pressed.
   private _toolbar(editor: RoomEditor, bar: boolean) {
-    const current = this._state.bearing === null && !this._pickedBuilding && editor.tool === "select" ? undefined : editor.tool;
     return html`<spatial-editor-toolbar
       class=${bar ? "" : "toolbar"}
       ?bar=${bar}
       ?disabled=${this._state.floor === "all"}
-      ?align=${alignPlace(this._state.bearing) === "toolbar"}
-      .tool=${current}
+      ?align=${editor.aligning || alignPlace(this._state.bearing) === "toolbar"}
+      .aligning=${editor.aligning}
       .canUndo=${editor.canUndo}
       .canRedo=${editor.canRedo}
       .canRemove=${editor.canRemove}
-      @tool-select=${(event: CustomEvent<{ tool: Tool }>) => this._selectTool(event.detail.tool)}
+      @align=${() => this._setAligning(!editor.aligning)}
       @undo=${editor.undo}
       @redo=${editor.redo}
       @remove=${editor.removeActiveShape}
@@ -537,7 +535,7 @@ class SpatialPanel extends LitElement {
   }
 
   // Once the site has a direction, Align moves out of the toolbar into the header menu. Like the
-  // tools both entries need a floor; on All, a view only, they are off. No floor is not a floor to
+  // toolbar both entries need a floor; on All, a view only, they are off. No floor is not a floor to
   // clear, so it keeps the plain, disabled entry. Start over is for the whole plan, so it works on
   // any floor once there is a shape or a direction.
   private _menu(): MenuItem[] {
@@ -557,7 +555,7 @@ class SpatialPanel extends LitElement {
       action: editor.startOver,
     };
     if (alignPlace(this._state.bearing) !== "menu") return [clear, startOver];
-    return [{ label: "Change alignment", disabled: onAll, action: () => this._selectTool("align") }, clear, startOver];
+    return [{ label: "Change alignment", disabled: onAll, action: () => this._setAligning(true) }, clear, startOver];
   }
 
   // The plan's one next step, from what the panel and the editor know now; the card has none, and none
@@ -612,7 +610,7 @@ class SpatialPanel extends LitElement {
     if (control === "use-outline") editor?.useMapOutline();
     else if (control === "draw-myself") editor?.drawOutlineMyself();
     else if (control === "looks-right") editor?.lengthChecked();
-    else if (control === "pick-again") this._selectTool("select");
+    else if (control === "pick-again") this._setAligning(false);
     else if (control === "next-floor" && step.floor !== undefined) this._show(step.floor);
   }
 
@@ -635,13 +633,13 @@ class SpatialPanel extends LitElement {
 
   // The map goes near the picked place and pins it, and nothing more: a search often lands on the
   // street, so the home is asked about only once the home's building is picked. Before Align it starts
-  // the pick over, in Select.
+  // the pick over.
   private _flyToPlace = (event: CustomEvent<{ place: Place }>) => {
     this._closeSearch();
     this._place = [event.detail.place.lon, event.detail.place.lat];
     if (this._state.bearing === null) {
       this._setPick(undefined);
-      this._selectTool("select");
+      this._setAligning(false);
     }
     const map = this._map;
     if (!map) return;
@@ -652,10 +650,10 @@ class SpatialPanel extends LitElement {
 
   // While the home is to be picked, and once aligned until an outline is stored on a floor, buildings
   // light up under the pointer and a click picks one; another click picks again. Not in Align, whose
-  // click picks the wall's building, nor while a box is drawn or a shape pressed, moved or resized.
+  // click picks the wall's building, nor while a drag is held or corners are placed.
   private get _picking() {
     const editor = this._editor;
-    if (!editor || editor.tool === "align" || editor.gesture) return false;
+    if (!editor || editor.aligning || editor.gesture) return false;
     if (this._state.bearing === null) return this._step()?.kind === "pick";
     return this._state.outline.type !== "Polygon" && this._state.floor !== "all";
   }
@@ -684,15 +682,15 @@ class SpatialPanel extends LitElement {
     const [map, editor] = [this._map, this._editor];
     if (!map || !editor) return;
     const pickable = this._pointedBuilding !== undefined && !editor.gesture;
-    map.getCanvas().style.cursor = mapCursor({ tool: editor.tool, pickable, ...editor.hover });
+    map.getCanvas().style.cursor = mapCursor({ aligning: editor.aligning, pickable, cursor: editor.cursor });
   }
 
-  // The building a click here picks. In Draw only one that holds the point and lies clear of the picked
-  // building by a finger's or a mouse's reach, so a box started on or beside the pick, where its
-  // corners snap, still draws.
+  // The building a click here picks. Once aligned, when a press here draws, only one that holds the point
+  // and lies clear of the picked building by a finger's or a mouse's reach, so a box started on or beside
+  // the pick, where its corners snap, still draws.
   private _pickableUnder(event: MapMouseEvent, tolerancePx: number): Polygon | undefined {
     const map = this._map;
-    if (!map || this._editor?.tool !== "draw") return this._buildingUnder(event, tolerancePx);
+    if (!map || this._state.bearing === null) return this._buildingUnder(event, tolerancePx);
     const picked = this._pickedBuilding;
     const at: Position = [event.lngLat.lng, event.lngLat.lat];
     const reachM = metresForPixels(isTouch(event) ? PICK_TOLERANCE_PX.touch : PICK_TOLERANCE_PX.mouse, map.getZoom(), at[1]);
@@ -704,29 +702,29 @@ class SpatialPanel extends LitElement {
   }
 
   // Inside a building wins; else the one whose edge is nearest within a finger's or a mouse's reach. Too
-  // far out, the click zooms in on itself instead. A click that picks is marked with preventDefault, so
-  // the editor neither starts a box with it nor Align takes it. Before Align a pick turns Align on, and
-  // a miss says so; after Align a miss is the editor's, which deselects in Select.
+  // far out before Align, the click zooms in on itself instead. A click that picks is marked with
+  // preventDefault, so the editor neither places a corner with it nor Align takes it. Before Align a pick
+  // turns Align on, and a miss says so; after Align a miss is the editor's, which deselects.
   private _clickBuilding(event: MapMouseEvent) {
     if (!this._picking || this._roomUnder(event)) return;
-    const drawing = this._editor?.tool === "draw";
+    const aligned = this._state.bearing !== null;
     if (this._zoomedOut) {
-      if (drawing) return;
+      if (aligned) return;
       event.preventDefault();
       this._map?.easeTo({ center: event.lngLat, zoom: PICK_ZOOM });
       return;
     }
     const building = this._pickableUnder(event, isTouch(event) ? PICK_TOLERANCE_PX.touch : PICK_TOLERANCE_PX.mouse);
     if (!building) {
-      if (!drawing && this._state.bearing === null) this._toast({ message: "No building here" });
+      if (!aligned) this._toast({ message: "No building here" });
       return;
     }
     event.preventDefault();
     this._setPick(building);
     // Before Align the first click is often the neighbour; once aligned, a click here re-picks the
     // building whose outline is still to be stored, so the home is asked about again.
-    if (this._state.bearing !== null) this._offerHome(building);
-    else if (this._state.floor !== "all") this._selectTool("align");
+    if (aligned) this._offerHome(building);
+    else if (this._state.floor !== "all") this._setAligning(true);
   }
 
   // A new start forgets this visit's pick, search pin, search and home check, and faces north as before
@@ -739,7 +737,7 @@ class SpatialPanel extends LitElement {
     this._searchOpen = false;
     this._buildingAtHome = undefined;
     this._setPick(undefined);
-    this._selectTool("select");
+    this._setAligning(false);
   }
 
   // The offered outline follows a new pick at once.
@@ -853,8 +851,8 @@ class SpatialPanel extends LitElement {
     }
   }
 
-  // Acts once when the guide moves to a new kind of step: Draw becomes current when it asks to draw, a finished
-  // floor leaves nothing selected, and the house is framed in the free area on the moves fitsAfter names. Not on the first step seen, which is a reload.
+  // Acts once when the guide moves to a new kind of step: the house is framed in the free area on the moves
+  // fitsAfter names. Not on the first step seen, which is a reload.
   private _followStep() {
     const step = this._step();
     const editor = this._editor;
@@ -863,9 +861,6 @@ class SpatialPanel extends LitElement {
     if (!step || !editor || last === step.kind) return;
     // A toast that waits (no timer) lowers the chrome when the guide moves on.
     if (!this._toastTimer) this._lowerToast();
-    // Not from editing: a user who picked an area in Select to edit it keeps Select after a click on empty map.
-    if (step.lit === "draw" && last !== "editing") this._selectTool("draw");
-    if (clearsSelection(last, step.kind)) editor.deselect();
     if (fitsAfter(last, step.kind)) this._fit(true);
   }
 
@@ -963,14 +958,15 @@ class SpatialPanel extends LitElement {
             await loadAreas();
           },
           siteBearing: () => this._state.axisDeg,
+          aligned: () => typeof this._state.bearing === "number",
           siteFrame: () => this._state.frame,
           units: () => this.hass!,
-          selectTool: (tool) => this._selectTool(tool),
           toast: (toast) => this._toast(toast),
           buildingName: () => this._buildingName(),
           // Renaming writes Home Assistant's core config, which only an admin may change.
           canRenameBuilding: () => this.hass?.user?.is_admin === true,
           hideLabels: (areaIds) => this._labels?.hide(areaIds),
+          previewRooms: (shapes) => this._previewRooms(shapes),
           activateLabel: (areaId) => this._labels?.activate(areaId),
           labelBoxes: () => this._labels?.boxes() ?? [],
           startedOver: () => this._startedOver(),
@@ -1080,7 +1076,7 @@ class SpatialPanel extends LitElement {
     });
     editor?.attach(map);
     // After the editor: the cursor follows what its hover found, and the click that ends Align is not
-    // also a room pick in Select.
+    // also a room pick.
     map.on("mousemove", () => this._showCursor());
     map.on("click", (event) => {
       this._alignAt(event);
@@ -1392,20 +1388,31 @@ class SpatialPanel extends LitElement {
   }
 
   // The compass turns the house back the way Align set it, or north up before any Align.
-  // Draw keeps this view, so it is safe there too. In All it returns to the view from the front corner.
+  // Editing keeps this view, so it is safe there too. In All it returns to the view from the front corner.
   private _faceSite() {
     if (this._state.floor === "all") this._viewStack(true);
     else this._map?.easeTo({ bearing: mapBearing(this._state.axisDeg) });
   }
 
-  private _selectTool(tool: Tool) {
+  private _setAligning(aligning: boolean) {
     const editor = this._editor;
-    if (!editor || editor.tool === tool) return;
-    if (editor.tool === "align") this._showWall();
-    editor.setTool(tool);
-    // The next pointer move lights a building again where the new tool picks one.
+    if (!editor || editor.aligning === aligning) return;
+    if (!aligning) this._showWall();
+    editor.setAligning(aligning);
+    // The next pointer move lights a building again where one can be picked.
     this._showPointedBuilding(undefined);
     this._showCursor();
+  }
+
+  // The rooms as a drag in progress would leave them, in place of the stored ones.
+  private _previewRooms(shapes: ReadonlyMap<string, Polygon | null> | undefined) {
+    const { areas } = this._state;
+    const features = areas.features.flatMap((room) => {
+      const shape = shapes?.get(String(room.id));
+      if (shape === undefined) return [room];
+      return shape ? [{ ...room, geometry: shape }] : [];
+    });
+    this._map?.getSource<GeoJSONSource>("areas")?.setData({ ...areas, features });
   }
 
   private _toggleMap() {
@@ -1541,13 +1548,13 @@ class SpatialPanel extends LitElement {
     this._showWall(building && wallAt(building, [event.lngLat.lng, event.lngLat.lat]));
   }
 
-  // One tap sets the site axis from the wall of the building nearest to it, and goes back to Select.
+  // One tap sets the site axis from the wall of the building nearest to it, and ends Align.
   // The camera turns in place around the click, so the building stays in view. It turns before
   // the save, because Home Assistant sends the update event ahead of the reply.
   private _alignAt(event: MapMouseEvent) {
     if (!this._aligning || event.defaultPrevented) return;
     const building = this._buildingUnder(event);
-    this._selectTool("select");
+    this._setAligning(false);
     if (!building) {
       this._toast({ message: "No building here" });
       return;
@@ -1602,7 +1609,7 @@ class SpatialPanel extends LitElement {
     const previous = this._state.floor;
     if (floor === previous) return;
     // All is a view only; Align would stay pressed on a disabled toolbar.
-    if (floor === "all" && this._aligning) this._selectTool("select");
+    if (floor === "all" && this._aligning) this._setAligning(false);
     this._state.floor = floor;
     this._editor?.setFloor(floor);
     this._showLabels();

@@ -2,15 +2,12 @@
 // Checks undo, redo and removing a shape.
 import { afterEach, expect, test, vi } from "vitest";
 import {
-  EMPTY,
   areaEntry,
   buttonNamed,
   chooseFromMenu,
   guideText,
-  handlers,
   headerButton,
   settle,
-  sources,
   resetFakes,
   siteReply,
   toastMessages,
@@ -28,17 +25,14 @@ import {
   chipNames,
   activeChip,
   chip,
-  startDrawing,
-  mouse,
-  tap,
   key,
   sent,
   saves,
   activateKitchen,
-  startSelecting,
   tapRoom,
   ctrlZ,
   renameField,
+  drag,
 } from "./room-editor-fixture";
 
 vi.mock("maplibre-gl", async () => (await import("./panel-harness")).fakeMapLibre);
@@ -49,11 +43,10 @@ afterEach(resetFakes);
 
 test("Undo and Redo are disabled until they can act", async () => {
   const { panel, connection } = mountEditor();
-  await startDrawing(panel);
+  await showFloor(panel);
   expect(buttonNamed(panel, "Undo")!.disabled).toBe(true);
   expect(buttonNamed(panel, "Redo")!.disabled).toBe(true);
-  tap(100, 0);
-  tap(140, 30);
+  drag([100, 0], [140, 30]);
   await vi.waitFor(() => expect(saves(connection)).toHaveLength(1));
   await vi.waitFor(() => expect(buttonNamed(panel, "Undo")!.disabled).toBe(false));
   expect(buttonNamed(panel, "Redo")!.disabled).toBe(true);
@@ -67,9 +60,8 @@ test.each<[string, (panel: HTMLElement) => void, (panel: HTMLElement) => void]>(
   ["Ctrl+Z and Ctrl+Shift+Z", () => ctrlZ(), () => ctrlZ(true)],
 ])("undo by %s removes a new footprint and redo saves it again", async (_name, undo, redo) => {
   const { panel, connection } = mountEditor();
-  await startDrawing(panel);
-  tap(100, 0);
-  tap(140, 30);
+  await showFloor(panel);
+  drag([100, 0], [140, 30]);
   await vi.waitFor(() => expect(buttonNamed(panel, "Undo")!.disabled).toBe(false));
   undo(panel);
   await vi.waitFor(() => expect(saves(connection)).toHaveLength(2));
@@ -82,10 +74,9 @@ test.each<[string, (panel: HTMLElement) => void, (panel: HTMLElement) => void]>(
 
 test("undo of an extended footprint saves the previous polygon", async () => {
   const { panel, connection } = mountEditor();
-  await startDrawing(panel);
+  await showFloor(panel);
   await activateKitchen(panel);
-  tap(50, 0);
-  tap(100, 50);
+  drag([55, 2], [100, 50]);
   await vi.waitFor(() => expect(buttonNamed(panel, "Undo")!.disabled).toBe(false));
   buttonNamed(panel, "Undo")!.click();
   await vi.waitFor(() => expect(saves(connection)).toHaveLength(2));
@@ -95,11 +86,10 @@ test("undo of an extended footprint saves the previous polygon", async () => {
 
 test("undo of a created area's first box keeps the area in Home Assistant", async () => {
   const { panel, connection } = mountEditor();
-  await startDrawing(panel);
+  await showFloor(panel);
   chip(panel, "New area").click();
   await vi.waitFor(() => expect(activeChip(panel) ?? renameField(panel)?.value).toBe("Room 1"));
-  tap(100, 0);
-  tap(140, 30);
+  drag([100, 0], [140, 30]);
   await vi.waitFor(() => expect(buttonNamed(panel, "Undo")!.disabled).toBe(false));
   buttonNamed(panel, "Undo")!.click();
   await vi.waitFor(() => expect(saves(connection)).toHaveLength(2));
@@ -108,30 +98,9 @@ test("undo of a created area's first box keeps the area in Home Assistant", asyn
   await vi.waitFor(() => expect(chipNames(panel)).toContain("Room 1"));
 });
 
-test("the box from a first tap follows the mouse while an undo is saving", async () => {
-  let hold = false;
-  let release = () => {};
-  const { panel, connection } = mountEditor(async (message) => {
-    if (message.type !== "spatial/area/update_geometries" || !hold) return undefined;
-    await new Promise<void>((resolve) => (release = resolve));
-    return { area_m2: {} };
-  });
-  await startDrawing(panel);
-  tap(100, 0);
-  tap(140, 30);
-  await vi.waitFor(() => expect(buttonNamed(panel, "Undo")!.disabled).toBe(false));
-  tap(100, 100);
-  hold = true;
-  ctrlZ();
-  await vi.waitFor(() => expect(saves(connection)).toHaveLength(2));
-  handlers.mousemove(mouse(140, 130));
-  expect(sources["spatial-draft"].data).not.toEqual(EMPTY);
-  release();
-});
-
-test("Remove shape is enabled only while the active area has a shape", async () => {
+test("Remove shape is enabled only while the selected room has a shape", async () => {
   const { panel } = mountEditor();
-  await startSelecting(panel);
+  await showFloor(panel);
   await tapRoom(panel, "kitchen");
   await vi.waitFor(() => expect(buttonNamed(panel, "Remove shape")!.disabled).toBe(false));
   chip(panel, "Bath").click();
@@ -141,11 +110,11 @@ test("Remove shape is enabled only while the active area has a shape", async () 
 test.each<[string, (panel: HTMLElement) => void]>([
   ["Delete", () => key("keydown", "Delete")],
   ["the Remove shape button", (panel) => buttonNamed(panel, "Remove shape")!.click()],
-])("%s removes the active shape in one save, undo brings it back with its properties, and redo removes it", async (_name, remove) => {
+])("%s removes the selected shape in one save, undo brings it back with its properties, and redo removes it", async (_name, remove) => {
   const { panel, connection, setFeed } = mountEditor();
   const properties = { floors_up: 1, on_facade_override: true };
   setFeed([{ type: "Feature", id: "kitchen", geometry: KITCHEN, properties: { floor_id: "ground", level: 0, ...properties } }]);
-  await startSelecting(panel);
+  await showFloor(panel);
   await tapRoom(panel, "kitchen");
   remove(panel);
   await vi.waitFor(() => expect(saves(connection)).toHaveLength(1));
@@ -183,7 +152,7 @@ const toggleMenu = async (panel: HTMLElement) => {
 
 test("Clear <floor> removes the floor's room shapes in one save, leaves the outline, and its toast's Undo restores them", async () => {
   const { panel, connection } = mountTwoFloors();
-  await startSelecting(panel);
+  await showFloor(panel);
   await chooseFromMenu(panel, "Clear Ground floor");
   await vi.waitFor(() => expect(saves(connection)).toHaveLength(1));
   expect(saves(connection)[0].areas).toEqual({ kitchen: null, hall: null });
@@ -204,14 +173,11 @@ test("Clear <floor> removes the floor's room shapes in one save, leaves the outl
 
 test("the clear toast's Undo does nothing once another change came after the clear", async () => {
   const { panel, connection } = mountTwoFloors();
-  await startSelecting(panel);
+  await showFloor(panel);
   await chooseFromMenu(panel, "Clear Ground floor");
   await vi.waitFor(() => expect(toastMessages()).toEqual(["Ground floor cleared"]));
   const [cleared] = toasts;
-  buttonNamed(panel, "Draw")!.click();
-  await activateKitchen(panel);
-  tap(100, 0);
-  tap(140, 30);
+  drag([100, 0], [140, 30]);
   await vi.waitFor(() => expect(saves(connection)).toHaveLength(2));
   await vi.waitFor(() => expect(buttonNamed(panel, "Undo")!.disabled).toBe(false));
   cleared.action!.action();
@@ -240,7 +206,7 @@ test("Start over removes every footprint and the site's fields in one save, back
     { type: "Feature", id: "kitchen", geometry: KITCHEN, properties: { floor_id: "ground", level: 0, ...kitchenProperties } },
     { type: "Feature", id: "attic", geometry: ATTIC, properties: { floor_id: "loft", level: 1, ...atticProperties } },
   ]);
-  await startSelecting(panel);
+  await showFloor(panel);
   await chooseFromMenu(panel, "Start over");
   await vi.waitFor(() => expect(saves(connection)).toHaveLength(1));
   expect(saves(connection)[0]).toEqual({
@@ -270,7 +236,7 @@ test("Clear is one undo step, and off on All and on a floor without room shapes"
   await toggleMenu(panel);
   expect(buttonNamed(panel, "Clear floor")!.disabled).toBe(true);
   await toggleMenu(panel);
-  await startSelecting(panel);
+  await showFloor(panel);
   await chooseFromMenu(panel, "Clear Ground floor");
   await vi.waitFor(() => expect(buttonNamed(panel, "Undo")!.disabled).toBe(false));
   await toggleMenu(panel);

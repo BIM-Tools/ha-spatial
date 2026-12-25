@@ -1,19 +1,12 @@
-// Shows which editing tool is active and offers undo, redo and removal, floating on the map or as a phone's bottom bar.
+// Offers Align, undo, redo and removal, floating on the map or as a phone's bottom bar.
 
-import { mdiAngleAcute, mdiCursorDefault, mdiDeleteOutline, mdiRedo, mdiUndo, mdiVectorRectangle } from "@mdi/js";
-import { LitElement, css, html } from "lit";
-import type { Tool } from "./room-editor";
+import { mdiAngleAcute, mdiDeleteOutline, mdiRedo, mdiUndo } from "@mdi/js";
+import { LitElement, css, html, nothing } from "lit";
 import { phoneBar, pillButtons, selectedFill } from "./styles";
-
-const TOOLS: { tool: Tool; label: string; icon: string }[] = [
-  { tool: "align", label: "Align", icon: mdiAngleAcute },
-  { tool: "draw", label: "Draw", icon: mdiVectorRectangle },
-  { tool: "select", label: "Select", icon: mdiCursorDefault },
-];
 
 class SpatialEditorToolbar extends LitElement {
   static properties = {
-    tool: { attribute: false },
+    aligning: { attribute: false },
     // All floors is a view only: every button is off.
     disabled: { type: Boolean },
     canUndo: { attribute: false },
@@ -96,8 +89,7 @@ class SpatialEditorToolbar extends LitElement {
     `,
   ];
 
-  // Undefined before the first pick: no tool is current yet.
-  declare tool: Tool | undefined;
+  declare aligning: boolean;
   declare disabled: boolean;
   declare canUndo: boolean;
   declare canRedo: boolean;
@@ -107,7 +99,7 @@ class SpatialEditorToolbar extends LitElement {
 
   constructor() {
     super();
-    this.tool = "select";
+    this.aligning = false;
     this.disabled = false;
     this.canUndo = false;
     this.canRedo = false;
@@ -123,21 +115,16 @@ class SpatialEditorToolbar extends LitElement {
   }
 
   render() {
-    const tools = TOOLS.filter(({ tool }) => this.align || tool !== "align").map(
-      ({ tool, label, icon }) => html`
-        <button
-          aria-pressed=${!this.disabled && tool === this.tool}
-          ?disabled=${this.disabled}
-          @click=${() => this._fire("tool-select", { tool })}
-        >
-          ${this._icon(icon)}${label}
-        </button>
-      `,
-    );
+    const align = this.align
+      ? html`<button aria-pressed=${!this.disabled && this.aligning} ?disabled=${this.disabled} @click=${() => this._fire("align")}>
+          ${this._icon(mdiAngleAcute)}Align
+        </button>`
+      : nothing;
     const undo = this._action("undo", "Undo", mdiUndo, this.canUndo);
     const redo = this._action("redo", "Redo", mdiRedo, this.canRedo);
     const remove = this._action("remove", "Remove", mdiDeleteOutline, this.canRemove, "Remove shape");
-    return this.bar ? [tools, undo, redo, remove] : [tools, html`<span class="divider"></span>`, undo, redo, remove];
+    const divider = this.align && !this.bar ? html`<span class="divider"></span>` : nothing;
+    return [align, divider, undo, redo, remove];
   }
 
   private _icon(path: string) {
@@ -155,8 +142,8 @@ class SpatialEditorToolbar extends LitElement {
         </button>`;
   }
 
-  private _fire(type: string, detail?: object) {
-    this.dispatchEvent(new CustomEvent(type, { detail }));
+  private _fire(type: string) {
+    this.dispatchEvent(new CustomEvent(type));
   }
 }
 

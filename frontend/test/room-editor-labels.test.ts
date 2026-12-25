@@ -2,7 +2,13 @@
 // Checks that the room editor tells the room labels which room is active, and that a touch tap shows a name.
 import { afterEach, expect, test, vi } from "vitest";
 import { handlers, liveMarkers, panMap, queryRenderedFeatures, resetFakes, settle } from "./panel-harness";
-import { mountEditor, mouse, sideButtons, startSelecting, tapRoom } from "./room-editor-fixture";
+import {
+  mountEditor,
+  mouse,
+  sideButtons,
+  showFloor,
+  tapRoom,
+} from "./room-editor-fixture";
 import { RoomLabels } from "../src/room-labels";
 
 vi.mock("maplibre-gl", async () => (await import("./panel-harness")).fakeMapLibre);
@@ -17,7 +23,7 @@ afterEach(() => {
 test("selecting a room activates it for the labels, and clearing the selection clears it", async () => {
   const activate = vi.spyOn(RoomLabels.prototype, "activate");
   const { panel } = mountEditor();
-  await startSelecting(panel);
+  await showFloor(panel);
   await tapRoom(panel, "kitchen");
   expect(activate).toHaveBeenLastCalledWith("kitchen");
   queryRenderedFeatures.mockReturnValue([]);
@@ -34,7 +40,7 @@ test.each([
   panMap(-100, -100);
   vi.spyOn(RoomLabels.prototype, "boxes").mockReturnValue(boxes);
   const { panel } = mountEditor();
-  await startSelecting(panel);
+  await showFloor(panel);
   await tapRoom(panel, "kitchen");
   const bottom = liveMarkers().find((marker) => marker.element.firstElementChild === sideButtons()[2])!;
   // Adding 0 turns the -0 of a sign flip into 0.
@@ -48,7 +54,7 @@ test.each([
 ])("a %s click on %s taps its label: %s", async (pointerType, areaId, tapped) => {
   const tap = vi.spyOn(RoomLabels.prototype, "tap");
   const { panel } = mountEditor();
-  await startSelecting(panel);
+  await showFloor(panel);
   queryRenderedFeatures.mockReturnValue(areaId ? [{ properties: { area_id: areaId } }] : []);
   handlers.click({ ...mouse(10, 10), originalEvent: { button: 0, pointerType } });
   await settle(panel);

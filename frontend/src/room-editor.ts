@@ -6,17 +6,20 @@ import { html } from "lit";
 import type { GeoJSONSource, Map as MapLibreMap } from "maplibre-gl";
 import { type AreaEntry, BUILDING, firstToDraw, newAreaName, stripOrder } from "./area-strip";
 import { type ActiveRoom, BoxInteraction, type EditorSnapshot } from "./box-interaction";
+import { floorPlanOf, lengthGesture } from "./drag-gesture";
+import { dropMessage } from "./drop-message";
 import { type ResizeTarget, isResizable } from "./edge-drag";
-import { type Change, History, type RoomProperties, type SiteFields, clearChange, roomProperties, startOverChange } from "./history";
+import { type Change, History, type RoomProperties, type SiteFields, clearChange, dropChange, roomProperties, startOverChange } from "./history";
 import type { LayerColours } from "./map-paint";
 import { byLevel } from "./map-view";
 import type { Plan } from "./onboarding";
-import { type ChangeOrRefusal, boxChange, isAxisRectangle, overallSize, reshapeChange, ringChange } from "./plan";
+import { type ChangeOrRefusal, isAxisRectangle, overallSize, reshapeChange, ringChange } from "./plan";
 import type { ScreenBox } from "./draft-labels";
+import { type Outcome, applyGesture } from "./room-push";
 import { type SideControls, showSideControls } from "./side-controls";
 import type { LatticePoint, PlanFrame } from "./site-frame";
 import { snapCandidatesFor } from "./snap";
-import { type HassUnits, formatSize, refusalMessage, saveFailure } from "./units";
+import { type HassUnits, type Refusal, formatSize, isUsCustomary, refusalMessage, saveFailure } from "./units";
 
 interface Connection {
   sendMessagePromise<T>(message: { type: string; [key: string]: unknown }): Promise<T>;
@@ -27,9 +30,6 @@ export interface FloorEntry {
   name: string;
   level: number | null;
 }
-
-// Exactly one is active; Select is the default.
-export type Tool = "align" | "draw" | "select";
 
 /** The parameters of Home Assistant's toast, the `hass-notification` event. */
 export interface Toast {
@@ -46,15 +46,17 @@ export interface EditorHost {
   requestUpdate(): void;
   reloadRooms(): Promise<void>;
   siteBearing(): number;
+  aligned(): boolean;
   siteFrame(): PlanFrame | undefined;
   units(): HassUnits;
-  selectTool(tool: Tool): void;
   toast(toast: Toast): void;
   buildingName(): string;
   canRenameBuilding(): boolean;
   // The rooms whose labels hide while a resize draft over them shows its lengths and area.
   hideLabels(areaIds: string[]): void;
-  // The active room, so a small one keeps its name chip; undefined when none is.
+  // Shows these shapes in place of the stored ones, null for none; undefined shows the stored ones again.
+  previewRooms(shapes: ReadonlyMap<string, Polygon | null> | undefined): void;
+  // The selected room, so a small one keeps its name chip; undefined when none is.
   activateLabel(areaId: string | undefined): void;
   // The screen boxes of the shown labels, which the side controls keep clear of.
   labelBoxes(): readonly ScreenBox[];
@@ -68,14 +70,19 @@ const NOTHING: FeatureCollection = { type: "FeatureCollection", features: [] };
 
 export class RoomEditor {
   floors: FloorEntry[] = [];
-  tool: Tool = "select";
+  // Align picks a wall on the map, so rooms are not edited meanwhile.
+  aligning = false;
   private readonly _history = new History();
   private _areas: AreaEntry[] = [];
   private _footprints = new Map<string, Polygon>();
   private _properties = new Map<string, RoomProperties>();
   private _floor: string | null | "all" = "all";
-  // "" after a click on empty map in Select: nothing is active, so nothing shows handles or side chips.
-  private _active = BUILDING;
+  // What shows handles and side chips: a room with a shape, or the Building.
+  private _selection?: string;
+  // The pill without a shape the user picked as the next room.
+  private _picked?: string;
+  // The room the user clicked, or its pill: its add band is on while rooms remain to place.
+  private _clicked?: string;
   // The area whose pill is a name field, or "".
   private _renaming = "";
   private _map?: MapLibreMap;
@@ -108,9 +115,9 @@ export class RoomEditor {
     return !this._saving && this._history.canRedo;
   }
 
-  /** The active area has a shape on a floor, outside Align, and nothing is saving. */
+  /** A shape is selected on a floor, outside Align, and nothing is saving. */
   get canRemove() {
-    return !this._saving && this.tool !== "align" && this._floor !== "all" && this._footprints.has(this._active);
+    return !this._saving && !this.aligning && this._floor !== "all" && this._selected !== undefined && this._footprints.has(this._selected);
   }
 
   /** A room on the floor in view has a shape and nothing is saving; the outline is on no floor, so it does not count. */
@@ -118,14 +125,14 @@ export class RoomEditor {
     return !this._saving && this._floorClear() !== undefined;
   }
 
-  /** A box is being drawn, or a shape pressed, moved or resized. */
+  /** A drag is held, or the outline's corners are being placed. */
   get gesture() {
     return this._interaction?.gesture ?? false;
   }
 
-  /** What the pointer is on, for the map's cursor. */
-  get hover() {
-    return this._interaction?.hover ?? { resize: undefined, onShape: false };
+  /** The map's cursor for what a press would do; "" leaves the map's own. */
+  get cursor() {
+    return this._interaction?.cursor ?? "";
   }
 
   /** Any room footprint on any floor, or the outline. */
@@ -134,12 +141,12 @@ export class RoomEditor {
   }
 
   /**
-   * What the guide reads of the plan: every floor with its areas and which have a shape, the active pill,
+   * What the guide reads of the plan: every floor with its areas and which have a shape, the selection and the next room,
    * and the outline with its open question, the map's offer or the length to check after a new outline.
    */
   plan(floorName: (floor: string | null) => string): Pick<
     Plan,
-    "outlineStored" | "outlineOffer" | "checkingLength" | "outlineIsBox" | "floors" | "tool" | "active"
+    "outlineStored" | "outlineOffer" | "checkingLength" | "outlineIsBox" | "floors" | "aligning" | "selected" | "addBand" | "next"
   > {
     const offered = this._offeredOutline();
     const frame = this._host.siteFrame();
@@ -155,28 +162,56 @@ export class RoomEditor {
     return {
       outlineStored: this._footprints.has(BUILDING),
       outlineOffer: size && `${size}${overall}`,
-      checkingLength: this._checkingLength && this._active === BUILDING && this._footprints.has(BUILDING),
+      checkingLength: this._checkingLength && this._selected === BUILDING && this._footprints.has(BUILDING),
       outlineIsBox: Boolean(outline && frame && isAxisRectangle(frame, outline)),
       floors,
-      tool: this.tool,
-      active: this._target(),
+      aligning: this.aligning,
+      selected: this._selected,
+      addBand: this._addBand,
+      next: this._next(),
     };
   }
 
-  // The active area, or with nothing active the one Draw would take, so the guide and the map's offer lead on.
-  private _target() {
-    return this._active || firstToDraw(this._order(), this._linked());
+  // A room that lost its shape, as after an undo, is no longer selected.
+  private get _selected(): string | undefined {
+    const areaId = this._selection;
+    return areaId === BUILDING || (areaId !== undefined && this._footprints.has(areaId)) ? areaId : undefined;
+  }
+
+  // The room the next box draws: the picked pill while it has no shape, else the first to draw.
+  private _next(): string | undefined {
+    if (this._floor === "all") return undefined;
+    const order = this._order();
+    const linked = this._linked();
+    const unshaped = (areaId: string | undefined) => Boolean(areaId) && !linked.has(areaId!);
+    const picked = this._picked;
+    if (unshaped(picked) && (picked === BUILDING || order.some((area) => area.area_id === picked))) return picked;
+    const first = firstToDraw(order, linked);
+    return unshaped(first) ? first : undefined;
+  }
+
+  // The pill shown pressed: the selection, else the next room.
+  private _pressed(): string | undefined {
+    return this._selected ?? this._next();
+  }
+
+  // Off for a room just drawn, so the next room can start beside it; on once no room is left to place.
+  private get _addBand() {
+    const areaId = this._selected;
+    if (areaId === undefined || areaId === BUILDING) return false;
+    return this._clicked === areaId || this._order().every((area) => this._footprints.has(area.area_id));
   }
 
   attach(map: MapLibreMap) {
     this._map = map;
     this._interaction = new BoxInteraction(map, {
       snapshot: () => this._snapshot(),
-      onBox: (box, frame) => this._finishBox(box, frame),
-      onMove: (room, moved) => this._saveShape(room, moved),
+      onDrop: (outcome, areaId, frame) => this._drop(outcome, areaId, frame),
+      onPreview: (shapes) => this._previewShapes(shapes),
+      onRefused: (refusal) => this._refuse(refusal),
       onResize: (room, resized, frame) => this._resize(reshapeChange(frame, room.areaId, room.footprint, resized)),
       onResizing: (resizing) => this._resizing(resizing),
-      onPickRoom: (areaId) => this._select(areaId),
+      onPickRoom: (areaId) => this._pickRoom(areaId),
       onRing: (corners, frame) => this._closeRing(corners, frame),
       onCornersChanged: () => this._host.requestUpdate(),
     });
@@ -184,7 +219,7 @@ export class RoomEditor {
     this._showSides();
   }
 
-  /** The active room or Building, strongly filled and edged, with round handles on its corners. */
+  /** The selected room or Building, strongly filled and edged, with round handles on its corners. */
   addLayers(map: MapLibreMap, colours: LayerColours) {
     const filter = this._activeFilter();
     const building = { visibility: this._buildingVisibility() };
@@ -240,8 +275,6 @@ export class RoomEditor {
   }
 
   detach() {
-    // Select leaves the map's own panning and rotating on.
-    this.setTool("select");
     window.removeEventListener("keydown", this._keys);
     this._interaction?.destroy();
     this._interaction = undefined;
@@ -269,27 +302,25 @@ export class RoomEditor {
     this._footprints = new Map(feed.features.map((feature) => [String(feature.id), feature.geometry as Polygon]));
     if (outline) this._footprints.set(BUILDING, outline);
     this._properties = new Map(feed.features.map((feature) => [String(feature.id), roomProperties(feature.properties)]));
-    this._showHandles();
-    this._showMapOutline();
-    const order = this._order();
-    if (this._active && ![BUILDING, ...order.map((area) => area.area_id)].includes(this._active)) {
-      this._setActive(order[0]?.area_id ?? BUILDING);
-    }
+    const onFloor = [BUILDING, ...this._order().map((area) => area.area_id)];
+    if (this._selection !== undefined && !onFloor.includes(this._selection)) this._selection = undefined;
+    this._showSelection();
     this._showSides();
     this._host.requestUpdate();
   }
 
   setFloor(floor: string | null | "all") {
     this._floor = floor;
-    this._interaction?.toolChanged();
-    this._select(firstToDraw(this._order(), this._linked()));
+    this._picked = undefined;
+    this._clicked = undefined;
+    this._interaction?.modeChanged();
+    this._select(undefined);
   }
 
-  // Draw draws for an area, so with nothing active it takes the first to draw.
-  setTool(tool: Tool) {
-    this.tool = tool;
-    this._interaction?.toolChanged();
-    this._select(tool === "draw" ? this._target() : this._active);
+  setAligning(aligning: boolean) {
+    this.aligning = aligning;
+    this._interaction?.modeChanged();
+    this._select(this._selection);
   }
 
   /** The outline the map's building offers in the current site frame, or undefined when there is none. */
@@ -303,14 +334,14 @@ export class RoomEditor {
   // While the Building on a floor has no outline and the offer is open, the map's outline offers
   // itself, dashed, as the guide's question.
   private _offeredOutline(): Polygon | undefined {
-    if (this._mapOutlineDeclined || this.tool === "align" || this._floor === "all" || this._target() !== BUILDING) return undefined;
+    if (this._mapOutlineDeclined || this.aligning || this._floor === "all" || this._pressed() !== BUILDING) return undefined;
     return this._mapGuide();
   }
 
   // Until an outline is stored, the map's outline is what the Building and the rooms snap to after
   // the rooms; it never stops a move, as the map is only roughly right. Once stored, the outline guides.
   private _mapGuide(): Polygon | undefined {
-    return this.tool === "align" || this._footprints.has(BUILDING) ? undefined : this._mapOutline;
+    return this.aligning || this._footprints.has(BUILDING) ? undefined : this._mapOutline;
   }
 
   // Dotted wherever rooms snap to it, unless the dashed offer shows the same line.
@@ -323,7 +354,7 @@ export class RoomEditor {
     this._map?.getSource<GeoJSONSource>("spatial-map-guide")?.setData(this._shownGuide() ?? NOTHING);
   }
 
-  /** One write and one undo step; then the outline is active in Select, where its side chips take a typed length. */
+  /** One write and one undo step; then the outline is selected, where its side chips take a typed length. */
   useMapOutline = () => {
     const outline = this._offeredOutline();
     if (!outline) return;
@@ -333,25 +364,24 @@ export class RoomEditor {
     });
   };
 
-  // A new outline stays active in Select, where its corners and sides can be corrected, and the guide
+  // A new outline stays selected, where its corners and sides can be corrected, and the guide
   // asks to check one length until Looks right.
   private _checkOutline() {
     this._checkingLength = true;
-    this._host.selectTool("select");
+    this._select(BUILDING);
   }
 
-  /** Answers the map's offer for this visit: Draw on, with the map's outline as a dotted snap guide. */
+  /** Answers the map's offer for this visit: corners by hand, with the map's outline as a dotted snap guide. */
   drawOutlineMyself = () => {
     this._mapOutlineDeclined = true;
     this._showMapOutline();
-    this._host.selectTool("draw");
     this._host.requestUpdate();
   };
 
   /** Ends the length check and moves on to the first area to draw. */
   lengthChecked = () => {
     this._checkingLength = false;
-    this._select(firstToDraw(this._order(), this._linked()));
+    this._select(undefined);
   };
 
   // An empty history saves nothing, so it must not count as a save that supersedes a failed one. While the
@@ -385,7 +415,7 @@ export class RoomEditor {
       ?allFloors=${this._floor === "all"}
       .order=${this._order()}
       .linked=${this._linked()}
-      .active=${this._active}
+      .active=${this._pressed() ?? ""}
       .renaming=${this._renaming}
       .hovered=${hovered}
       .buildingName=${this._host.buildingName()}
@@ -403,39 +433,45 @@ export class RoomEditor {
   }
 
   private _snapshot(): EditorSnapshot {
-    const footprint = this._footprints.get(this._active);
     return {
-      tool: this.tool,
+      aligning: this.aligning,
       floorPicked: this._floor !== "all",
       saving: this._saving,
-      activeRoom: footprint && { areaId: this._active, footprint },
+      selected: this._selected,
+      addBand: this._addBand,
+      next: this._next(),
       siteBearing: this._host.siteBearing(),
       siteFrame: this._host.siteFrame(),
       units: this._host.units(),
       floorAreaIds: this._order().map((area) => area.area_id),
       footprints: this._footprints,
       mapGuide: this._mapGuide(),
-      outlineByCorners: this._active === BUILDING && !this._footprints.has(BUILDING),
+      outlineByCorners: this._outlineByCorners(),
     };
+  }
+
+  // Before the first Align a click on the map picks the home, so corners wait for the Building's own pill.
+  private _outlineByCorners() {
+    if (this._pressed() !== BUILDING || this._footprints.has(BUILDING)) return false;
+    return this._host.aligned() || this._picked === BUILDING;
   }
 
   private _order() {
     return this._floor === "all" ? [] : stripOrder(this._areas, this._floor);
   }
 
-  // An area without a footprint has no feature, so nothing is highlighted; neither is anything on All, a view only.
+  // Nothing is highlighted without a selection, nor on All, a view only.
   private _activeFilter(): ["==", ["get", string], string] {
-    return ["==", ["get", "area_id"], this._floor === "all" ? "" : this._active];
+    return ["==", ["get", "area_id"], this._floor === "all" ? "" : (this._selected ?? "")];
   }
 
   private _buildingVisibility(): "visible" | "none" {
-    return this._floor !== "all" && this._active === BUILDING ? "visible" : "none";
+    return this._floor !== "all" && this._selected === BUILDING ? "visible" : "none";
   }
 
-  private _setActive(areaId: string) {
-    this._active = areaId;
-    this._host.activateLabel(areaId && areaId !== BUILDING ? areaId : undefined);
-    if (areaId !== this._renaming) this._renaming = "";
+  private _showSelection() {
+    const areaId = this._selected;
+    this._host.activateLabel(areaId !== BUILDING ? areaId : undefined);
     this._showHandles();
     this._showMapOutline();
     if (!this._map?.getLayer("spatial-active")) return;
@@ -445,36 +481,45 @@ export class RoomEditor {
     }
   }
 
-  // The corners of the active footprint's outer ring, on a floor only.
-  private _handles(): FeatureCollection {
-    const footprint = this._floor === "all" ? undefined : this._footprints.get(this._active);
+  // The corners of the selected footprint's outer ring, on a floor only.
+  private _handles(shapes?: ReadonlyMap<string, Polygon | null>): FeatureCollection {
+    const areaId = this._floor === "all" ? undefined : this._selected;
+    const footprint = areaId === undefined ? undefined : (shapes?.get(areaId) ?? this._footprints.get(areaId));
     const corners = footprint?.coordinates[0].slice(0, -1) ?? [];
     return { type: "FeatureCollection", features: corners.map((corner) => point(corner)) };
   }
 
-  private _showHandles() {
-    this._map?.getSource<GeoJSONSource>("spatial-handles")?.setData(this._handles());
+  private _showHandles(shapes?: ReadonlyMap<string, Polygon | null>) {
+    this._map?.getSource<GeoJSONSource>("spatial-handles")?.setData(this._handles(shapes));
   }
 
-  private _select(areaId: string) {
-    this._setActive(areaId);
+  private _select(areaId: string | undefined) {
+    this._selection = areaId;
+    if (areaId !== this._renaming) this._renaming = "";
     this._editingSide = undefined;
+    this._showSelection();
     this._showSides();
     this._host.requestUpdate();
   }
 
-  /** Leaves no area selected, as a finished floor does. */
-  deselect = () => this._select("");
-
-  // A space without a shape can only be drawn, so choosing one picks Draw.
-  private _choose(areaId: string) {
-    this._interaction?.cancel();
-    if (this.tool !== "draw" && !this._footprints.has(areaId)) this._host.selectTool("draw");
+  // A click on a room selects it and turns its add band on; on empty floor it deselects.
+  private _pickRoom(areaId: string | undefined) {
+    this._clicked = areaId;
     this._select(areaId);
   }
 
+  // A pill without a shape picks the next room; one with a shape selects it, as a click on its room does.
+  private _choose(areaId: string) {
+    this._interaction?.cancel();
+    if (this._footprints.has(areaId)) return this._pickRoom(areaId);
+    this._picked = areaId;
+    this._select(undefined);
+  }
+
   private _startRename(areaId: string) {
-    if (areaId !== this._active) this._choose(areaId);
+    if (areaId !== this._pressed()) this._choose(areaId);
+    // A click on the pressed pill of a room is a click on the room.
+    else if (this._selected === areaId) this._clicked = areaId;
     this._renaming = areaId;
     this._host.requestUpdate();
   }
@@ -488,8 +533,8 @@ export class RoomEditor {
     // All floors is a view only, as its disabled Undo and Redo buttons show.
     if (this._floor === "all") return;
     if (event.composedPath()[0] instanceof HTMLInputElement) return;
-    // A held edge or corner saves against the room as grabbed, which these would change under it.
-    if (this._interaction?.resizing) return;
+    // A held drag saves against the shapes as pressed, which these would change under it.
+    if (this._interaction?.holding) return;
     if (event.key === "Delete") {
       this.removeActiveShape();
       return;
@@ -500,11 +545,14 @@ export class RoomEditor {
     else this.undo();
   };
 
-  /** Removes the active shape, the Building outline included, as one undo step. */
+  /** Removes the selected shape, the Building outline included, as one undo step. */
   removeActiveShape = () => {
-    const areaId = this._active;
+    const areaId = this._selected;
+    if (areaId === undefined || !this.canRemove) return;
     const change = clearChange([areaId], this._footprints, this._properties);
-    if (!change || !this.canRemove) return;
+    if (!change) return;
+    // The removed room is the next one, so it can be drawn again at once.
+    this._picked = areaId;
     this._whileSaving(() => this._apply(change));
   };
 
@@ -535,7 +583,8 @@ export class RoomEditor {
       this._mapOutlineDeclined = false;
       this._checkingLength = false;
       this._host.startedOver();
-      this._select(BUILDING);
+      this._picked = undefined;
+      this._select(undefined);
       this._toastWithUndo("Started over", change);
     });
 
@@ -553,19 +602,19 @@ export class RoomEditor {
     return clearChange(this._order().map((area) => area.area_id), this._footprints, this._properties);
   }
 
-  // In Select each side of the active room, when it is a rectangle on the site axis, gets a handle that
-  // drags it: a chip with the length of its axis, or a grip. Each side of an outline of another shape
-  // gets a chip with its own length that only drags it.
+  // Each side of the selected room, when it is a rectangle on the site axis, gets a control that
+  // drags it: a chip with the length of its axis, or on a touch screen a grip. Each side of an outline
+  // of another shape gets a chip with its own length that only drags it.
   private _showSides() {
     // The controls follow the draft until the resize ends; `_resizing` rebuilds them then. A held
     // control would lose its pointer capture, so nothing is rebuilt from its press on.
-    if (this._resizeLive || this._interaction?.resizing) return;
+    if (this._resizeLive || this._interaction?.holding) return;
     this._sides?.remove();
     this._sides = undefined;
     const [map, interaction] = [this._map, this._interaction];
-    const areaId = this._active;
-    const footprint = this._footprints.get(areaId);
-    if (!map || !interaction || this.tool !== "select" || this._floor === "all" || !footprint) return;
+    const areaId = this._selected;
+    const footprint = areaId === undefined ? undefined : this._footprints.get(areaId);
+    if (!map || !interaction || this.aligning || this._floor === "all" || areaId === undefined || !footprint) return;
     const frame = this._host.siteFrame();
     if (!frame || !isResizable(frame, footprint, areaId === BUILDING)) return;
     const floorAreaIds = this._order().map((area) => area.area_id);
@@ -577,7 +626,8 @@ export class RoomEditor {
         this._showSides();
       },
       close: () => this._select(areaId),
-      resize: (resized) => this._resize(resized),
+      // In the frame the field was built in, as a newer one may be loading.
+      type: (edgeIndex, metres) => this._typeLength(room, edgeIndex, metres),
     }, () => this._host.labelBoxes());
   }
 
@@ -590,15 +640,25 @@ export class RoomEditor {
     this._whileSaving(() => this._apply(resized.change));
   }
 
-  private async _finishBox(box: Polygon, frame: PlanFrame) {
-    const areaId = this._active;
-    const current = this._footprints.get(areaId);
-    const drawn = boxChange(frame, areaId, current, box);
-    if ("refusal" in drawn) {
-      this._host.toast({ message: refusalMessage(drawn.refusal, this._host.units()) });
+  private _refuse(refusal: Refusal) {
+    this._host.toast({ message: refusalMessage(refusal, this._host.units()) });
+  }
+
+  // A typed length is an exact stretch; the outline is no room, so it is stretched alone and pushes nothing.
+  private _typeLength({ areaId, footprint, frame }: ActiveRoom & { frame: PlanFrame }, edgeIndex: number, metres: number | undefined) {
+    const units = Math.round((metres ?? 0) / frame.unitM);
+    if (units < frame.unitsPerStep) return this._refuse("too_small");
+    const floor = floorPlanOf(frame, this._order().map((area) => area.area_id), this._footprints, BUILDING, isUsCustomary(this._host.units()));
+    const rings = frame.ringsOf(footprint);
+    const plan = areaId === BUILDING ? { ...floor, rooms: new Map([[BUILDING, rings]]), outline: undefined } : floor;
+    const result = applyGesture(plan, lengthGesture(areaId, rings, edgeIndex, units));
+    if (typeof result === "string") {
+      if (result === "too_small" || result === "no_floor" || result === "apart") this._refuse(result);
       return;
     }
-    await this._saveDrawn(drawn.change, current ? undefined : box);
+    this._editingSide = undefined;
+    if (areaId !== BUILDING) return void this._drop(result, areaId, frame);
+    this._resize(reshapeChange(frame, BUILDING, footprint, frame.polygonOf(result.shapes.get(BUILDING)!)));
   }
 
   // A ring the plan refuses stays open, with the reason as a toast.
@@ -615,17 +675,34 @@ export class RoomEditor {
     return true;
   }
 
-  // Only a first shape moves on: the next box for a drawn area usually extends it.
-  private _saveDrawn(change: Change, first: Polygon | undefined) {
+  // One drop is one save, one undo step and at most one toast. A first shape is selected, with its add
+  // band off.
+  private _drop(outcome: Outcome, areaId: string, frame: PlanFrame) {
+    const change = dropChange(outcome, frame, this._footprints, this._properties);
+    const first = this._footprints.has(areaId) ? undefined : (change.after[areaId] ?? undefined);
     const floor = this._floor;
+    const message = dropMessage(outcome, areaId, (id) => this._areas.find((area) => area.area_id === id)?.name ?? id);
+    this._host.hideLabels([]);
     return this._whileSaving(async () => {
       await this._apply(change);
-      if (first && this._floor === floor) this._setActive(firstToDraw(this._order(), this._linked()));
+      if (first && this._floor === floor) {
+        this._picked = undefined;
+        this._clicked = undefined;
+        // The keyboard goes back to the plan, as after picking a room.
+        this._renaming = "";
+        this._select(areaId);
+      }
+      if (message) this._toastWithUndo(message, change);
     }, first);
   }
 
-  private _saveShape({ areaId, footprint }: ActiveRoom, changed: Polygon) {
-    this._whileSaving(() => this._apply({ before: { [areaId]: footprint }, after: { [areaId]: changed } }));
+  // While a room is dragged the changed rooms show their new shapes; their labels and the side controls
+  // would stand at the old ones.
+  private _previewShapes(shapes: ReadonlyMap<string, Polygon | null> | undefined) {
+    this._host.previewRooms(shapes);
+    this._host.hideLabels(shapes ? [...shapes.keys()] : []);
+    this._sides?.hide(Boolean(shapes));
+    this._showHandles(shapes);
   }
 
   // While an edge or corner is dragged the draft shows its area, so the labels under it hide, and the
@@ -634,9 +711,8 @@ export class RoomEditor {
   private _resizing(resizing: { target: ResizeTarget; draft: Polygon } | undefined): readonly ScreenBox[] {
     if (Boolean(resizing) !== this._resizeLive) {
       this._resizeLive = Boolean(resizing);
-      // The building's draft covers every room on the floor.
-      const covered = this._active === BUILDING ? this._order().map((area) => area.area_id) : [this._active];
-      this._host.hideLabels(resizing ? covered : []);
+      // Only the outline is resized, and its draft covers every room on the floor.
+      this._host.hideLabels(resizing ? this._order().map((area) => area.area_id) : []);
     }
     if (resizing) return this._sides?.follow(resizing.draft, resizing.target) ?? [];
     if (!this._saving) this._showSides();
@@ -667,6 +743,7 @@ export class RoomEditor {
     // Released before the reload, so a reload that hangs does not block input.
     this._saving = false;
     if (failed) {
+      this._host.previewRooms(undefined);
       if (shape) this._interaction?.keepShape(shape);
       this._saveFailed(error, () => this._whileSaving(action, shape));
     } else {
@@ -719,7 +796,7 @@ export class RoomEditor {
   }
 
   // The area exists in Home Assistant at once, so its name can be typed before it has a shape. It
-  // waits for a pending save, as it changes the active area; Retry creates it on the same floor.
+  // waits for a pending save, as it changes the next room; Retry creates it on the same floor.
   private _newArea() {
     const floor = this._floor;
     if (floor === "all" || this._saving) return;
