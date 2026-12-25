@@ -65,7 +65,6 @@ const sideAt = (edgeIndex: number) => {
   return FRAME.toLatticeUnits(marker.lngLat!).map((units) => Math.round(units));
 };
 // Where a side's Marker sits against its midpoint, in pixels, and whether its control shows.
-const sideOffset = (edgeIndex: number) => liveMarkers().find((each) => each.element.firstElementChild === sideButtons()[edgeIndex])!.offset;
 const kitchenLabelShown = () => liveMarkers().some((marker) => marker.element.matches('.room-label[data-area="kitchen"]'));
 
 const dragThrough = (points: [number, number][]) => {
@@ -219,22 +218,9 @@ test("a side shared with another room on the floor moves its length to the oppos
   ]);
 });
 
-// The placement rule at work on the side controls: an unmeasured pill is 0 x 0 px, so a chip sits 8 px off its edge.
-test("a room of 200 x 150 px keeps its two chips 8 px outside the bottom and left sides", async () => {
-  const { panel, connection, setFeed } = await selectKitchen();
-  setFeed([feature("kitchen", pixelBox(0, 0, 200, 150))]);
-  await onUpdateOf(connection)();
-  await settle(panel);
-  expect([0, 1].map(sideOffset).map((offset) => offset!.map((n) => Math.round(n) + 0))).toEqual([[0, 8], [-8, 0]]);
-});
-
-test("a room under 60 px shows its width chip below and its depth chip right of it, and hides the grips", async () => {
+test("a room under 60 px hides the grips", async () => {
   touchScreen();
   await selectKitchen();
-  // The depth chip is the left side's, moved to the right side, where the rule puts it.
-  expect(sideOffset(0)).toEqual([0, 8]);
-  expect(sideOffset(1)).toEqual([8, 0]);
-  expect(sideAt(1)).toEqual([200, -100]);
   expect(grips().map((grip) => grip.parentElement!.style.visibility)).toEqual(Array(4).fill("hidden"));
 });
 

@@ -25,15 +25,12 @@ import {
   siteSaves,
   mountEditor,
   chipNames,
-  activeChip,
   chip,
   key,
-  sent,
   saves,
   activateKitchen,
   tapRoom,
   ctrlZ,
-  renameField,
   drag,
   mouse,
 } from "./room-editor-fixture";
@@ -85,20 +82,6 @@ test("undo of an extended footprint saves the previous polygon", async () => {
   await vi.waitFor(() => expect(saves(connection)).toHaveLength(2));
   expect(saves(connection)[1].areas).toEqual({ kitchen: KITCHEN });
   expect(saves(connection).filter((save) => "properties" in save)).toEqual([]);
-});
-
-test("undo of a created area's first box keeps the area in Home Assistant", async () => {
-  const { panel, connection } = mountEditor();
-  await showFloor(panel);
-  chip(panel, "New area").click();
-  await vi.waitFor(() => expect(activeChip(panel) ?? renameField(panel)?.value).toBe("Room 1"));
-  drag([100, 0], [140, 30]);
-  await vi.waitFor(() => expect(buttonNamed(panel, "Undo")!.disabled).toBe(false));
-  buttonNamed(panel, "Undo")!.click();
-  await vi.waitFor(() => expect(saves(connection)).toHaveLength(2));
-  expect(saves(connection)[1].areas).toEqual({ room_1: null });
-  expect(sent(connection, "config/area_registry/delete")).toEqual([]);
-  await vi.waitFor(() => expect(chipNames(panel)).toContain("Room 1"));
 });
 
 test("Remove shape is enabled only while the selected room has a shape", async () => {

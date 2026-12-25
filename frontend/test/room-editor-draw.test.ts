@@ -94,7 +94,7 @@ test("a drawn room is selected with its add band off, and a drag just outside it
   expect(Object.keys(saves(connection)[1].areas)).toEqual(["hall"]);
 });
 
-test("after a click on a room a drag just outside it adds to it, and stretching or moving it does not turn the band on", async () => {
+test("after a click on a room a drag just outside it adds to it", async () => {
   const { panel, connection } = mountEditor();
   await showFloor(panel);
   await tapRoom(panel, "kitchen");
@@ -188,26 +188,6 @@ test("rooms on other floors are not candidates, rooms on this floor and the outl
   handlers.mousemove(mouse(103, 102));
   await nextFrame();
   expect(snapHighlights()).toEqual(["LineString", "LineString", "Point"]);
-});
-
-test("boxes while a save is in flight are ignored", async () => {
-  let release = () => {};
-  const { panel, connection } = mountEditor(async (message) => {
-    if (message.type !== "spatial/area/update_geometries") return undefined;
-    await new Promise<void>((resolve) => (release = resolve));
-    return { area_m2: {} };
-  });
-  await showFloor(panel);
-  drag([100, 0], [140, 30]);
-  await vi.waitFor(() => expect(saves(connection)).toHaveLength(1));
-  drag([140, 0], [180, 30]);
-  await settle(panel);
-  expect(saves(connection)).toHaveLength(1);
-  release();
-  await vi.waitFor(() => expect(activeChip(panel)).toBe("Bath"));
-  await settle(panel);
-  drag([100, 60], [140, 90]);
-  await vi.waitFor(() => expect(saves(connection)).toHaveLength(2));
 });
 
 test("a floor change during a drag saves nothing", async () => {

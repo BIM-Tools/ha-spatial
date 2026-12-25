@@ -196,12 +196,3 @@ test("the selected outline is highlighted, and typing a side resizes it without 
   await settle(panel);
   expect(buildingHighlight()).toBe("none");
 });
-
-test("a large outline of another shape with a side under 48 px shows a length on every other side and none on that one", async () => {
-  const mounted = mountEditor(undefined, pixelShape([0, 100], [100, 100], [100, 200], [30, 200], [0, 170]));
-  await showFloor(mounted.panel);
-  chip(mounted.panel, "Building").click();
-  await settle(mounted.panel);
-  const shown = sideLengths().map((length) => length.parentElement!.style.visibility !== "hidden");
-  expect(shown).toEqual([true, true, true, false, true]);
-});

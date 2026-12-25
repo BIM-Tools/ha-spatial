@@ -234,17 +234,44 @@ export const renameField = (panel: HTMLElement) => strip(panel)?.shadowRoot?.que
 
 export const hoverFilter = () => layers.find((layer) => layer.id === "spatial-hover")?.filter;
 
-export const failingFirstSave = () => {
+// Loses the connection at the first shape write, and keeps its report out of the test's output.
+export const failFirstSave = (): Reply => {
   let fail = true;
-  const mounted = mountEditor(async (message) => {
+  vi.spyOn(console, "error").mockImplementationOnce(() => {});
+  return async (message) => {
     if (message.type === "spatial/area/update_geometries" && fail) {
       fail = false;
       throw new Error("connection lost");
     }
     return undefined;
-  });
-  vi.spyOn(console, "error").mockImplementationOnce(() => {});
-  return mounted;
+  };
+};
+
+export const failingFirstSave = () => mountEditor(failFirstSave());
+
+// The event as a middle button press at the client position.
+export const middlePress = <E extends object>(event: E, clientX: number, clientY: number) => ({
+  ...event,
+  originalEvent: { button: 1, clientX, clientY, preventDefault: vi.fn() },
+});
+
+export const finger = (x: number, y: number, target: Element = document.body) => ({ clientX: x, clientY: y, target });
+
+// A finger's touch event as MapLibre makes it: `others` are the other fingers down on the page, and its point is
+// the mean of them all.
+export const touch = (x: number, y: number, others: ReturnType<typeof finger>[] = [], lifted = false) => {
+  const own = finger(x, y);
+  const touches = lifted ? others : [own, ...others];
+  const points = (lifted ? [own] : touches).map(({ clientX, clientY }) => ({ x: clientX, y: clientY }));
+  const mean = (axis: "x" | "y") => points.reduce((sum, point) => sum + point[axis], 0) / points.length;
+  const [lng, lat] = unprojectPixel([mean("x"), mean("y")], 300);
+  return {
+    point: { x: mean("x"), y: mean("y") },
+    points,
+    lngLat: { lng, lat },
+    originalEvent: { altKey: false, touches, changedTouches: [own], preventDefault: vi.fn() },
+    preventDefault: vi.fn(),
+  };
 };
 
 export const draftGeometry = () => (sources["spatial-draft"].data as Feature<Polygon>).geometry;

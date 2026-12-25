@@ -17,7 +17,6 @@ import {
   siteReply,
   sources,
   toasts,
-  unprojectPixel,
 } from "./panel-harness";
 import {
   FRAME_DATA,
@@ -30,15 +29,20 @@ import {
   ctrlZ,
   drag,
   draftGeometry,
+  failFirstSave,
+  finger,
   key,
+  middlePress,
   mountEditor,
   mouse,
   pixelBox,
   renameField,
+  saves,
   sent,
   showFloor,
   strip,
   tap,
+  touch,
 } from "./room-editor-fixture";
 
 vi.mock("maplibre-gl", async () => (await import("./panel-harness")).fakeMapLibre);
@@ -69,8 +73,6 @@ const draw = async ({ panel }: Mounted, into = false) => {
 };
 
 const writes = ({ connection }: Mounted) => sent(connection).filter(({ type }) => /\/(create|update_geometries|update|delete)$/.test(type));
-const geometrySaves = ({ connection }: Mounted) =>
-  sent(connection, "spatial/area/update_geometries") as unknown as { areas: Record<string, Polygon | null> }[];
 const creates = ({ connection }: Mounted) => sent(connection, "config/area_registry/create");
 
 const asks = ({ panel }: Mounted) => guideText(panel) === QUESTION;
@@ -116,15 +118,15 @@ test("Add room by Enter creates one area, saves it with the push in one write, a
   await vi.waitFor(() => expect(renameField(mounted.panel)?.value).toBe("Room 1"));
   await settle(mounted.panel);
   expect(creates(mounted)).toEqual([{ type: "config/area_registry/create", name: "Room 1", floor_id: "ground" }]);
-  expect(geometrySaves(mounted)).toHaveLength(1);
-  expect(Object.keys(geometrySaves(mounted)[0].areas).sort()).toEqual(["kitchen", "room_1"]);
+  expect(saves(mounted.connection)).toHaveLength(1);
+  expect(Object.keys(saves(mounted.connection)[0].areas).sort()).toEqual(["kitchen", "room_1"]);
   expect(activeFilter()).toEqual(["==", ["get", "area_id"], "room_1"]);
   expect(asks(mounted)).toBe(false);
   expect(toasts.at(-1)?.message).toBe("Kitchen made room for Room 1");
   expect((sources["spatial-draft"].data as FeatureCollection).features).toEqual([]);
   buttonNamed(mounted.panel, "Undo")!.click();
-  await vi.waitFor(() => expect(geometrySaves(mounted)).toHaveLength(2));
-  expect(geometrySaves(mounted)[1].areas).toEqual({ kitchen: KITCHEN, room_1: null });
+  await vi.waitFor(() => expect(saves(mounted.connection)).toHaveLength(2));
+  expect(saves(mounted.connection)[1].areas).toEqual({ kitchen: KITCHEN, room_1: null });
   expect(writes(mounted).map(({ type }) => type)).not.toContain("config/area_registry/delete");
 });
 
@@ -134,7 +136,7 @@ test("a push that covers a neighbour says so while it asks, and Add room takes i
   await settle(mounted.panel);
   expect(chipTexts()).toContain("Kitchen goes back to the rooms to place");
   await addRoom(mounted);
-  expect(geometrySaves(mounted)[0].areas.kitchen).toBeNull();
+  expect(saves(mounted.connection)[0].areas.kitchen).toBeNull();
 });
 
 test("Enter on a focused button does what that button does, not Add room", async () => {
@@ -193,7 +195,7 @@ test("+ New area drops the draft and only creates its own area", async () => {
   await vi.waitFor(() => expect(creates(mounted)).toHaveLength(1));
   await settle(mounted.panel);
   expectDropped(mounted);
-  expect(geometrySaves(mounted)).toEqual([]);
+  expect(saves(mounted.connection)).toEqual([]);
 });
 
 test("a drag from the press that drops the draft draws the next one", async () => {
@@ -207,30 +209,22 @@ test("a drag from the press that drops the draft draws the next one", async () =
   expect(writes(mounted)).toEqual([]);
 });
 
-const middle = (x: number, y: number) => ({ ...mouse(x, y), originalEvent: { button: 1, clientX: x, clientY: y, preventDefault: vi.fn() } });
-const fingerAt = (x: number, y: number) => ({ clientX: x, clientY: y, target: document.body });
-const touch = (...pixels: [number, number][]) => {
-  const touches = pixels.map(([x, y]) => fingerAt(x, y));
-  const [lng, lat] = unprojectPixel(pixels[0], 300);
-  return { point: { x: pixels[0][0], y: pixels[0][1] }, lngLat: { lng, lat }, originalEvent: { touches, changedTouches: [touches.at(-1)!], preventDefault: vi.fn() } };
-};
-
 test.each<[string, (mounted: Mounted) => unknown]>([
-  ["a middle button pan", () => handlers.mousedown(middle(25, 25))],
+  ["a middle button pan", () => handlers.mousedown(middlePress(mouse(25, 25), 25, 25))],
   [
     "a pinch",
     () => {
-      handlers.touchstart(touch([25, 25]));
-      handlers.touchstart(touch([25, 25], [200, 25]));
-      handlers.touchend(touch([200, 25]));
+      handlers.touchstart(touch(25, 25));
+      handlers.touchstart(touch(200, 25, [finger(25, 25)]));
+      handlers.touchend(touch(25, 25, [finger(200, 25)], true));
     },
   ],
   [
     "a one finger pan",
     () => {
-      handlers.touchstart(touch([25, 25]));
-      handlers.touchmove(touch([80, 25]));
-      handlers.touchend(touch([80, 25]));
+      handlers.touchstart(touch(25, 25));
+      handlers.touchmove(touch(80, 25));
+      handlers.touchend(touch(80, 25, [], true));
     },
   ],
   ["a theme change", () => handlers["style.load"]()],
@@ -268,19 +262,11 @@ test("an area another client adds to the floor leaves the draft and the question
   await settle(mounted.panel);
   expect(asks(mounted)).toBe(true);
   await addRoom(mounted);
-  expect(Object.keys(geometrySaves(mounted)[0].areas).sort()).toEqual(["kitchen", "room_1"]);
+  expect(Object.keys(saves(mounted.connection)[0].areas).sort()).toEqual(["kitchen", "room_1"]);
 });
 
 test("Retry after the area was made and its shape failed makes no second area", async () => {
-  let fail = true;
-  const mounted = await allPlaced(async (message) => {
-    if (message.type === "spatial/area/update_geometries" && fail) {
-      fail = false;
-      throw new Error("connection lost");
-    }
-    return undefined;
-  });
-  vi.spyOn(console, "error").mockImplementationOnce(() => {});
+  const mounted = await allPlaced(failFirstSave());
   await draw(mounted, true);
   buttonNamed(mounted.panel, "Add room")!.click();
   await vi.waitFor(() => expect(toasts.at(-1)?.message).toBe("Could not save"));
@@ -288,10 +274,10 @@ test("Retry after the area was made and its shape failed makes no second area", 
   expect(asks(mounted)).toBe(false);
   expectDraft();
   toasts.at(-1)!.action!.action();
-  await vi.waitFor(() => expect(geometrySaves(mounted)).toHaveLength(2));
+  await vi.waitFor(() => expect(saves(mounted.connection)).toHaveLength(2));
   await settle(mounted.panel);
   expect(creates(mounted)).toHaveLength(1);
-  expect(Object.keys(geometrySaves(mounted)[1].areas).sort()).toEqual(["kitchen", "room_1"]);
+  expect(Object.keys(saves(mounted.connection)[1].areas).sort()).toEqual(["kitchen", "room_1"]);
   expect((sources["spatial-draft"].data as FeatureCollection).features).toEqual([]);
 });
 
@@ -328,7 +314,7 @@ test.each<[string, null | undefined, (mounted: Mounted) => unknown, string, stri
   await act(mounted);
   await settle(mounted.panel);
   resolve();
-  await vi.waitFor(() => expect(geometrySaves(mounted)).toHaveLength(1));
+  await vi.waitFor(() => expect(saves(mounted.connection)).toHaveLength(1));
   await settle(mounted.panel);
   expect(activeFilter()).toEqual(["==", ["get", "area_id"], filter]);
   if (pressed) expect(activeChip(mounted.panel)).toBe(pressed);
@@ -341,13 +327,13 @@ test("Retry takes the selection only as it was at the click on Add room", async 
   vi.spyOn(console, "error").mockImplementationOnce(() => {});
   await draw(mounted, true);
   click("Add room")(mounted);
-  await vi.waitFor(() => expect(geometrySaves(mounted)).toHaveLength(1));
+  await vi.waitFor(() => expect(saves(mounted.connection)).toHaveLength(1));
   reject();
   await vi.waitFor(() => expect(toasts.at(-1)?.message).toBe("Could not save"));
   await settle(mounted.panel);
   chip(mounted.panel, "Kitchen").click();
   toasts.at(-1)!.action!.action();
-  await vi.waitFor(() => expect(geometrySaves(mounted)).toHaveLength(2));
+  await vi.waitFor(() => expect(saves(mounted.connection)).toHaveLength(2));
   await settle(mounted.panel);
   expect(activeFilter()).toEqual(["==", ["get", "area_id"], "kitchen"]);
 });
@@ -368,7 +354,7 @@ test.each<[string, (mounted: Mounted) => unknown]>([
   vi.spyOn(console, "error").mockImplementationOnce(() => {});
   await draw(mounted, true);
   click("Add room")(mounted);
-  await vi.waitFor(() => expect(geometrySaves(mounted)).toHaveLength(1));
+  await vi.waitFor(() => expect(saves(mounted.connection)).toHaveLength(1));
   await act(mounted);
   reject();
   await vi.waitFor(() => expect(toasts.at(-1)?.action?.text).toBe("Retry"));
@@ -396,7 +382,7 @@ test.each<[string, object, string]>([
   expect(asks(mounted)).toBe(true);
   expectDraft();
   await addRoom(mounted);
-  expect(geometrySaves(mounted)).toHaveLength(1);
+  expect(saves(mounted.connection)).toHaveLength(1);
 });
 
 // A change whose toast is still up, then the next box waiting for its answer.
@@ -415,9 +401,9 @@ test("an earlier toast's Undo takes back the change it names, and the draft with
   await settle(mounted.panel);
   expect(asks(mounted)).toBe(true);
   toast.action!.action();
-  await vi.waitFor(() => expect(geometrySaves(mounted)).toHaveLength(2));
+  await vi.waitFor(() => expect(saves(mounted.connection)).toHaveLength(2));
   await settle(mounted.panel);
-  expect(geometrySaves(mounted)[1].areas).toEqual({ kitchen: KITCHEN, room_1: null });
+  expect(saves(mounted.connection)[1].areas).toEqual({ kitchen: KITCHEN, room_1: null });
   expectDropped(mounted);
 });
 
@@ -425,7 +411,7 @@ test("with a newer change after it, an earlier toast's Undo leaves the draft too
   const { mounted, toast } = await askedAfterAToast();
   chip(mounted.panel, "Kitchen").click();
   drag([20, 25], [-60, 25]);
-  await vi.waitFor(() => expect(geometrySaves(mounted)).toHaveLength(2));
+  await vi.waitFor(() => expect(saves(mounted.connection)).toHaveLength(2));
   await settle(mounted.panel);
   drag([100, 0], [140, 30]);
   await settle(mounted.panel);
@@ -433,7 +419,7 @@ test("with a newer change after it, an earlier toast's Undo leaves the draft too
   toast.action!.action();
   await settle(mounted.panel);
   expect(asks(mounted)).toBe(true);
-  expect(geometrySaves(mounted)).toHaveLength(2);
+  expect(saves(mounted.connection)).toHaveLength(2);
 });
 
 test.each<[string, Polygon[], Polygon | null]>([

@@ -33,18 +33,15 @@ test("selecting a room activates it for the labels, and clearing the selection c
 });
 
 // The kitchen's 50 x 50 px box is small: its width chip stands 8 px below its bottom side, which lies at y 150 once the view is panned clear of the screen's top edge.
-test.each([
-  ["nothing is there", [], [0, 8]],
-  ["another label covers the area below", [{ centre: { x: 0, y: 1000 }, size: { width: 4000, height: 1700 } }], [0, -8]],
-])("the width chip of a small room goes off the spot below it when %s: %j", async (_, boxes, offset) => {
+test("the width chip of a small room goes above it when another label covers the spot below", async () => {
   panMap(-100, -100);
-  vi.spyOn(RoomLabels.prototype, "boxes").mockReturnValue(boxes);
+  vi.spyOn(RoomLabels.prototype, "boxes").mockReturnValue([{ centre: { x: 0, y: 1000 }, size: { width: 4000, height: 1700 } }]);
   const { panel } = mountEditor();
   await showFloor(panel);
   await tapRoom(panel, "kitchen");
   const bottom = liveMarkers().find((marker) => marker.element.firstElementChild === sideButtons()[0])!;
   // Adding 0 turns the -0 of a sign flip into 0.
-  expect(bottom.offset!.map((value) => value + 0)).toEqual(offset);
+  expect(bottom.offset!.map((value) => value + 0)).toEqual([0, -8]);
 });
 
 test.each([

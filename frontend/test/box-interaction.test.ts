@@ -5,7 +5,7 @@ import type { Feature, FeatureCollection, Point, Polygon, Position } from "geojs
 import type { Map as MapLibreMap } from "maplibre-gl";
 import { afterEach, expect, test, vi } from "vitest";
 import { dragPan, EMPTY, fakeMapLibre, handlers, jumpTo, layers, liveMarkers, nextFrame, resetFakes, SITE, sources, unprojectPixel } from "./panel-harness";
-import { FRAME, pixelBox } from "./room-editor-fixture";
+import { FRAME, finger, middlePress, pixelBox, touch } from "./room-editor-fixture";
 import { siteFrameData } from "./site-frame-fixture";
 import { METRIC_UNITS } from "./units-fixture";
 
@@ -110,25 +110,8 @@ const CORNER_SNAP = ["LineString", "LineString", "Point"];
 const boxCorners = (box: Polygon, frame = FRAME) => box.coordinates[0].map((corner) => frame.toLattice(corner));
 // What the browser says made the latest pointer event, as before the mouse events a tap leaves behind.
 const pointerOf = (pointerType: string) => window.dispatchEvent(new PointerEvent("pointermove", { pointerType }));
-const finger = (x: number, y: number, target: Element = document.body) => ({ clientX: x, clientY: y, target });
 // A finger on the header, outside the map.
 const resting = finger(220, -200, document.createElement("header"));
-// A finger's touch event as MapLibre makes it: `others` are the other fingers down on the page, and its point is
-// the mean of them all.
-const touch = (x: number, y: number, others: ReturnType<typeof finger>[] = [], lifted = false) => {
-  const own = finger(x, y);
-  const touches = lifted ? others : [own, ...others];
-  const points = (lifted ? [own] : touches).map(({ clientX, clientY }) => ({ x: clientX, y: clientY }));
-  const mean = (axis: "x" | "y") => points.reduce((sum, point) => sum + point[axis], 0) / points.length;
-  const [lng, lat] = unprojectPixel([mean("x"), mean("y")], 300);
-  return {
-    point: { x: mean("x"), y: mean("y") },
-    points,
-    lngLat: { lng, lat },
-    originalEvent: { altKey: false, touches, changedTouches: [own], preventDefault: vi.fn() },
-    preventDefault: vi.fn(),
-  };
-};
 const slide = (x: number, y: number, others?: ReturnType<typeof finger>[]) => handlers.touchmove(touch(x, y, others));
 const lift = (x: number, y: number, others?: ReturnType<typeof finger>[]) => {
   const end = touch(x, y, others, true);
@@ -400,7 +383,7 @@ test("a middle button drag pans the map and draws nothing", () => {
   const panBy = vi.spyOn(fakeMapLibre.Map.prototype, "panBy");
   const { onDrop } = mountInteraction();
   const press = pointEvent(100, 0, 1);
-  handlers.mousedown({ ...press, originalEvent: { ...press.originalEvent, clientX: 100, clientY: 50, preventDefault: vi.fn() } });
+  handlers.mousedown(middlePress(press, 100, 50));
   window.dispatchEvent(new MouseEvent("mousemove", { clientX: 90, clientY: 70, buttons: 4 }));
   window.dispatchEvent(new MouseEvent("mouseup", { button: 1 }));
   window.dispatchEvent(new MouseEvent("mousemove", { clientX: 0, clientY: 0, buttons: 4 }));
@@ -536,7 +519,7 @@ test.each<[string, () => void]>([
   panBy.mockClear();
   mountInteraction();
   const press = pointEvent(100, 0, 1);
-  handlers.mousedown({ ...press, originalEvent: { ...press.originalEvent, clientX: 100, clientY: 50, preventDefault: vi.fn() } });
+  handlers.mousedown(middlePress(press, 100, 50));
   end();
   window.dispatchEvent(new MouseEvent("mousemove", { clientX: 90, clientY: 70, buttons: 4 }));
   expect(panBy).not.toHaveBeenCalled();
