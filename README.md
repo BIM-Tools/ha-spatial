@@ -48,7 +48,7 @@ the zip and are not in git.
 
 ## First steps
 
-1. Give your floors areas: **Settings › Areas, labels & zones**.
+1. Create your floors and put your areas on them: **Settings › Areas, labels & zones**.
 2. Open **Floor plan** in the sidebar and follow the line at the top: find your home, click its
    front wall, draw the outline, then the rooms.
 
