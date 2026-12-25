@@ -1,4 +1,5 @@
 # Contributing
 
-Read [AGENTS.md](AGENTS.md) first: it holds the rules, the commands and the checks a pull
-request must pass. The [README](README.md#contributing) says what we expect of every contribution.
+- Setup: [Getting started](AGENTS.md#getting-started).
+- Rules and checks: [AGENTS.md](AGENTS.md), for people and coding agents alike.
+- Before merge: [review checklist](AGENTS.md#review-checklist).

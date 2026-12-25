@@ -1,12 +1,64 @@
 # AGENTS.md
 
-Rules for everyone who changes this repository, people and coding agents alike. Project
-facts are in the READMEs; this file holds the rules and gotchas the code does not show.
+Rules and gotchas the code does not show, for people and coding agents. Project facts are in
+the READMEs.
+
+## Getting started
+
+Needs Git and Docker with Compose (Docker Desktop on macOS, Docker Engine on Linux), nothing else.
+Windows Git Bash: prefix `docker` with `MSYS_NO_PATHCONV=1` and use `$(pwd -W)` for `$(pwd)`.
+
+1. Clone:
+
+   ```sh
+   git clone https://github.com/BIM-Tools/ha-spatial && cd ha-spatial
+   ```
+
+2. Build the panel, and keep rebuilding on change. Wait for `build finished`, then press Ctrl+C:
+
+   ```sh
+   docker compose up -d frontend
+   docker compose logs -f frontend
+   ```
+
+3. Start Home Assistant:
+
+   ```sh
+   docker compose up -d homeassistant
+   ```
+
+4. Open <http://localhost:8123>, create the account and finish onboarding.
+5. **Settings > Devices & services > Add integration > Spatial**.
+6. Your user name (bottom of the sidebar) > **Security > Long-lived access tokens > Create token**.
+7. Import the example house, then open <http://localhost:8123/spatial>:
+
+   ```sh
+   docker compose run --rm test python tools/import_geojson.py tools/example_house.geojson --url http://homeassistant:8123 --token <token>
+   ```
+
+8. Change code, then reload the browser without cache:
+   - `frontend/src/`: rebuilt by itself.
+   - `custom_components/spatial/*.py`: `docker compose restart homeassistant`.
+9. Run the checks, all in [Commands](#commands): `docker compose stop frontend`, then coverage, mypy, lint,
+   frontend, frontend versions, E2E and hassfest.
+
+A VS Code devcontainer is included.
+
+| I want to change | Start in |
+| --- | --- |
+| A websocket command or its schema | `custom_components/spatial/websocket_api.py`, [contract](custom_components/spatial/README.md#websocket-api) |
+| Measurement geometry | `custom_components/spatial/geometry.py`, `tests/test_geometry.py` |
+| Derived values, registry sync, queries | `custom_components/spatial/coordinator.py` |
+| Stored data and migration | `custom_components/spatial/store.py`, `tests/test_store.py` |
+| Address search, config and options flow | `address_search.py`, `config_flow.py` in `custom_components/spatial/` |
+| Panel or card | [frontend files](frontend/README.md#files) |
+| Import format, example house, version sync | [tools](tools/README.md) |
+| What a user sees or does | also [user guide](docs/user-guide.md) |
 
 ## Principle: the smallest thing that works
 
-Home Assistant already has plenty of complexity. Every line here has to be maintained by
-someone and understood by the people who install it.
+Home Assistant is complex enough. Every line has to be maintained by someone and understood by
+installers.
 
 - Solve the case at hand, not the class it belongs to.
 - A new concept (walls, doors, stairs, sub-areas, options) is a maintainer decision,
@@ -16,9 +68,7 @@ someone and understood by the people who install it.
 
 ## Commands
 
-Home Assistant runs on Linux only, so everything runs in Docker. In Git Bash on Windows,
-prefix `docker` commands with `MSYS_NO_PATHCONV=1` and replace `$(pwd)` with `$(pwd -W)`, because
-Git Bash rewrites Unix paths in their arguments.
+Everything runs in Docker. Git Bash on Windows: see [Getting started](#getting-started).
 
 | Task | Command |
 | --- | --- |
@@ -33,7 +83,8 @@ Git Bash rewrites Unix paths in their arguments.
 | hassfest | `docker run --rm --platform linux/amd64 -v "$(pwd)":/github/workspace:ro ghcr.io/home-assistant/hassfest` |
 | Panel build, rebuilt on change | `docker compose up -d frontend` |
 | Real Home Assistant | `docker compose up homeassistant` |
-| Debug in VS Code | `debugpy:` in `.ha-config/configuration.yaml`, then launch config "Attach to Home Assistant" (starts the test server first) or "Restart and attach to Home Assistant"; the `frontend` service adds panel source maps. Tasks "Start test server" and "Restart test server" do the same without the debugger |
+| Debug in VS Code | Add `debugpy:` to `.ha-config/configuration.yaml`; launch "Attach to Home Assistant" (starts the server) or "Restart and attach to Home Assistant" |
+| Server from VS Code, no debugger | Tasks "Start test server", "Restart test server"; the `frontend` service adds panel source maps |
 | Frontend (typecheck, test, build) | `docker run --rm -v "$(pwd)/frontend":/app -v "$(pwd)/custom_components":/custom_components -w /app node:24-alpine sh -c "npm ci && npm run typecheck && npm test && npm run build"` |
 | E2E smoke test (build the panel first) | `docker compose run --rm e2e; docker compose rm -sf homeassistant-e2e` |
 | Release | `git tag -a vX.Y.Z -m "<release notes>" && git push origin vX.Y.Z`; the workflow builds `spatial.zip` and publishes the full release with it |
@@ -76,9 +127,9 @@ In this order:
 3. A canonical algorithm, ported line for line with its licence notice and source link
    (see `_pnpoly` in `geometry.py`). Copied Home Assistant code names its source path
    (see `normalize_name` in `tools/import_geojson.py`).
-4. Only then custom code, marked as custom in its docstring (see `shared_edge_length`).
+4. Only then custom code; the file header says why no library does it.
 
-State known limits in the docstring, for example "a point exactly on an edge may fall either
+State known limits in the file header, for example "a point exactly on an edge may fall either
 way".
 
 ## Single implementations
@@ -94,7 +145,8 @@ way".
 - Map tiles come from Home Assistant's `map_tiles` proxy, never from public tile servers.
 - Frontend package versions follow the Home Assistant version in `requirements_test.txt`:
   Home Assistant's `components/frontend/manifest.json` names the frontend release, and that release
-  tag's `package.json` names the versions. Never use the frontend's `dev` branch.
+  tag's `package.json` names the versions. Never use the frontend's `dev` branch, which is ahead
+  of what Home Assistant ships.
 
 ## UI design
 
@@ -163,11 +215,12 @@ The panel and the card should look as if they were always part of Home Assistant
 
 - English. No em or en dashes; use a plain hyphen.
 - Descriptive names for functions and variables; the names carry the meaning, not comments.
-- Inline comments only for a why the code cannot show: a workaround, a platform quirk, a
-  non-obvious constraint.
-- Every code file opens with a one-line header saying why it exists, not what it contains:
-  the module docstring in Python, a `//` comment in TypeScript and JavaScript, a `#` comment
-  in YAML, Dockerfiles and shell scripts. JSON is exempt.
+- The comment at the top of a code file is its documentation: why it exists, its constraints and
+  known limits, in 1 to 8 lines, never what it contains. The module docstring in Python, `//` in
+  TypeScript and JavaScript, `#` in YAML, Dockerfiles and shell scripts. JSON is exempt.
+- Any other comment is an exception: one line, for a why the code cannot show (a workaround, a
+  platform quirk, a non-obvious constraint). A comment that says what something is asks for a
+  better name.
 - Docs hold only what a reader acts on or would get wrong without it, as list items and table
   rows; fragments are fine. Prose only in the user guide and the introduction of a README.
   Never a summary of what a file, function or change contains.
@@ -209,22 +262,20 @@ Run on every pull request before merge, item by item:
 
 ## Real gates
 
-What is and is not checked automatically:
-
 - On every push and pull request to `main`: `CI Tests` (tests, line coverage with a 99% floor,
   mypy strict), `Validate` (hassfest, HACS, ruff, no-`CLAUDE.md` check) and `Frontend` (tsc,
   vitest, a build, `sync_frontend_versions.py --check`).
-- `E2E` runs on the same triggers but is not a required check yet: in the panel of a fresh Home
-  Assistant, with mouse and touch, it covers five rooms drawn from empty, a shared wall pulled,
-  pushed and undone, a typed width and a new room, and nothing else of the panel.
+- `E2E`: same triggers, not a required check yet. In the panel of a fresh Home Assistant, mouse
+  and touch, it covers only: drawing, stretching and snapping rooms, a shared wall pulled, pushed
+  and undone, a typed width, finger pan and hold to draw, a new room, five rooms drawn from empty.
 - `Newer Home Assistant`, Mondays, not required: tests on the newest test package (betas
   included), e2e on the `stable` and `beta` images.
 - On a pushed `v*` tag: `Release` builds the panel and `spatial.zip` (the integration with the
   bundle and licences, version taken from the tag), then creates the release with the zip and
-  the tag message as notes. The tag-push path has not run yet; check the next release.
+  the tag message as notes.
 - `main` is protected by a ruleset: pull request required, review threads resolved, squash
-  merge only, checks `test`, `hassfest`, `ruff`, `agents-file` and `hacs` required and up to
-  date with `main`, no force pushes or deletion.
+  merge only, checks `test`, `hassfest`, `ruff`, `agents-file`, `hacs` and `frontend` required, no
+  force pushes or deletion.
 - No automated review: the review checklist is run by hand or by a review agent on every pull
   request; nothing checks that it was.
 - The frontend has no coverage floor, by choice: its tests are judged by the "Tests" rules, not
@@ -236,7 +287,7 @@ What is and is not checked automatically:
 
 - Ruff reports `EXE002` on every file through the Windows bind mount; an artefact of the mount,
   not on Linux.
-- Home Assistant does not run on Windows (`os.fchmod` in storage writes).
+- Home Assistant runs on Linux only, not on Windows (`os.fchmod` in storage writes).
 - Onboarding creates default areas (Living Room, Kitchen, Bedroom). Registries compare names
   after `normalize_name` (casefold, spaces removed); match names the same way.
 - Deleting a floor detaches its areas; re-creating the floor does not re-attach them
@@ -244,7 +295,6 @@ What is and is not checked automatically:
 - `OptionsFlow.config_entry` is read-only in current Home Assistant.
 - `homeassistant.util.location.vincenty()` rounds to whole millimetres, which limits geodesic
   test tolerances on short edges.
-- The frontend's `dev` branch is ahead of what Home Assistant ships; read the release tag.
 - The `buildings` layer in Home Assistant's map tiles is one MultiPolygon without attributes
   per tile; each part is one building.
 - Home Assistant's map tiles cut buildings at the tile edge plus a buffer of 8 of 4096 units, so
