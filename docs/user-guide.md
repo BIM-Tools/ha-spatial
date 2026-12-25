@@ -85,7 +85,7 @@ For an L-shaped room:
 1. Click the room.
 2. Drag a box starting just outside a wall and touching the room. Sides: at least 10 cm (4 in).
 
-Step 1 is not needed once every room on the floor is drawn. The line at the top says when a drag adds.
+Once every room on the floor is drawn, the room you just drew takes a piece without step 1. The line at the top says when a drag adds.
 
 ## Change the outline
 

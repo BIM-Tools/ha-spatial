@@ -25,7 +25,7 @@ tools: which room holds a point, which rooms are neighbours.
 | Origin | Grid origin. The panel's Align sets it on an empty plan, to the left end of the picked wall; it never moves automatically |
 | Default origin | First corner of the outline, else of the first footprint, else home. Stored by the first area or site write that sets no origin |
 | Removed origin | The site is read on the default origin |
-| Grid and lattice | 10 cm (4 in) drawing grid along the bearing from the origin; lattice a quarter step: 2.5 cm, or 1 in |
+| Grid and lattice | 10 cm drawing grid (4 in with the US customary unit system) along the bearing from the origin; lattice a quarter step: 2.5 cm, or 1 in |
 | Plane | One per site, from origin, bearing and the WGS84 radii at the origin's latitude |
 | Stored coordinates | Exactly as written. Every read snaps them to the lattice, derives from those points and returns them; snapping again changes nothing |
 | New origin, bearing or unit system | Moves no stored data; everything is read again on the new lattice |
@@ -48,13 +48,13 @@ tools: which room holds a point, which rooms are neighbours.
 | Command | Admin | Input (`?` optional) | Result |
 | --- | --- | --- | --- |
 | `spatial/geojson` | no | `floor_id`? (areas occupying it) | JSON-FG FeatureCollection of footprints |
-| `spatial/query_point` | no | `lon`, `lat`, `floor_id`? | `{area_id}`: smallest area containing the point, or null |
+| `spatial/query_point` | no | `lon`, `lat`, `floor_id`? (among the areas occupying it) | `{area_id}`: smallest area containing the point, or null |
 | `spatial/area/adjacent` | no | `area_id` | `{area_ids}` |
 | `spatial/site` | no | - | `{lon, lat, bearing_deg, origin, outline, rev, frame, api_version}`; `lon`, `lat` are the centre, outline on the lattice |
 | `spatial/subscribe` | no | - | An empty event message on every change, until `unsubscribe_events` |
 | `spatial/area/update_geometries` | yes | `areas`?, `properties`?, `site`?, `expected_rev`?, `expected_site_rev`? | `{area_m2, rev, site_rev}` |
 | `spatial/floor/update` | yes | `floor_id`, `elevation_m`?, `height_m`? (above 0) | - |
-| `spatial/site/update` | yes | `bearing_deg`?, `origin`?, `outline`?, `expected_rev`? (site rev) | `{site_rev}` |
+| `spatial/site/update` | yes | At least one of `bearing_deg`, `origin`, `outline`; `expected_rev`? (site rev) | `{site_rev}` |
 | `spatial/address/search` | yes | `query` (3 to 200 characters, trimmed) | `{places: [{label, lat, lon, bbox}]}`; `bbox` is `[west, south, east, north]` or null |
 
 Omitted fields are kept, `null` removes. `bearing_deg`: 0 to under 360.
@@ -95,8 +95,7 @@ Errors:
 | Code | When |
 | --- | --- |
 | `not_found` | Unknown area or floor |
-| `invalid_format` | Bad input, a polygon invalid on the lattice (message names the area or `outline`), or a room without net area |
-| `invalid_format` | `properties` for an area without footprint, or more `floors_up` than floors exist |
+| `invalid_format` | Bad input; a polygon invalid on the lattice (message names the area or `outline`); a room without net area; `properties` for an area without footprint; more `floors_up` than floors exist |
 | `outside_outline` | An indoor room would cross the outline: a written room, or any room when outline, origin or bearing changes; lists area ids |
 | `conflict` | An expected rev no longer matches; lists area ids and `site` |
 | `search_failed` | Search server unreachable or no usable answer; the message says which, so offer a retry |

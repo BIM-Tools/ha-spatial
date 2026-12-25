@@ -4,7 +4,8 @@ The map panel and the read-only dashboard card: one source, built into
 `custom_components/spatial/frontend/`.
 
 - Using them: [user guide](../docs/user-guide.md).
-- Build, checks and versions: [Getting started](../AGENTS.md#getting-started).
+- Build and checks: [Getting started](../AGENTS.md#getting-started), [Commands](../AGENTS.md#commands).
+- Package versions: [Single implementations](../AGENTS.md#single-implementations).
 
 ## Architecture
 

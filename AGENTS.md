@@ -39,8 +39,8 @@ Windows Git Bash: prefix `docker` with `MSYS_NO_PATHCONV=1` and use `$(pwd -W)` 
 8. Change code, then reload the browser without cache:
    - `frontend/src/`: rebuilt by itself.
    - `custom_components/spatial/*.py`: `docker compose restart homeassistant`.
-9. Run the checks, all in [Commands](#commands): `docker compose stop frontend`, then coverage, mypy, lint,
-   frontend, frontend versions, E2E and hassfest.
+9. Run the checks: `docker compose stop frontend`, then coverage, mypy, lint, frontend, frontend versions
+   (`--check`), E2E and hassfest, all in [Commands](#commands).
 
 A VS Code devcontainer is included.
 
@@ -83,12 +83,12 @@ Everything runs in Docker. Git Bash on Windows: see [Getting started](#getting-s
 | hassfest | `docker run --rm --platform linux/amd64 -v "$(pwd)":/github/workspace:ro ghcr.io/home-assistant/hassfest` |
 | Panel build, rebuilt on change | `docker compose up -d frontend` |
 | Real Home Assistant | `docker compose up homeassistant` |
-| Debug in VS Code | Add `debugpy:` to `.ha-config/configuration.yaml`; launch "Attach to Home Assistant" (starts the server) or "Restart and attach to Home Assistant" |
-| Server from VS Code, no debugger | Tasks "Start test server", "Restart test server"; the `frontend` service adds panel source maps |
+| Debug in VS Code | Add `debugpy:` to `.ha-config/configuration.yaml`; launch "Attach to Home Assistant" (starts the server) or "Restart and attach to Home Assistant"; the `frontend` service adds panel source maps |
+| Server from VS Code, no debugger | Tasks "Start test server", "Restart test server" |
 | Frontend (typecheck, test, build) | `docker run --rm -v "$(pwd)/frontend":/app -v "$(pwd)/custom_components":/custom_components -w /app node:24-alpine sh -c "npm ci && npm run typecheck && npm test && npm run build"` |
 | E2E smoke test (build the panel first) | `docker compose run --rm e2e; docker compose rm -sf homeassistant-e2e` |
 | Release | `git tag -a vX.Y.Z -m "<release notes>" && git push origin vX.Y.Z`; the workflow builds `spatial.zip` and publishes the full release with it |
-| Sync frontend versions | `python tools/sync_frontend_versions.py` (`--check` only compares) |
+| Sync frontend versions | `docker compose run --rm test python tools/sync_frontend_versions.py` (`--check` only compares) |
 | Tools | Run them against the real Home Assistant, see `tools/README.md` |
 
 ## Settled decisions

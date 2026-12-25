@@ -14,15 +14,6 @@ Development tools, not part of the integration.
 
 The token is a long-lived access token of an administrator.
 
-## Files
-
-| File | Purpose |
-| --- | --- |
-| `import_geojson.py` | Imports a GeoJSON file over the websocket API |
-| `example_house.geojson` | Fictional house on a public square, with areas still to draw |
-| `sync_frontend_versions.py` | Sets `requirements_test.txt`, `frontend/package.json` and `.nvmrc` to what Home Assistant's frontend ships |
-| `brand/make_icons.py` | Writes every brand icon and tile from one plan geometry |
-
 ## Import format
 
 A GeoJSON FeatureCollection in WGS84.
