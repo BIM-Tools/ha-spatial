@@ -1,4 +1,4 @@
-# Draws rooms and moves their wall in the panel of a fresh Home Assistant, in a real browser.
+# Draws, stretches, moves, types, touches, adds and captures rooms in a fresh Home Assistant's panel.
 name: E2E
 
 permissions:

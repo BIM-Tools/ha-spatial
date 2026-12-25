@@ -1,4 +1,4 @@
-"""Smoke test: rooms drawn, a wall moved, a width typed, a room added, in a fresh Home Assistant."""
+"""Smoke test in a fresh Home Assistant: draw, stretch, move, type, touch, add and capture rooms."""
 
 import json
 import os
@@ -143,13 +143,27 @@ def wait_for_change(websocket, name, before_m2):
     return now_m2
 
 
+def wait_for_still_map(panel):
+    """Waits until the panel has rendered and its camera is the same over ten frames."""
+    panel.evaluate(
+        """async (panel) => {
+            const map = panel._map;
+            let last, still = 0;
+            while (still < 10) {
+                await panel.updateComplete;
+                await new Promise(requestAnimationFrame);
+                const now = JSON.stringify([map.getCenter(), map.getZoom(), map.getBearing()]);
+                still = !map.isMoving() && now === last ? still + 1 : 0;
+                last = now;
+            }
+        }"""
+    )
+
+
 def settle(panel):
     """Waits until the save has settled and the map stands still: a press before does nothing."""
     expect(panel.get_by_role("button", name="Undo")).to_be_enabled()
-    panel.evaluate(
-        """(panel) => new Promise((done) =>
-            panel._map.isMoving() ? panel._map.once("moveend", done) : done())"""
-    )
+    wait_for_still_map(panel)
 
 
 def right_wall_on_screen(panel, websocket, name):
@@ -157,6 +171,17 @@ def right_wall_on_screen(panel, websocket, name):
     ring = features_named(websocket, name)[0]["geometry"]["coordinates"][0]
     top, bottom = sorted(corners_on_screen(panel, ring), key=lambda corner: -corner[0])[:2]
     return (top[0] + bottom[0]) / 2, (top[1] + bottom[1]) / 2
+
+
+def stretch_right_wall(page, panel, websocket, name, by_px):
+    """Drags the selected room's right wall `by_px` out; returns its area_m2 before and after."""
+    settle(panel)
+    before = area_m2(websocket, name)
+    x, y = right_wall_on_screen(panel, websocket, name)
+    drag(page, (x - 3, y), (x - 3 + by_px, y))
+    after = wait_for_change(websocket, name, before)
+    settle(panel)
+    return before, after
 
 
 def move_shared_wall(page, panel, websocket):
@@ -258,8 +283,7 @@ def draw_by_touch(websocket, name):
         page = context.new_page()
         panel = open_panel(page)
         panel.get_by_role("button", name=name, exact=True).click()
-        # Until the floor is framed.
-        page.wait_for_timeout(2000)
+        wait_for_still_map(panel)
         # Out far enough for empty floor beside the rooms.
         panel.evaluate("(panel) => panel._map.jumpTo({ zoom: panel._map.getZoom() - 1 })")
         fingers = Fingers(page)
@@ -309,12 +333,9 @@ def draw_by_touch(websocket, name):
 
 def empty_floor(panel, websocket):
     """Zooms out and returns page pixels of a spot right of every room."""
-    # Until the floor is framed.
-    settle_map = """(panel) => new Promise((done) =>
-        panel._map.isMoving() ? panel._map.once("moveend", done) : done())"""
-    panel.page.wait_for_timeout(2000)
+    wait_for_still_map(panel)
     panel.evaluate("(panel) => panel._map.jumpTo({ zoom: panel._map.getZoom() - 1 })")
-    panel.evaluate(settle_map)
+    wait_for_still_map(panel)
     corners = [
         corner
         for feature in websocket.call("spatial/geojson")["features"]
@@ -348,9 +369,10 @@ def add_new_room(websocket):
 
 
 def draw_rooms(websocket, kitchen_id):
-    """Draws Kitchen, then Bedroom from 5 px right of Kitchen's top right corner without a click
-    between, moves their shared wall, then types Kitchen's width; returns Kitchen, Bedroom,
-    Kitchen's neighbours then, the areas of the wall moves and what the typed width gave."""
+    """Draws Kitchen, stretches it, draws Bedroom from 5 px right of Kitchen's top right corner,
+    all without a click, moves their shared wall, then types Kitchen's width; returns Kitchen,
+    Kitchen's areas around the stretch, Bedroom, Kitchen's neighbours then, the areas of the wall
+    moves and what the typed width gave."""
     with sync_playwright() as playwright:
         page = playwright.chromium.launch().new_page(viewport={"width": 1280, "height": 800})
         panel = open_panel(page)
@@ -362,14 +384,120 @@ def draw_rooms(websocket, kitchen_id):
         drag(page, (x, y), (x + 150, y + 150))
         kitchen = wait_for_features(websocket, "Kitchen")
         assert len(kitchen) == 1, kitchen
-        settle(panel)
-        corner_x, corner_y = top_right_on_screen(panel, kitchen[0]["geometry"]["coordinates"][0])
+        stretched = stretch_right_wall(page, panel, websocket, "Kitchen", 60)
+        ring = features_named(websocket, "Kitchen")[0]["geometry"]["coordinates"][0]
+        corner_x, corner_y = top_right_on_screen(panel, ring)
         drag(page, (corner_x + 5, corner_y), (corner_x + 155, corner_y + 150))
         bedroom = wait_for_features(websocket, "Bedroom")
         # Before the wall moves, which the last undo only takes back in part.
         adjacent = websocket.call("spatial/area/adjacent", area_id=kitchen_id)["area_ids"]
         moves = move_shared_wall(page, panel, websocket)
-        return kitchen, bedroom, adjacent, moves, type_width(panel, websocket, "Kitchen", 0.5)
+        typed = type_width(panel, websocket, "Kitchen", 0.5)
+        return kitchen, stretched, bedroom, adjacent, moves, typed
+
+
+# In the floor's own order, which is the order the panel asks for them: the area's share of the
+# outline as left, top, right and bottom in 40ths across and 34ths down, so a metre is 4 of each.
+FLOOR_PLAN = {
+    "Living Room": (0, 0, 24, 20),
+    "Kitchen": (24, 0, 40, 20),
+    "Bedroom": (0, 20, 16, 34),
+    "Toilet": (16, 20, 24, 34),
+    "Hall": (24, 20, 40, 34),
+}
+NEIGHBOURS = {
+    "Living Room": {"Kitchen", "Bedroom", "Toilet"},
+    "Kitchen": {"Living Room", "Hall"},
+    "Bedroom": {"Living Room", "Toilet"},
+    "Toilet": {"Living Room", "Bedroom", "Hall"},
+    "Hall": {"Kitchen", "Toilet"},
+}
+# 10.0 by 8.5 m in lattice units of 2.5 cm.
+OUTLINE_UNITS = [(0, 0), (400, 0), (400, 340), (0, 340), (0, 0)]
+
+
+def lon_lat(frame, point):
+    """The lon/lat of a lattice point of the site's published frame."""
+    (a, b), (c, d) = frame["to_lattice"]
+    x, y = point
+    det = a * d - b * c
+    return [
+        frame["origin"][0] + (d * x - b * y) / det,
+        frame["origin"][1] + (a * y - c * x) / det,
+    ]
+
+
+def lattice_area(frame, ring):
+    """The area inside a closed lon/lat ring in square lattice units, by the shoelace formula."""
+    (a, b), (c, d) = frame["to_lattice"]
+    points = []
+    for lon, lat in ring:
+        east, north = lon - frame["origin"][0], lat - frame["origin"][1]
+        points.append((round(a * east + b * north), round(c * east + d * north)))
+    return (
+        abs(sum(x * v - u * y for (x, y), (u, v) in zip(points[:-1], points[1:], strict=True))) / 2
+    )
+
+
+def capture_ground_floor(page, panel, websocket):
+    """Places the five areas of FLOOR_PLAN in the stored outline with one mouse drag each and no
+    other input; returns the seconds the five drags took."""
+    outline = websocket.call("spatial/site")["outline"]["coordinates"][0]
+    wait_for_still_map(panel)
+    corners = corners_on_screen(panel, outline)
+    left, right = min(x for x, _ in corners), max(x for x, _ in corners)
+    top, bottom = min(y for _, y in corners), max(y for _, y in corners)
+
+    def at(x, y):
+        return left + (right - left) * x / 40, top + (bottom - top) * y / 34
+
+    started = time.monotonic()
+    for name, (x1, y1, x2, y2) in FLOOR_PLAN.items():
+        start_x, start_y = at(x1, y1)
+        # 5 px into the new room: on the wall itself the press would take the last room's handle.
+        drag(page, (start_x + 5, start_y + 5), at(x2, y2))
+        assert len(wait_for_features(websocket, name)) == 1, f"{name} was not drawn"
+        settle(panel)
+    return time.monotonic() - started
+
+
+def capture_five_rooms(websocket, floor_id):
+    """Empties the plan, stores a 10.0 by 8.5 m outline and five areas without a shape on the
+    floor, and captures them; returns the seconds, the features, each area's neighbours by name and
+    the area of each room and of the outline."""
+    names = {area["name"]: area["area_id"] for area in websocket.call("config/area_registry/list")}
+    shapes = {feature["id"]: None for feature in websocket.call("spatial/geojson")["features"]}
+    websocket.call("spatial/area/update_geometries", areas=shapes)
+    for name, area_id in names.items():
+        if name not in FLOOR_PLAN:
+            websocket.call("config/area_registry/delete", area_id=area_id)
+    for name in FLOOR_PLAN:
+        if name not in names:
+            names[name] = websocket.call(
+                "config/area_registry/create", name=name, floor_id=floor_id
+            )["area_id"]
+    frame = websocket.call("spatial/site")["frame"]
+    outline = [lon_lat(frame, point) for point in OUTLINE_UNITS]
+    websocket.call("spatial/site/update", outline={"type": "Polygon", "coordinates": [outline]})
+
+    with sync_playwright() as playwright:
+        page = playwright.chromium.launch().new_page(viewport={"width": 1280, "height": 800})
+        panel = open_panel(page)
+        seconds = capture_ground_floor(page, panel, websocket)
+
+    features = websocket.call("spatial/geojson")["features"]
+    by_id = {area_id: name for name, area_id in names.items()}
+    neighbours = {
+        name: {
+            by_id[other]
+            for other in websocket.call("spatial/area/adjacent", area_id=names[name])["area_ids"]
+        }
+        for name in FLOOR_PLAN
+    }
+    site = websocket.call("spatial/site")
+    areas = [lattice_area(site["frame"], f["geometry"]["coordinates"][0]) for f in features]
+    whole = lattice_area(site["frame"], site["outline"]["coordinates"][0])
+    return seconds, features, neighbours, areas, whole
 
 
 def main():
@@ -390,11 +518,13 @@ def main():
         )
     websocket.call("spatial/site/update", bearing_deg=20)
 
-    kitchen, bedroom, adjacent, (drawn, pulled, pushed, undone), typed = draw_rooms(
+    kitchen, stretched, bedroom, adjacent, (drawn, pulled, pushed, undone), typed = draw_rooms(
         websocket, areas["Kitchen"]["area_id"]
     )
     assert kitchen[0]["properties"]["area_m2"] > 0, kitchen[0]
     print(f"PASS: Kitchen drawn, {kitchen[0]['properties']['area_m2']} m2")
+    assert stretched[1] > stretched[0], stretched
+    print(f"PASS: Kitchen stretched with no click after drawing it, to {stretched[1]} m2")
     assert len(bedroom) == 1, bedroom
     assert areas["Bedroom"]["area_id"] in adjacent, adjacent
     print("PASS: Bedroom drawn beside Kitchen with no click between, snapped to it")
@@ -428,6 +558,14 @@ def main():
     assert len(added - before) == 1 and len(room) == 1, (added - before, room)
     added_m2 = room[0]["properties"]["area_m2"]
     print(f"PASS: Add room made one area with a stored shape, {added_m2} m2")
+
+    seconds, features, neighbours, sizes, whole = capture_five_rooms(websocket, floor["floor_id"])
+    assert len(features) == 5, features
+    print(f"PASS: five drags and no other input placed five rooms in {seconds:.1f} s")
+    assert neighbours == NEIGHBOURS, neighbours
+    print("PASS: the five rooms are adjacent where they share a wall")
+    assert whole == 400 * 340 and sum(sizes) == whole, (sizes, whole)
+    print("PASS: the five rooms add up to the outline, with no gap")
 
 
 if __name__ == "__main__":
