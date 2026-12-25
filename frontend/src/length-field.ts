@@ -48,6 +48,8 @@ export function showLength(button: HTMLButtonElement, side: Side, room: string, 
   const pencil = icon(mdiPencil);
   pencil.style.color = "var(--primary-color)";
   button.replaceChildren(...lengthParts(text), pencil);
+  // A touch stays with what it began on, so it must not begin on what the next redraw replaces.
+  for (const child of button.children) (child as HTMLElement).style.pointerEvents = "none";
   button.setAttribute("aria-label", `${lengthName(side, room)}, ${text}. Edit`);
 }
 

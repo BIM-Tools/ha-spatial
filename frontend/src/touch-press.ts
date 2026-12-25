@@ -117,8 +117,10 @@ export class TouchPress {
     const editing = this._editing;
     this._letGo();
     const dragged = editing && this._target.release(this._pixel(event), event.originalEvent.altKey);
-    // After a hold or a drag the browser's mouse events and click would pick or draw again; a tap keeps them.
-    if (this._afterHold || dragged) event.originalEvent.preventDefault();
+    // After a hold or a drag the browser's mouse events and click would pick or draw again; a tap keeps them,
+    // and so does a length field held still, which the click opens.
+    const onField = (event.originalEvent.changedTouches[0].target as Element).closest(".side-field");
+    if (dragged || (this._afterHold && !onField)) event.originalEvent.preventDefault();
     if (editing || !this._fingers(event).length) this._lift();
   };
 

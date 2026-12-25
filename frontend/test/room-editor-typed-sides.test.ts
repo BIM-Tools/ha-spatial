@@ -461,6 +461,24 @@ test("a length field under a finger stays on the page through a rebuild, until t
   expect(button.isConnected).toBe(false);
 });
 
+// Where a browser sends a touch that starts on `element`: past what takes no pointer events.
+const hit = (element: Element): Element => ((element as HTMLElement).style.pointerEvents === "none" ? hit(element.parentElement!) : element);
+
+test.each<[string, (button: Element) => Element]>([
+  ["unit", (button) => button.firstElementChild!],
+  ["pencil", (button) => button.lastElementChild!],
+])("a finger that comes down on the %s of a length field stays with the map when the map moves", async (_name, part) => {
+  await openKitchen();
+  const button = sideButtons()[0];
+  const target = hit(part(button));
+  const moves = vi.fn();
+  button.parentElement!.addEventListener("touchmove", moves);
+  target.dispatchEvent(new Event("touchstart", { bubbles: true }));
+  handlers.move();
+  target.dispatchEvent(new Event("touchmove", { bubbles: true }));
+  expect(moves).toHaveBeenCalledTimes(1);
+});
+
 test("the pointer hint goes when a length field opens, and does not lie over its error", async () => {
   await openKitchen();
   const hint = () => document.querySelector("[data-pointer-hint]");
