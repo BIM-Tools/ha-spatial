@@ -272,6 +272,35 @@ class Fingers:
         self._cdp.send("Input.dispatchTouchEvent", {"type": kind, "touchPoints": touches})
 
 
+def flick(panel, start, end):
+    """A finger that drags as soon as it lands; returns how far the map moved with it still down.
+    Made in the page, where no hold timer fits between the touch and its first move: sent from here
+    one by one, a busy computer delivers that move after the hold has run out."""
+    return panel.evaluate(
+        """async (panel, [start, end]) => {
+            const map = panel._map;
+            const target = map.getCanvas();
+            const before = map.getCenter().toArray();
+            const send = (type, [clientX, clientY]) => {
+                const touch = new Touch({ identifier: 0, target, clientX, clientY });
+                const down = type === "touchend" ? [] : [touch];
+                const lists = { touches: down, targetTouches: down, changedTouches: [touch] };
+                const event = { bubbles: true, cancelable: true, composed: true, ...lists };
+                target.dispatchEvent(new TouchEvent(type, event));
+            };
+            send("touchstart", start);
+            for (let step = 1; step <= 10; step++) {
+                send("touchmove", start.map((from, i) => from + ((end[i] - from) * step) / 10));
+                await new Promise(requestAnimationFrame);
+            }
+            const after = map.getCenter().toArray();
+            send("touchend", end);
+            return Math.max(...after.map((now, i) => Math.abs(now - before[i])));
+        }""",
+        [start, end],
+    )
+
+
 def draw_by_touch(websocket, name, next_name):
     """On a phone, four times from the same empty spot: a quick drag, a hold that a second finger
     joins, a hold and drag, and after an undo one with a finger resting on the header; returns for
@@ -295,7 +324,13 @@ def draw_by_touch(websocket, name, next_name):
         def centre():
             return panel.evaluate("(panel) => panel._map.getCenter().toArray()")
 
-        def gesture(hold_ms=0, second_finger=False, resting=False):
+        def quick_drag():
+            page.wait_for_timeout(1000)
+            moved = flick(panel, start, end)
+            page.wait_for_timeout(1000)
+            return moved, features_named(websocket, name)
+
+        def gesture(hold_ms, second_finger=False, resting=False):
             page.wait_for_timeout(1000)
             before = centre()
             if resting:
@@ -319,7 +354,7 @@ def draw_by_touch(websocket, name, next_name):
                 "(panel, [center, zoom]) => panel._map.jumpTo({ center, zoom })", [home, zoom]
             )
 
-        quick = gesture()
+        quick = quick_drag()
         # Back where it was, so the next two start on empty floor too.
         go_home()
         second, held = gesture(hold_ms=400, second_finger=True), gesture(hold_ms=350)
