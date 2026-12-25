@@ -197,14 +197,23 @@ export const sideButtons = () =>
 
 export const sideField = () =>
   liveMarkers()
-    .map((marker) => marker.element.firstElementChild)
-    .find((element) => element instanceof HTMLInputElement) as HTMLInputElement | undefined;
+    .map((marker) => marker.element.querySelector("input"))
+    .find((input) => input !== null);
+
+export const sideError = () =>
+  liveMarkers()
+    .map((marker) => marker.element.querySelector('[role="alert"]'))
+    .find((alert) => alert !== null)?.textContent;
+
+export const enterSide = (value: string, name = "Enter") => {
+  const field = sideField()!;
+  field.value = value;
+  field.dispatchEvent(new KeyboardEvent("keydown", { key: name }));
+};
 
 export const typeSide = (edgeIndex: number, value: string) => {
   sideButtons()[edgeIndex].click();
-  const field = sideField()!;
-  field.value = value;
-  field.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter" }));
+  enterSide(value);
 };
 
 export const ctrlZ = (shiftKey = false) =>

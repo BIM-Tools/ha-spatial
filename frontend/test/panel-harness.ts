@@ -145,10 +145,13 @@ export const fakeMapLibre = {
       this.offset = offset;
       return this;
     }
+    // On the page, as only a connected element takes the focus.
     addTo() {
+      document.body.append(this.element);
       return this;
     }
     remove() {
+      this.element.remove();
       this.removed = true;
       return this;
     }

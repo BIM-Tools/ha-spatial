@@ -53,13 +53,11 @@ test.each<[string, ResizeTarget, [number, number], SnapCandidates, typeof OPTION
   expect(resized.changed).toBe(changed);
 });
 
-test.each<[string, Polygon, boolean, boolean]>([
-  ["a rectangle room", SQUARE, false, true],
-  ["a room of another shape", SLANTED, false, false],
-  ["an outline of any shape", SLANTED, true, true],
-  ["an outline with a hole", { type: "Polygon", coordinates: [...SQUARE.coordinates, ...shapeOf([10, 10], [10, 20], [20, 20]).coordinates] }, true, false],
-])("isResizable: %s", (_, shape, isOutline, resizable) => {
-  expect(isResizable(FRAME, shape, isOutline)).toBe(resizable);
+test.each<[string, Polygon, boolean]>([
+  ["an outline of any shape", SLANTED, true],
+  ["an outline with a hole", { type: "Polygon", coordinates: [...SQUARE.coordinates, ...shapeOf([10, 10], [10, 20], [20, 20]).coordinates] }, false],
+])("isResizable: %s", (_, outline, resizable) => {
+  expect(isResizable(outline)).toBe(resizable);
 });
 
 // Screen pixels are lattice units with y down.

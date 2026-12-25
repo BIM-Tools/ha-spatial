@@ -35,6 +35,8 @@ export interface Plan {
   outlineOffer: string | undefined;
   // After Use outline or a closed outline, until Looks right.
   checkingLength: boolean;
+  // The first room of this visit is drawn and no length is typed yet, with a room selected to type one on.
+  lengthTip: boolean;
   // The stored outline is a rectangle along the site axes, whose sides take a typed length.
   outlineIsBox: boolean;
   // In the floor selector's order.
@@ -130,6 +132,7 @@ export function nextStep(plan: Plan): Step {
   const floor = plan.floor === "all" ? workFloor(plan.floors) : plan.floor;
   if (!plan.aligned && !plan.searched && (!plan.homeKnown || plan.buildingAtHome === false)) return { kind: "find", floor };
   const tap = plan.coarse ? "Tap" : "Click";
+  const typeTip = `${tap} a length to type the exact size`;
   if (!plan.aligned && !plan.aligning) {
     const detail = plan.zoomedOut ? ZOOM_IN : plan.coarse ? "Tap its building on the map" : "Point at a building to light it up, then click it.";
     return { kind: "pick", text: `${tap} your home`, detail, floor };
@@ -149,7 +152,7 @@ export function nextStep(plan: Plan): Step {
     return {
       kind: "check-length",
       text: "Check one length you know",
-      detail: plan.outlineIsBox ? "For example the front of the house. Tap it to type the real size." : "For example the front of the house.",
+      detail: plan.outlineIsBox ? `For example the front of the house. ${typeTip}.` : "For example the front of the house.",
       buttons: [{ control: "looks-right", label: "Looks right" }],
       lit: "looks-right",
       floor,
@@ -171,6 +174,13 @@ export function nextStep(plan: Plan): Step {
     }
     return { kind: "draw-outline", text: "Draw the outline of your home", detail: `${tap} each corner; ${tap.toLowerCase()} the first corner to finish. Or ${tap.toLowerCase()} another building.`, floor };
   }
+  const step = roomStep(plan, floor, done);
+  // Said once, in place of the step's lines; its button stays.
+  return plan.lengthTip ? { ...step, text: typeTip, detail: undefined } : step;
+}
+
+// The next room to draw, the floor done, or done.
+function roomStep(plan: Plan, floor: string | null, done: boolean): Step {
   const here = plan.floors.find((entry) => entry.floor === floor) ?? { floor, name: "", areas: [] };
   const add = addLine(plan, here);
   const at = here.areas.findIndex((area) => area.area_id === plan.next && !area.shaped);

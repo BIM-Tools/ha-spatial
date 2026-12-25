@@ -50,11 +50,6 @@ test("an inch rounded up to twelve carries into the feet", () => {
   expect(formatLength((12 * 12 + 11.6) * INCH_M, US)).toBe("13′ 0″");
 });
 
-test("lengths with primes read back to the same metres", () => {
-  expect(parseLength("11′ 4″", US)).toBeCloseTo(136 * INCH_M, 9);
-  expect(parseLength("0′ 8″", US)).toBeCloseTo(8 * INCH_M, 9);
-});
-
 test("US customary areas are whole square feet", () => {
   expect(formatArea(18.4, US)).toBe("198 ft²");
   expect(formatArea(1000, US)).toBe("10,764 ft²");

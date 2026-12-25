@@ -49,7 +49,8 @@ licence of every bundled package (listed in that workflow) and creates the relea
 | `src/styles.ts` | The floating card, pill buttons and phone bar shared by the controls, from Home Assistant's theme tokens |
 | `src/onboarding.ts` | `nextStep`: the guide line's one step and its lit control, derived from the plan every time |
 | `src/room-editor.ts` | The space editor controller: the area strip, what the guide reads of the plan, the map's outline offered to the Building, undo and redo, saving each action, area creation and rename |
-| `src/side-controls.ts` | A length on the sides of the selected shape: dragged it stretches the side, tapped it opens the length field; on touch also a grip |
+| `src/side-controls.ts` | Which sides of the selected shape show a length or a grip, and where |
+| `src/length-field.ts` | The length of a side as a button and as an open field, with why its text was not applied |
 | `src/box-interaction.ts` | Mouse, fingers and keys on the map turned into drags of rooms and room picks |
 | `src/touch-press.ts` | Which finger pans or pinches the map and which one edits |
 | `src/outline-resize.ts` | The drag of a corner or edge of the outline |
@@ -63,7 +64,7 @@ licence of every bundled package (listed in that workflow) and creates the relea
 | `src/room-shape.ts` | Which room shapes can be stored, and the cuts and joins that keep them so |
 | `src/room-push.ts` | What one drag does to every room of a floor: the dragged room wins |
 | `src/press-zone.ts` | What a press at the pointer does, with its hint, touch label and cursor, so these cannot disagree |
-| `src/drag-gesture.ts` | Which gesture a press and the pointer make, snapped unless Alt |
+| `src/drag-gesture.ts` | Which gesture a press and the pointer make, snapped unless Alt, and which wall a typed length moves |
 | `src/drop-message.ts` | The words for what a drag did to the other rooms: the toast and the chips |
 | `src/snap-highlight.ts` | The map layer that lights up what a point snaps to, in the theme's accent colour: a dot on a corner, a line on an edge, a line from a far corner it lines up with |
 | `src/edge-drag.ts` | Edge and corner drag of the outline in any shape, pure and in lattice units, and which one a pointer grabs |
@@ -108,12 +109,11 @@ licence of every bundled package (listed in that workflow) and creates the relea
   through the outline's corners that stay; a ring that would cross itself or get a side under one
   grid step shows in the warning colour and is refused on release with `reshapeChange` in
   `plan.ts`, the same ring rules as a ring of clicked corners. Straight corners stay in the write;
-  the integration drops them. A side's
-  chip or grip drives the same edge drag with pointer events and pointer capture, for mouse and
-  finger alike (`touch-action: none`); a release without a drag lets the click open the field. The
-  controls are not rebuilt while one is pressed, as that would drop its capture. While a resize is
+  the integration drops them. The map takes every press on a wall or corner; a grip only marks
+  one, and a length opens its field on a click, so neither drags. A length is not shown where it
+  would cover a corner or the middle of another wall of the shape. While a resize is
   live they follow the draft instead: each to its side, on a rectangle matched by place as the
-  draft's ring may start at another corner, the chips counting the lengths and the held edge's handle primary. The
+  draft's ring may start at another corner, as plain lengths that count along, the held edge's one primary. The
   room labels under the draft hide, as the draft shows the area, and undo, redo and Delete are
   ignored, as the save is made against the room as grabbed.
 - Every box, move, resize, removal, floor clear, start over, undo and redo is one save, one at a
@@ -123,7 +123,10 @@ licence of every bundled package (listed in that workflow) and creates the relea
   are sent, so the last writer wins. The toasts of a floor clear and a start over offer Undo, which
   is the editor's own undo. A refused save reloads the rooms and
   keeps the history position; its toast is a `hass-notification` with `duration: -1`, closed by
-  the next save that succeeds. Side lengths are MapLibre Markers holding a native text field.
+  the next save that succeeds.
+- A typed length moves the wall at the right or bottom end of its side, or at the other end when
+  that one lies on the outline. What the outline stops is saved as far as it goes, with a toast; a
+  wall that does not get there for another reason saves nothing and keeps the field open.
 - Align sends `bearing_deg`: the direction of the OSM building's outer edge nearest the click, with
   the building on its left. On an empty plan (no footprint and no outline) it also sends `origin`,
   that edge's left end in the aligned view. Once the site has a bearing, Align leaves the toolbar
@@ -146,7 +149,7 @@ licence of every bundled package (listed in that workflow) and creates the relea
   `@turf/difference`; the largest part stays, parts narrower than 300 mm disappear), corners
   rounded to the lattice, and no offer when nothing is left, an edge falls under one grid step
   or the ring touches itself. In the length check after Use outline or a closed ring, as for any selected
-  outline, a shape that is no axis rectangle gets a length chip on every side (`showSideControls` in
+  outline, a shape that is no axis rectangle gets a plain length on every side (`showSideControls` in
   `side-controls.ts`). While the Building pill is active without an outline, the editor shows it
   dashed with the guide line's question; otherwise, until an outline is stored, it shows dotted.
   Either way every gesture snaps to it in the tier after the axis lines, and it never stops a move.

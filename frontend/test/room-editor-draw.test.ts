@@ -88,7 +88,7 @@ test("a drawn room is selected with its add band off, and a drag just outside it
   await vi.waitFor(() => expect(buttonNamed(panel, "Undo")!.disabled).toBe(false));
   expect(activeChip(panel)).toBe("Bath");
   expect(activeFilter()).toEqual(["==", ["get", "area_id"], "bath"]);
-  expect(guideText(panel)).toBe("Next room: Hall Click Bath to add to it");
+  expect(guideText(panel)).toBe("Click a length to type the exact size");
   drag([145, 5], [180, 30]);
   await vi.waitFor(() => expect(saves(connection)).toHaveLength(2));
   expect(Object.keys(saves(connection)[1].areas)).toEqual(["hall"]);

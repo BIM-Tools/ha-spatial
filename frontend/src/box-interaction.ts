@@ -6,7 +6,7 @@ import { BUILDING } from "./areas";
 import { CornerRing } from "./corner-ring";
 import { type DragGesture, dragGesture, floorPlanOf, onNearestWall } from "./drag-gesture";
 import { DraftPreview } from "./drag-preview";
-import { sidesOf, type LatticePoint } from "./lattice";
+import type { LatticePoint } from "./lattice";
 import type { LayerColours } from "./map-paint";
 import { mapBearing } from "./map-view";
 import { PointerHint } from "./pointer-hint";
@@ -399,24 +399,6 @@ export class BoxInteraction implements TouchTarget {
   private _upOutside = (event: MouseEvent) => {
     if (event.button === 0 && this._held && !this._notMouse) this.release(this._held, event.altKey);
   };
-
-  /** Presses the side of the selected shape that starts at corner `edgeIndex`, as a side control does; false when none can be held. */
-  pressSide(edgeIndex: number, pixel: Pixel, free: boolean, coarse: boolean): boolean {
-    // A second finger, on a control while the first still holds or drags.
-    if (this.held || this._touch.pending) {
-      this.cancel();
-      return false;
-    }
-    const { selected, saving, siteFrame: frame, footprints } = this._callbacks.snapshot();
-    const footprint = selected === undefined ? undefined : footprints.get(selected);
-    if (!this._editable() || saving || !frame || !footprint) return false;
-    this._dragged = false;
-    if (selected === BUILDING) return this._startResize({ kind: "edge", index: edgeIndex }, pixel, free, coarse);
-    const rings = frame.ringsOf(footprint);
-    const ends = [rings[0][edgeIndex], rings[0][(edgeIndex + 1) % rings[0].length]];
-    const side = sidesOf(rings).find(({ from, to }) => ends.every((end) => [from, to].some(([x, y]) => x === end[0] && y === end[1])));
-    return Boolean(side) && this._startDrag({ kind: "side", areaId: selected!, side: side! }, pixel, free, coarse);
-  }
 
   /** Follows the pointer of a held drag once it is a few pixels from the press; nothing when none is held. */
   dragTo(pixel: Pixel, free: boolean) {

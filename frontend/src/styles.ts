@@ -41,7 +41,7 @@ export const planPill =
 /** Over `planPill`, inverted: words that say what an action does. */
 export const planTooltip = "border: none; border-radius: 4px; background: var(--primary-text-color); color: var(--card-background-color); font-weight: 400";
 
-/** A held chip or the open length field: a primary ring two pixels wide, so the change is not only one of colour. */
+/** A held length: a primary ring two pixels wide, so the change is not only one of colour. */
 export const planPillHeld = { borderColor: "var(--primary-color)", boxShadow: "0 0 0 1px var(--primary-color)" };
 
 /**

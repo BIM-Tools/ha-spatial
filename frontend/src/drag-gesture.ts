@@ -1,10 +1,10 @@
 // Turns a press and the pointer after it, or a typed length, into one gesture, so what an edit does is decided apart from the map.
 
 import type { Polygon } from "geojson";
-import { type Rings, axisOf, nearestOnSegment, oriented, sidesOf, spanOf, type LatticePoint } from "./lattice";
+import { type Rings, type Side, axisOf, nearestOnSegment, oriented, overlapAlong, sidesOf, spanOf, type LatticePoint } from "./lattice";
 import { BUILDING } from "./areas";
 import type { PressZone } from "./press-zone";
-import type { FloorPlan, Gesture } from "./room-push";
+import { type FloorPlan, type Gesture, type NoChange, type Outcome, applyGesture } from "./room-push";
 import { MIN_WIDTH_UNITS, type PlanFrame } from "./site-frame";
 import { type SnapCandidates, type SnapOptions, type SnapSource, snapLine, snapMove, snapPoint } from "./snap";
 
@@ -89,16 +89,45 @@ export function floorPlanOf(
   };
 }
 
+/** A side that takes a typed length, and the wall that length moves. */
+export interface TypedSide {
+  side: Side;
+  wall: Side;
+}
+
 /**
- * A typed length of the edge from corner `edgeIndex` of a rectangle's ring: that corner stays and the
- * wall at the edge's other end moves, without pulling any neighbour along.
+ * Custom. The wall a typed length of the axis side `side` moves: the one at its right end for a width, at
+ * its bottom end for a depth; the one at the other end when that lies on the outline and this one does not.
+ * Undefined when both ends run into slanted walls.
  */
-export function lengthGesture(areaId: string, rings: Rings, edgeIndex: number, units: number): Gesture {
-  const ring = rings[0];
-  const [start, end] = [ring[edgeIndex], ring[(edgeIndex + 1) % ring.length]];
-  const across = end[0] !== start[0] ? 0 : 1;
-  const atEnd = (corner: LatticePoint) => corner[0] === end[0] && corner[1] === end[1];
-  const side = sidesOf(rings).find(({ from, to }) => (atEnd(from) || atEnd(to)) && from[across] === to[across])!;
-  const to = start[across] + Math.sign(end[across] - start[across]) * units;
-  return { kind: "stretch", areaId, sides: [{ side, to }], exact: true };
+export function movedSide(rings: Rings, side: Side, outline: Rings | undefined): Side | undefined {
+  const { along } = axisOf(side);
+  const [low, high] = spanOf(side);
+  const corner = (value: number) => (side.from[along] === value ? side.from : side.to);
+  const at = ([x, y]: LatticePoint, [px, py]: LatticePoint) => x === px && y === py;
+  const walls = (along === 0 ? [high, low] : [low, high]).flatMap((value) =>
+    sidesOf(rings).filter((wall) => wall.from[along] === value && wall.to[along] === value && (at(wall.from, corner(value)) || at(wall.to, corner(value)))),
+  );
+  const outlineSides = outline ? sidesOf(outline) : [];
+  const free = walls.find((wall) => !outlineSides.some((other) => overlapAlong([wall.from, wall.to], [other.from, other.to])));
+  return free ?? walls[0];
+}
+
+/**
+ * Custom. A typed length of `side`, in lattice units: `wall`, which `movedSide` gave, goes there without pulling a
+ * neighbour along. `stopped` when it did not get that far, by the outline or by a wall across.
+ */
+export function applyLength(plan: FloorPlan, areaId: string, { side, wall }: TypedSide, units: number): { result: Outcome | NoChange; stopped?: "outline" | "wall" } {
+  const { along } = axisOf(side);
+  const { across, inward } = axisOf(wall);
+  const [moved, kept] = side.from[along] === wall.from[along] ? [side.from, side.to] : [side.to, side.from];
+  const to = kept[along] + Math.sign(moved[along] - kept[along]) * units;
+  const result = applyGesture(plan, { kind: "stretch", areaId, sides: [{ side: wall, to }], exact: true });
+  const [start, end] = spanOf(wall);
+  const reached =
+    typeof result !== "string" &&
+    sidesOf(result.shapes.get(areaId) ?? []).some(
+      (other) => other.from[across] === to && other.to[across] === to && spanOf(other)[0] < end && spanOf(other)[1] > start,
+    );
+  return { result, stopped: reached ? undefined : plan.outline && (to - wall.from[across]) * inward < 0 ? "outline" : "wall" };
 }

@@ -2,8 +2,8 @@
 
 import { expect, test } from "vitest";
 import { BUILDING } from "../src/areas";
-import { dragGesture, floorPlanOf, lengthGesture } from "../src/drag-gesture";
-import type { Side, LatticePoint } from "../src/lattice";
+import { applyLength, dragGesture, floorPlanOf, movedSide } from "../src/drag-gesture";
+import type { Rings, Side, LatticePoint } from "../src/lattice";
 import type { PressZone } from "../src/press-zone";
 import { type FloorPlan, type Gesture } from "../src/room-push";
 import { MIN_WIDTH_UNITS, PlanFrame } from "../src/site-frame";
@@ -100,10 +100,33 @@ test("the floor plan holds the floor's shaped rooms turned counter-clockwise, an
   expect(floorPlanOf(FRAME, [], new Map(), true)).toMatchObject({ outline: undefined, minWidthUnits: MIN_WIDTH_UNITS.usCustomary });
 });
 
-// A typed length keeps the edge's start corner: the wall at its far end moves.
-test.each<[string, number, Side, number]>([
-  ["bottom", 0, RIGHT, 60],
-  ["left", 3, { from: [0, 0], to: [40, 0] }, -20],
-])("a typed length of the %s side moves the wall at its end, exactly", (_name, edgeIndex, side, to) => {
-  expect(lengthGesture("kitchen", box(0, 0, 40, 40), edgeIndex, 60)).toEqual({ kind: "stretch", areaId: "kitchen", sides: [{ side, to }], exact: true });
+const L_SHAPE: Rings = [[[0, 0], [100, 0], [100, 40], [60, 40], [60, 80], [0, 80]]];
+const wall = (from: LatticePoint, to: LatticePoint): Side => ({ from, to });
+const SQUARE = box(0, 0, 40, 40);
+const [BOTTOM, LEFT] = [wall([0, 0], [40, 0]), wall([0, 40], [0, 0])];
+
+test.each<[string, Rings, Side, Rings | undefined, Side | undefined]>([
+  ["a width moves the right wall", SQUARE, BOTTOM, undefined, RIGHT],
+  ["a width on the top side moves the right wall too", SQUARE, TOP, undefined, RIGHT],
+  ["the right wall on the outline: the left one", SQUARE, BOTTOM, box(-20, -20, 40, 60), LEFT],
+  ["a depth moves the bottom wall", SQUARE, LEFT, undefined, BOTTOM],
+  ["the bottom wall on the outline: the top one", SQUARE, LEFT, box(-20, 0, 60, 60), TOP],
+  ["both on the outline: the right one", SQUARE, BOTTOM, box(0, -20, 40, 60), RIGHT],
+  ["both on the outline: the bottom one", SQUARE, LEFT, box(-20, 0, 60, 40), BOTTOM],
+  ["an L-shape: a side takes the wall at its own right end", L_SHAPE, wall([60, 80], [0, 80]), undefined, wall([60, 40], [60, 80])],
+  ["an L-shape: a side takes the wall at its own bottom end", L_SHAPE, wall([60, 40], [60, 80]), undefined, wall([100, 40], [60, 40])],
+  ["a slanted wall at the right end: the left one", [[[0, 0], [40, 0], [60, 40], [0, 40]]], BOTTOM, undefined, wall([0, 40], [0, 0])],
+  ["slanted walls at both ends: none", [[[0, 0], [40, 0], [60, 40], [-20, 40]]], BOTTOM, undefined, undefined],
+])("movedSide: %s", (_name, rings, side, outline, moved) => {
+  expect(movedSide(rings, side, outline)).toEqual(moved);
+});
+
+test.each<[string, Side, Side, number, number[], string | undefined]>([
+  ["width", BOTTOM, RIGHT, 60, [0, 0, 60, 40], undefined],
+  ["depth", LEFT, BOTTOM, 60, [0, -20, 40, 40], undefined],
+  ["width past the outline", BOTTOM, RIGHT, 90, [0, 0, 80, 40], "outline"],
+])("a typed %s moves that wall to the length from the other end, exactly", (_name, side, wall, units, [left, bottom, right, top], stopped) => {
+  const plan = { rooms: new Map([["kitchen", SQUARE]]), outline: box(-80, -80, 80, 80), unitsPerStep: 4, minWidthUnits: MIN_WIDTH_UNITS.metric };
+  const applied = applyLength(plan, "kitchen", { side, wall }, units);
+  expect(applied).toMatchObject({ result: { shapes: new Map([["kitchen", box(left, bottom, right, top)]]) }, stopped });
 });

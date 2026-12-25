@@ -60,7 +60,7 @@ export class OutlineResize {
   /** The corner, else the edge, of the selected outline near a pixel: within the snap radius of a mouse, or a finger's reach. */
   targetAt(pixel: Pixel, coarse: boolean, { selected, siteFrame: frame, footprints }: OutlineState = this._state()): ResizeTarget | undefined {
     const footprint = footprints.get(BUILDING);
-    if (selected !== BUILDING || !frame || !footprint || !isResizable(frame, footprint, true)) return undefined;
+    if (selected !== BUILDING || !frame || !footprint || !isResizable(footprint)) return undefined;
     const project = (position: Position) => this._map.project(position as [number, number]);
     return resizeTargetAt(pixel, footprint, project, coarse ? FINGER_REACH_PX : snapRadiusPx(false));
   }
@@ -75,7 +75,7 @@ export class OutlineResize {
   start(target: ResizeTarget, pixel: Pixel, coarse: boolean): boolean {
     const { siteFrame: frame, footprints } = this._state();
     const footprint = footprints.get(BUILDING);
-    if (!frame || !footprint || !isResizable(frame, footprint, true)) return false;
+    if (!frame || !footprint || !isResizable(footprint)) return false;
     const [anchorX, anchorY] = frame.toLattice(footprint.coordinates[0][target.index]);
     const [x, y] = this._snap.latticeAt(pixel, frame);
     this._resize = {

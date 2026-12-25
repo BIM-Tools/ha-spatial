@@ -14,7 +14,6 @@ import {
   overallSize,
   reshapeChange,
   ringChange,
-  type SideHandle,
   sideHandles,
   sideLabels,
 } from "../src/plan";
@@ -56,15 +55,15 @@ const RECTANGLE: LatticePoint[] = [
 ];
 const wall = (from: LatticePoint, to: LatticePoint): LatticeEdge => [from, to];
 
-test.each<[string, LatticePoint[], LatticeEdge[], SideHandle[]]>([
-  ["no neighbours: bottom and left", RECTANGLE, [], ["length", "grip", "grip", "length"]],
-  ["a neighbour under part of the bottom: top", RECTANGLE, [wall([50, 0], [150, 0])], ["grip", "grip", "length", "length"]],
-  ["a neighbour along the left: right", RECTANGLE, [wall([0, 100], [0, -50])], ["length", "length", "grip", "grip"]],
-  ["neighbours on both sides of a pair: bottom and left", RECTANGLE, [wall([0, 0], [200, 0]), wall([0, 100], [200, 100]), wall([0, 0], [0, 100]), wall([200, 0], [200, 100])], ["length", "grip", "grip", "length"]],
-  ["a neighbour on the top only: bottom", RECTANGLE, [wall([0, 100], [300, 100])], ["length", "grip", "grip", "length"]],
-  ["a wall meeting the bottom in a point: bottom", RECTANGLE, [wall([200, 0], [300, 0])], ["length", "grip", "grip", "length"]],
-  ["a wall beside the bottom on another line: bottom", RECTANGLE, [wall([0, -4], [200, -4])], ["length", "grip", "grip", "length"]],
-  ["a clockwise ring from the top left: bottom and left", [[0, 100], [200, 100], [200, 0], [0, 0]], [], ["grip", "grip", "length", "length"]],
+test.each<[string, LatticePoint[], LatticeEdge[], boolean[]]>([
+  ["no neighbours: bottom and left", RECTANGLE, [], [true, false, false, true]],
+  ["a neighbour under part of the bottom: top", RECTANGLE, [wall([50, 0], [150, 0])], [false, false, true, true]],
+  ["a neighbour along the left: right", RECTANGLE, [wall([0, 100], [0, -50])], [true, true, false, false]],
+  ["neighbours on both sides of a pair: bottom and left", RECTANGLE, [wall([0, 0], [200, 0]), wall([0, 100], [200, 100]), wall([0, 0], [0, 100]), wall([200, 0], [200, 100])], [true, false, false, true]],
+  ["a neighbour on the top only: bottom", RECTANGLE, [wall([0, 100], [300, 100])], [true, false, false, true]],
+  ["a wall meeting the bottom in a point: bottom", RECTANGLE, [wall([200, 0], [300, 0])], [true, false, false, true]],
+  ["a wall beside the bottom on another line: bottom", RECTANGLE, [wall([0, -4], [200, -4])], [true, false, false, true]],
+  ["a clockwise ring from the top left: bottom and left", [[0, 100], [200, 100], [200, 0], [0, 0]], [], [false, false, true, true]],
 ])("sideHandles puts each length once, off a shared wall, %s", (_, corners, roomEdges, handles) => {
   expect(sideHandles(corners, roomEdges)).toEqual(handles);
 });

@@ -20,7 +20,6 @@ import {
   ctrlZ,
   key,
   pixelShape,
-  sideButtons,
   sideField,
 } from "./room-editor-fixture";
 
@@ -132,6 +131,8 @@ test("a ring that crosses itself is refused with a toast and stays open", async 
 // An outline copied from a map with a slanted right wall, from [400, -400] to [420, -800] on the lattice.
 const SLANTED = pixelShape([0, 100], [100, 100], [105, 200], [0, 200]);
 const latticeCorners = (shape: Polygon) => shape.coordinates[0].slice(0, -1).map((corner) => FRAME.toLattice(corner));
+// The lengths that only say their size: no button, no field.
+const sideLengths = () => liveMarkers().flatMap((marker) => (marker.element.firstElementChild?.className === "side-length" ? [marker.element.firstElementChild] : []));
 const selectSlantedOutline = async () => {
   const mounted = mountEditor(undefined, SLANTED);
   await showFloor(mounted.panel);
@@ -139,9 +140,6 @@ const selectSlantedOutline = async () => {
   await settle(mounted.panel);
   return mounted;
 };
-const pointer = (target: HTMLElement, type: string, [clientX, clientY]: [number, number]) =>
-  target.dispatchEvent(new PointerEvent(type, { clientX, clientY, pointerId: 1, button: 0, bubbles: true, cancelable: true }));
-
 test.each<[string, () => void, [number, number][]]>([
   [
     "its slanted wall's corner dragged onto the line of the others",
@@ -153,19 +151,17 @@ test.each<[string, () => void, [number, number][]]>([
     [[0, -400], [400, -400], [400, -800], [0, -800]],
   ],
   [
-    "the chip of its slanted wall dragged out, along the wall's normal",
+    "its slanted wall dragged out, along the wall's normal",
     () => {
-      const slanted = sideButtons()[1];
-      pointer(slanted, "pointerdown", [102.5, 150]);
-      pointer(slanted, "pointermove", [112.5, 150]);
-      pointer(slanted, "pointerup", [112.5, 150]);
-      slanted.click();
+      handlers.mousedown(mouse(102.5, 150));
+      handlers.mousemove(mouse(112.5, 150));
+      handlers.mouseup(mouse(112.5, 150));
     },
     [[0, -400], [440, -398], [460, -798], [0, -800]],
   ],
-])("a selected outline of another shape shows a length chip on every side, and %s saves it once with one undo step", async (_name, drag, corners) => {
+])("a selected outline of another shape shows a length on every side, and %s saves it once with one undo step", async (_name, drag, corners) => {
   const { panel, connection } = await selectSlantedOutline();
-  expect(sideButtons().map((button) => button.textContent)).toEqual(["10.00 m", "10.01 m", "10.50 m", "10.00 m"]);
+  expect(sideLengths().map((length) => length.textContent)).toEqual(["10.00 m", "10.01 m", "10.50 m", "10.00 m"]);
   drag();
   await vi.waitFor(() => expect(siteSaves(connection)).toHaveLength(1));
   expect(latticeCorners(siteSaves(connection)[0].outline!)).toEqual(corners);
@@ -201,11 +197,11 @@ test("the selected outline is highlighted, and typing a side resizes it without 
   expect(buildingHighlight()).toBe("none");
 });
 
-test("a large outline of another shape with a side under 48 px shows a chip on every other side and none on that one", async () => {
+test("a large outline of another shape with a side under 48 px shows a length on every other side and none on that one", async () => {
   const mounted = mountEditor(undefined, pixelShape([0, 100], [100, 100], [100, 200], [30, 200], [0, 170]));
   await showFloor(mounted.panel);
   chip(mounted.panel, "Building").click();
   await settle(mounted.panel);
-  const shown = sideButtons().map((button) => liveMarkers().find((marker) => marker.element.firstElementChild === button)!.element.style.visibility !== "hidden");
+  const shown = sideLengths().map((length) => length.parentElement!.style.visibility !== "hidden");
   expect(shown).toEqual([true, true, true, false, true]);
 });

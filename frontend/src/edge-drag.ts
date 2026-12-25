@@ -18,13 +18,8 @@ type Project = (position: Position) => Pixel;
 
 const span = (a: number, b: number): [number, number] => [Math.min(a, b) + 0, Math.max(a, b) + 0];
 
-/**
- * Whether the edges and corners of a shape can be dragged: an axis rectangle, or the outline in any
- * shape of one ring; rooms of other shapes keep their shape.
- */
-export function isResizable(frame: PlanFrame, shape: Polygon, isOutline: boolean): boolean {
-  return isAxisRectangle(frame, shape) || (isOutline && shape.coordinates.length === 1);
-}
+/** Whether the edges and corners of the outline can be dragged: in any shape of one ring. */
+export const isResizable = (outline: Polygon) => outline.coordinates.length === 1;
 
 /**
  * Custom. Drags corner `index` of a shape's outer ring to where `snapPoint` puts the pointer, so its two

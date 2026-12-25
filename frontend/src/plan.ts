@@ -206,9 +206,6 @@ export function axisSides(corners: readonly LatticePoint[]): AxisSide[] {
   });
 }
 
-/** What a side of the active rectangle carries: the length of its axis, or only a grip. */
-export type SideHandle = "length" | "grip";
-
 // Whether an axis edge lies on one of `walls` over more than a point.
 const sharesWall = ([from, to]: LatticeEdge, walls: readonly LatticeEdge[]): boolean => {
   const across = from[0] === to[0] ? 0 : 1;
@@ -224,17 +221,17 @@ const sharesWall = ([from, to]: LatticeEdge, walls: readonly LatticeEdge[]): boo
 
 /**
  * Custom. Per edge of an axis rectangle (its four lattice corners), whether it carries the length of
- * its axis or a grip. Opposite sides have the same length, so each length shows once: on the side of
+ * its axis. Opposite sides have the same length, so each length shows once: on the side of
  * the pair that shares no stretch of wall with `roomEdges`, the other rooms of the floor, so it never
  * covers a neighbour; when both or neither do, on the bottom for the width and the left for the depth.
  */
-export function sideHandles(corners: readonly LatticePoint[], roomEdges: readonly LatticeEdge[]): SideHandle[] {
+export function sideHandles(corners: readonly LatticePoint[], roomEdges: readonly LatticeEdge[]): boolean[] {
   const sides = axisSides(corners);
   const shared = corners.map((from, index) => sharesWall([from, corners[(index + 1) % corners.length]], roomEdges));
   const isShared = (side: AxisSide) => shared[sides.indexOf(side)];
   const lengthOn = (usual: AxisSide, opposite: AxisSide) => (isShared(usual) && !isShared(opposite) ? opposite : usual);
   const carriers = [lengthOn("bottom", "top"), lengthOn("left", "right")];
-  return sides.map((side) => (carriers.includes(side) ? "length" : "grip"));
+  return sides.map((side) => carriers.includes(side));
 }
 
 /** Gross area of a draft, holes taken out; saved areas come from the integration. */

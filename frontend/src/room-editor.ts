@@ -1,28 +1,28 @@
 // Keeps the panel's room edits in step with Home Assistant: the area strip, side lengths, and each edit saved at once with undo and redo.
 
-import { point } from "@turf/helpers";
-import type { FeatureCollection, Polygon } from "geojson";
+import { lineString, point } from "@turf/helpers";
+import type { FeatureCollection, Polygon, Position } from "geojson";
 import { html } from "lit";
 import type { GeoJSONSource, Map as MapLibreMap } from "maplibre-gl";
 import "./area-strip";
 import { type AreaEntry, BUILDING, firstToDraw, newAreaName, stripOrder } from "./areas";
 import { BoxInteraction, type EditorSnapshot } from "./box-interaction";
-import { floorPlanOf, lengthGesture } from "./drag-gesture";
+import { type TypedSide, applyLength, floorPlanOf } from "./drag-gesture";
 import { dropMessage } from "./drop-message";
-import { isResizable } from "./edge-drag";
 import { type Change, History, type RoomProperties, type SiteFields, clearChange, dropChange, roomProperties, startOverChange } from "./history";
 import type { LayerColours } from "./map-paint";
 import { byLevel } from "./map-view";
 import type { Plan } from "./onboarding";
 import { EMPTY } from "./panel-state";
 import { type ChangeOrRefusal, isAxisRectangle, overallSize, reshapeChange, ringChange } from "./plan";
-import { type Outcome, applyGesture, isRefusal } from "./room-push";
+import type { Outcome } from "./room-push";
 import type { ResizeTarget, ScreenBox } from "./screen";
-import { type SideControls, showSideControls, type SideRoom } from "./side-controls";
-import type { LatticePoint } from "./lattice";
+import type { Editing } from "./length-field";
+import { type SideControls, type SideRoom, showSideControls } from "./side-controls";
+import { type LatticePoint, type Side, lengthOf, tidy } from "./lattice";
 import type { PlanFrame } from "./site-frame";
 import { snapCandidatesFor } from "./snap";
-import { type HassUnits, type Refusal, formatSize, isUsCustomary, refusalMessage, saveFailure } from "./units";
+import { type HassUnits, type Refusal, formatSize, isUsCustomary, lengthError, noLengthMessage, parseLength, refusalMessage, saveFailure } from "./units";
 
 interface Connection {
   sendMessagePromise<T>(message: { type: string; [key: string]: unknown }): Promise<T>;
@@ -72,6 +72,8 @@ export interface EditorHost {
 // A later save that succeeds closes the failure toast through this id.
 const SAVE_FAILED_ID = "spatial-save-failed";
 
+const wallData = (ends?: Position[]): FeatureCollection => (ends ? { type: "FeatureCollection", features: [lineString(ends)] } : EMPTY);
+
 export class RoomEditor {
   floors: FloorEntry[] = [];
   // Align picks a wall on the map, so rooms are not edited meanwhile.
@@ -81,7 +83,7 @@ export class RoomEditor {
   private _footprints = new Map<string, Polygon>();
   private _properties = new Map<string, RoomProperties>();
   private _floor: string | null | "all" = "all";
-  // What shows handles and side chips: a room with a shape, or the Building.
+  // What shows handles and side lengths: a room with a shape, or the Building.
   private _selection?: string;
   // The pill without a shape the user picked as the next room.
   private _picked?: string;
@@ -95,7 +97,10 @@ export class RoomEditor {
   private _saveFailedShown = false;
   private _sides?: SideControls;
   private _resizeLive = false;
-  private _editingSide?: number;
+  // The length field that is open or just closed, and after a refusal or a failed save what was typed.
+  private _editing?: Editing;
+  // Unset before the first room of this visit, true while the guide says lengths take typed sizes, then false.
+  private _lengthTip?: boolean;
   // The outline a map building offers, from the panel; never stored until Use outline.
   private _mapOutline?: Polygon;
   // Draw it myself answers the offer for this visit.
@@ -154,7 +159,7 @@ export class RoomEditor {
    */
   plan(floorName: (floor: string | null) => string): Pick<
     Plan,
-    "outlineStored" | "outlineOffer" | "checkingLength" | "outlineIsBox" | "floors" | "aligning" | "selected" | "addBand" | "next"
+    "outlineStored" | "outlineOffer" | "checkingLength" | "lengthTip" | "outlineIsBox" | "floors" | "aligning" | "selected" | "addBand" | "next"
   > {
     const offered = this._offeredOutline();
     const frame = this._host.siteFrame();
@@ -171,6 +176,7 @@ export class RoomEditor {
       outlineStored: this._footprints.has(BUILDING),
       outlineOffer: size && `${size}${overall}`,
       checkingLength: this._checkingLength && this._selected === BUILDING && this._footprints.has(BUILDING),
+      lengthTip: this._lengthTip === true && this._selected !== undefined && this._selected !== BUILDING,
       outlineIsBox: Boolean(outline && frame && isAxisRectangle(frame, outline)),
       floors,
       aligning: this.aligning,
@@ -278,6 +284,9 @@ export class RoomEditor {
       source: "spatial-map-guide",
       paint: { ...colours["spatial-map-guide"], "line-width": 1, "line-dasharray": [1, 2] },
     });
+    // The wall a typed length will move.
+    map.addSource("spatial-moving-wall", { type: "geojson", data: wallData(this._sides?.moving) });
+    map.addLayer({ id: "spatial-moving-wall", type: "line", source: "spatial-moving-wall", paint: { ...colours["spatial-moving-wall"], "line-width": 4 } });
     map.addSource("spatial-handles", { type: "geojson", data: this._handles() });
     map.addLayer({
       id: "spatial-handles",
@@ -369,7 +378,7 @@ export class RoomEditor {
     this._map?.getSource<GeoJSONSource>("spatial-map-guide")?.setData(this._shownGuide() ?? EMPTY);
   }
 
-  /** One write and one undo step; then the outline is selected, where its side chips take a typed length. */
+  /** One write and one undo step; then the outline is selected, where its side lengths take a typed size. */
   useMapOutline = () => {
     const outline = this._offeredOutline();
     if (!outline) return;
@@ -517,7 +526,7 @@ export class RoomEditor {
   private _select(areaId: string | undefined) {
     this._selection = areaId;
     if (areaId !== this._renaming) this._renaming = "";
-    this._editingSide = undefined;
+    this._editing = undefined;
     this._showSelection();
     this._showSides();
     this._host.requestUpdate();
@@ -628,34 +637,51 @@ export class RoomEditor {
   }
 
   private _showSides() {
-    // The controls follow the draft until the resize ends; `_resizing` rebuilds them then. A held
-    // control would lose its pointer capture, so nothing is rebuilt from its press on.
+    // The controls follow the draft until the resize ends; `_resizing` rebuilds them then. A held drag
+    // hides them, so nothing is rebuilt from its press on.
     if (this._resizeLive || this._interaction?.holding) return;
-    this._sides?.remove();
+    const focused = this._sides?.remove();
+    if (focused) this._editing ??= { side: focused, closed: true };
     this._sides = undefined;
-    const [map, interaction] = [this._map, this._interaction];
+    this._showMovingWall();
+    const map = this._map;
     const areaId = this._selected;
-    const footprint = areaId === undefined ? undefined : this._footprints.get(areaId);
-    if (!map || !interaction || this.aligning || this._floor === "all" || areaId === undefined || !footprint) return;
+    const stored = areaId === undefined ? undefined : this._footprints.get(areaId);
+    if (!map || this.aligning || this._floor === "all" || areaId === undefined || !stored) return;
     const frame = this._host.siteFrame();
-    if (!frame || !isResizable(frame, footprint, areaId === BUILDING)) return;
+    if (!frame) return;
+    // A room's wall has one length, spare corners or not; each edge of the outline drags on its own.
+    const footprint = areaId === BUILDING ? stored : frame.polygonOf(tidy(frame.ringsOf(stored)));
     const floorAreaIds = this._order().map((area) => area.area_id);
     const roomEdges = snapCandidatesFor(frame, floorAreaIds, this._footprints, areaId).roomEdges;
-    const room = { areaId, footprint, frame, units: this._host.units(), roomEdges };
-    this._sides = showSideControls(map, interaction, room, this._editingSide, {
-      open: (edgeIndex) => {
-        this._editingSide = edgeIndex;
-        this._showSides();
+    const outline = areaId === BUILDING ? undefined : this._footprints.get(BUILDING);
+    const room = { areaId, name: this._nameOf(areaId), footprint, frame, units: this._host.units(), roomEdges, outline: outline && frame.ringsOf(outline) };
+    this._sides = showSideControls({
+      map,
+      room,
+      // A field opens once the save before it has settled.
+      editing: this._saving ? undefined : this._editing,
+      actions: {
+        edit: (side) => {
+          this._editing = side ? { side } : this._editing && { side: this._editing.side, closed: true };
+          this._showSides();
+        },
+        // In the frame the field was built in, as a newer one may be loading.
+        type: (typed, text, then) => this._typeLength(room, typed, text, then),
       },
-      close: () => this._select(areaId),
-      // In the frame the field was built in, as a newer one may be loading.
-      type: (edgeIndex, metres) => this._typeLength(room, edgeIndex, metres),
-    }, () => this._host.labelBoxes());
+      avoid: () => this._host.labelBoxes(),
+    });
+    // Closed, or its side is gone: the field does not come back.
+    if (!this._sides.moving && !this._saving) this._editing = undefined;
+    this._showMovingWall(this._sides.moving);
+  }
+
+  private _showMovingWall(ends?: Position[]) {
+    this._map?.getSource<GeoJSONSource>("spatial-moving-wall")?.setData(wallData(ends));
   }
 
   private _resize(resized: ChangeOrRefusal) {
     if ("refusal" in resized) return this._refuse(resized.refusal);
-    this._editingSide = undefined;
     this._whileSaving(() => this._apply(resized.change));
   }
 
@@ -663,21 +689,42 @@ export class RoomEditor {
     this._host.toast({ message: refusalMessage(refusal, this._host.units()) });
   }
 
-  // A typed length is an exact stretch; the outline is no room, so it is stretched alone and pushes nothing.
-  private _typeLength({ areaId, footprint, frame }: SideRoom, edgeIndex: number, metres: number | undefined) {
-    const units = Math.round((metres ?? 0) / frame.unitM);
-    if (units < frame.unitsPerStep) return this._refuse("too_small");
-    const floor = floorPlanOf(frame, this._order().map((area) => area.area_id), this._footprints, isUsCustomary(this._host.units()));
-    const rings = frame.ringsOf(footprint);
-    const plan = areaId === BUILDING ? { ...floor, rooms: new Map([[BUILDING, rings]]), outline: undefined } : floor;
-    const result = applyGesture(plan, lengthGesture(areaId, rings, edgeIndex, units));
-    if (typeof result === "string") {
-      if (isRefusal(result)) this._refuse(result);
-      return;
+  // The outline is no room, so it is stretched alone and pushes nothing. A refused or unreadable length keeps its
+  // field open and says why.
+  private _typeLength({ areaId, footprint, frame, units: hass }: SideRoom, typed: TypedSide, text: string, then?: Side) {
+    // A drag that started meanwhile has dropped the field.
+    if (this._saving || !this._editing) return;
+    const { side } = typed;
+    // The open field's own object, which keeps its cursor for the rebuild.
+    const fail = (error: string) => {
+      Object.assign(this._editing!, { text, error });
+      this._showSides();
+    };
+    const metres = parseLength(text, hass);
+    const invalid = lengthError(metres, hass);
+    if (invalid) return fail(invalid);
+    const units = Math.round(metres! / frame.unitM);
+    // The same length in other words writes nothing.
+    if (units === lengthOf([side.from, side.to])) {
+      this._editing = then ? { side: then } : { side, closed: true };
+      return this._showSides();
     }
-    this._editingSide = undefined;
-    if (areaId !== BUILDING) return void this._drop(result, frame);
-    this._resize(reshapeChange(frame, BUILDING, footprint, frame.polygonOf(result.shapes.get(BUILDING)!)));
+    const floor = floorPlanOf(frame, this._order().map((area) => area.area_id), this._footprints, isUsCustomary(hass));
+    const plan = areaId === BUILDING ? { ...floor, rooms: new Map([[BUILDING, frame.ringsOf(footprint)]]), outline: undefined } : floor;
+    const { result, stopped } = applyLength(plan, areaId, typed, units);
+    if (typeof result === "string" || stopped === "wall") {
+      return fail(noLengthMessage(typeof result === "string" ? result : "unchanged", stopped === "outline", hass));
+    }
+    // Set before the save, so a failed one leaves the field with what was typed.
+    Object.assign(this._editing!, { text, then, error: undefined });
+    if (areaId !== BUILDING) void this._drop(result, frame, stopped && noLengthMessage("unchanged", true, hass));
+    else {
+      const resized = reshapeChange(frame, BUILDING, footprint, frame.polygonOf(result.shapes.get(BUILDING)!));
+      if ("refusal" in resized) return fail(refusalMessage(resized.refusal, hass));
+      void this._whileSaving(() => this._apply(resized.change));
+    }
+    this._lengthTip = false;
+    this._showSides();
   }
 
   // A ring the plan refuses stays open, with the reason as a toast.
@@ -694,17 +741,18 @@ export class RoomEditor {
     return true;
   }
 
-  // One drop is one save, one undo step and at most one toast. A first shape is selected, with its add
-  // band off.
-  private _drop(outcome: Outcome, frame: PlanFrame) {
+  // One drop is one save, one undo step and at most one toast, `warning` after what became of the rooms. A first shape
+  // is selected, with its add band off.
+  private _drop(outcome: Outcome, frame: PlanFrame, warning?: string) {
     const { areaId } = outcome;
     const change = dropChange(outcome, frame, this._footprints, this._properties);
     const first = this._footprints.has(areaId) ? undefined : (change.after[areaId] ?? undefined);
     const [floor, selection] = [this._floor, this._selection];
-    const message = dropMessage(outcome, (id) => this._nameOf(id));
+    const message = [dropMessage(outcome, (id) => this._nameOf(id)), warning].filter(Boolean).join(". ");
     this._host.hideLabels([]);
     return this._whileSaving(async () => {
       await this._apply(change);
+      if (first && areaId !== BUILDING) this._lengthTip = this._lengthTip === undefined;
       // A room picked while the save ran stays selected.
       if (first && this._floor === floor && this._selection === selection) {
         this._picked = undefined;
@@ -719,6 +767,10 @@ export class RoomEditor {
 
   // Labels and side controls would stand at the old shapes.
   private _previewShapes(shapes: ReadonlyMap<string, Polygon | null> | undefined) {
+    if (shapes) {
+      this._editing = undefined;
+      this._showMovingWall();
+    }
     this._host.previewRooms(shapes);
     this._host.hideLabels(shapes ? [...shapes.keys()] : []);
     this._sides?.hide(Boolean(shapes));
@@ -727,10 +779,12 @@ export class RoomEditor {
     if (!shapes) this._showSides();
   }
 
-  // Followed, not rebuilt, so a held control keeps its pointer capture; a save rebuilds them.
+  // Followed, not rebuilt, so the lengths count along with the drag; a save rebuilds them.
   private _resizing(resizing: { target: ResizeTarget; draft: Polygon } | undefined): readonly ScreenBox[] {
     if (Boolean(resizing) !== this._resizeLive) {
       this._resizeLive = Boolean(resizing);
+      this._editing = undefined;
+      this._showMovingWall();
       // Only the outline is resized, and its draft covers every room on the floor.
       this._host.hideLabels(resizing ? this._order().map((area) => area.area_id) : []);
     }
@@ -742,6 +796,9 @@ export class RoomEditor {
   private async _apply(change: Change) {
     await this._send(change, "after");
     this._history.record(change);
+    // A typed field is answered once saved, also by Retry.
+    const { side, text, then } = this._editing ?? {};
+    if (text !== undefined) this._editing = { side: then ?? side!, closed: !then, moved: true };
   }
 
   // One action at a time: a second one before the first settles would build on a stale footprint.

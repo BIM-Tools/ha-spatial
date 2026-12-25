@@ -107,6 +107,13 @@ export const tidy = (rings: Rings): Rings => rings.map(withoutSpareCorners);
 
 export const sidesOf = (rings: Rings): Side[] => oriented(tidy(rings)).flatMap((ring) => edgesOf(ring).map(([from, to]) => ({ from, to })));
 
+/** The side of a shape that the outer ring's edge from corner `edgeIndex` lies on. */
+export function sideAt(rings: Rings, edgeIndex: number): Side {
+  const ring = rings[0];
+  const ends = [ring[edgeIndex], ring[(edgeIndex + 1) % ring.length]];
+  return sidesOf(rings).find(({ from, to }) => ends.every((end) => onSegment(end, [from, to])))!;
+}
+
 /** The coordinate a side along a site axis keeps, 0 for x, and the sign of the way into the room along it. */
 export const axisOf = ({ from, to }: Side) => {
   const across = from[0] === to[0] ? 0 : 1;

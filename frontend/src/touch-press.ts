@@ -15,7 +15,7 @@ export interface TouchTarget {
   aim(pixel: Pixel): Aim | undefined;
   // Starts the drag on the plan as it is now; false when there is nothing to hold.
   press(pixel: Pixel, free: boolean, coarse: boolean): boolean;
-  // Whether anything is held, by a finger here or on a control of the map.
+  // Whether anything is held, a press that waits for a save included.
   readonly held: boolean;
   dragTo(pixel: Pixel, free: boolean): void;
   release(pixel: Pixel, free: boolean): boolean;

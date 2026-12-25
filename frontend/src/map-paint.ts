@@ -230,6 +230,7 @@ export const layerColours = (paint: MapPaint, kind?: ColourBy): LayerColours => 
   "spatial-pick-hover": { "line-color": paint.primary },
   "spatial-pick-hover-fill": { "fill-color": paint.pickHoverFill },
   "spatial-place": { "circle-color": paint.primary, "circle-stroke-color": paint.handleFill },
+  "spatial-moving-wall": { "line-color": paint.primary },
   "spatial-handles": { "circle-color": paint.handleFill, "circle-stroke-color": paint.primary },
   "spatial-draft-fill": { "fill-color": apart(paint.apartFill, paint.draftFill) },
   "spatial-draft": { "line-color": apart(paint.warningEdge, paint.primary) },

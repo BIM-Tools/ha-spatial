@@ -240,15 +240,12 @@ test("the hint goes on the press, with a button held, over a control, for a fing
   await shown();
 });
 
-test.each<[string, boolean, () => void]>([
-  ["a press while a save runs", true, () => handlers.mousedown(pointEvent(25, 25))],
-  ["a press on a length chip", false, () => mounted!.pressSide(1, { x: 50, y: 25 }, false, false)],
-])("the hint goes with %s that falls in the frame of a hover", async (_name, saving, press) => {
-  mountInteraction({ neighbours: [NEIGHBOUR], selected: "0", saving });
+test("the hint goes with a press while a save runs that falls in the frame of a hover", async () => {
+  mountInteraction({ neighbours: [NEIGHBOUR], selected: "0", saving: true });
   await hoverAt(25, 25);
   expect(hint()).toBeDefined();
   handlers.mousemove(pointEvent(26, 25));
-  press();
+  handlers.mousedown(pointEvent(25, 25));
   await nextFrame();
   expect(hint()).toBeUndefined();
 });
@@ -632,8 +629,6 @@ test.each<[string, () => void]>([
   ["a window blur", () => window.dispatchEvent(new Event("blur"))],
   ["Escape", () => window.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape" }))],
   ["a floor change", () => mounted!.modeChanged()],
-  // A side control keeps its touches from the map, so only its press tells.
-  ["a second finger on a side control", () => mounted!.pressSide(1, { x: 50, y: 25 }, false, true)],
 ])("%s during a finger's drag shows the stored shapes and saves nothing", (name, cancel) => {
   vi.useFakeTimers();
   const { onDrop, onPreview } = mountInteraction({ selected: "0", neighbours: [NEIGHBOUR] });
@@ -787,18 +782,6 @@ test("a second finger anywhere on the map makes it a pinch", () => {
   label.remove();
 });
 
-test("a second finger on a side control while the hold runs cancels it and starts nothing", () => {
-  vi.useFakeTimers();
-  const { onDrop } = mountInteraction({ selected: "0", neighbours: [NEIGHBOUR] });
-  handlers.touchstart(touch(25, 25));
-  expect(mounted!.pressSide(1, { x: 50, y: 25 }, false, true)).toBe(false);
-  vi.advanceTimersByTime(300);
-  expect([mounted!.holding, holdRing(), dragPan.isEnabled()]).toEqual([false, null, true]);
-  slide(60, 25);
-  lift(60, 25);
-  expect(onDrop).not.toHaveBeenCalled();
-});
-
 test("a pen is a mouse on the map", () => {
   const { onDrop } = mountInteraction();
   pointerOf("pen");
@@ -808,25 +791,11 @@ test("a pen is a mouse on the map", () => {
   expect(onDrop).toHaveBeenCalledTimes(1);
 });
 
-test.each<[string, () => void]>([
-  [
-    "on the map",
-    () => {
-      holdAt(50, 25);
-      slide(70, 25);
-    },
-  ],
-  [
-    "on a side control",
-    () => {
-      mounted!.pressSide(1, { x: 50, y: 25 }, false, true);
-      mounted!.dragTo({ x: 72, y: 25 }, false);
-    },
-  ],
-])("a mouse moved while a finger drags %s does not take the drag over", (_name, dragByFinger) => {
+test("a mouse moved while a finger drags does not take the drag over", () => {
   vi.useFakeTimers();
   const { onDrop } = mountInteraction({ selected: "0", neighbours: [NEIGHBOUR] });
-  dragByFinger();
+  holdAt(50, 25);
+  slide(70, 25);
   pointerOf("mouse");
   handlers.mousedown(pointEvent(200, 200));
   handlers.mousemove(pointEvent(300, 25));

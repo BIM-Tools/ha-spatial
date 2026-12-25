@@ -1,7 +1,8 @@
-"""Smoke test: rooms drawn by mouse and finger, a shared wall moved, in a fresh Home Assistant."""
+"""Smoke test: rooms drawn, their shared wall moved and a width typed, in a fresh Home Assistant."""
 
 import json
 import os
+import re
 import time
 import urllib.parse
 import urllib.request
@@ -181,6 +182,26 @@ def move_shared_wall(page, panel, websocket):
     return drawn, pulled, pushed, both()
 
 
+def type_width(panel, websocket, name, wider_m):
+    """Types a width `wider_m` over the one the field shows; returns it, the room's area_m2 before
+    and after, and the width the field then shows."""
+    settle(panel)
+    before = area_m2(websocket, name)
+    button = panel.get_by_role("button", name=re.compile(f"^Width of {name},"))
+
+    def shown():
+        return float(re.search(r", ([\d.]+) m\.", button.get_attribute("aria-label")).group(1))
+
+    width = round(shown() + wider_m, 1)
+    button.click()
+    field = panel.get_by_role("textbox", name=f"Width of {name}")
+    field.fill(str(width))
+    field.press("Enter")
+    after = wait_for_change(websocket, name, before)
+    settle(panel)
+    return width, before, after, shown()
+
+
 def open_panel(page):
     """Logs in and opens the panel on the Ground floor."""
     # Proves the panel draws without map tiles.
@@ -288,8 +309,8 @@ def draw_by_touch(websocket, name):
 
 def draw_rooms(websocket, kitchen_id):
     """Draws Kitchen, then Bedroom from 5 px right of Kitchen's top right corner without a click
-    between, then moves their shared wall; returns Kitchen, Bedroom, Kitchen's neighbours then,
-    and the areas of the wall moves."""
+    between, moves their shared wall, then types Kitchen's width; returns Kitchen, Bedroom,
+    Kitchen's neighbours then, the areas of the wall moves and what the typed width gave."""
     with sync_playwright() as playwright:
         page = playwright.chromium.launch().new_page(viewport={"width": 1280, "height": 800})
         panel = open_panel(page)
@@ -307,7 +328,8 @@ def draw_rooms(websocket, kitchen_id):
         bedroom = wait_for_features(websocket, "Bedroom")
         # Before the wall moves, which the last undo only takes back in part.
         adjacent = websocket.call("spatial/area/adjacent", area_id=kitchen_id)["area_ids"]
-        return kitchen, bedroom, adjacent, move_shared_wall(page, panel, websocket)
+        moves = move_shared_wall(page, panel, websocket)
+        return kitchen, bedroom, adjacent, moves, type_width(panel, websocket, "Kitchen", 0.5)
 
 
 def main():
@@ -328,7 +350,7 @@ def main():
         )
     websocket.call("spatial/site/update", bearing_deg=20)
 
-    kitchen, bedroom, adjacent, (drawn, pulled, pushed, undone) = draw_rooms(
+    kitchen, bedroom, adjacent, (drawn, pulled, pushed, undone), typed = draw_rooms(
         websocket, areas["Kitchen"]["area_id"]
     )
     assert kitchen[0]["properties"]["area_m2"] > 0, kitchen[0]
@@ -342,6 +364,9 @@ def main():
     print(f"PASS: shared wall pushed, Bedroom shrank to {pushed[1]} m2")
     assert undone == pulled, (pulled, undone)
     print(f"PASS: one Undo restored both rooms, {undone[0]} and {undone[1]} m2")
+    width, before_m2, after_m2, shown = typed
+    assert after_m2 > before_m2 and abs(shown - width) < 0.05, typed
+    print(f"PASS: a typed width of {width} m is stored, Kitchen grew to {after_m2} m2")
 
     # Onboarding creates Living Room.
     living = areas["Living Room"]["area_id"]

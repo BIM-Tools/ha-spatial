@@ -1,5 +1,7 @@
 // Shows and reads lengths and areas in Home Assistant's unit system and the user's number format, and words why a save did not happen; storage stays metric.
 
+import type { NoChange } from "./room-push";
+
 /** The parts of Home Assistant's `hass` object that decide the unit system and the number format. */
 export interface HassUnits {
   config: { unit_system: { length: string } };
@@ -186,4 +188,14 @@ export function lengthError(metres: number | undefined, hass: HassUnits): string
   if (metres !== undefined && metres >= SHORTEST_LENGTH[system] && metres <= LONGEST_LENGTH[system]) return undefined;
   if (system === "us") return "Use feet and inches, from 4″ to 328′, like 12′ 6″";
   return metres === undefined ? "Enter a number, like 3.75" : "Enter a length from 0.10 to 100 m";
+}
+
+/**
+ * Why a typed length moves no wall, or not as far as typed. `outlineStops` when the wall would have to
+ * pass the outline.
+ */
+export function noLengthMessage(reason: NoChange, outlineStops: boolean, hass: HassUnits): string {
+  if (reason === "unstorable") return "That length leaves a shape that cannot be saved";
+  if (reason !== "unchanged") return refusalMessage(reason, hass);
+  return outlineStops ? "The outline stops that wall" : "That wall cannot move that far";
 }

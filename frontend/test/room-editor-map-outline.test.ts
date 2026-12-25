@@ -66,7 +66,7 @@ test("Use outline saves it as the outline in one undoable write, then asks to ch
   await vi.waitFor(() => expect(siteSaves(connection)).toHaveLength(1));
   expect(latticeCorners(siteSaves(connection)[0].outline!)).toEqual([[6, 6], [394, 6], [394, 314], [6, 314], [6, 6]]);
   await vi.waitFor(() => expect(guidePart(panel, ".text")).toBe("Check one length you know"));
-  expect(guidePart(panel, ".detail")).toBe("For example the front of the house. Tap it to type the real size.");
+  expect(guidePart(panel, ".detail")).toBe("For example the front of the house. Click a length to type the exact size.");
   expect(preview()).toEqual({ type: "FeatureCollection", features: [] });
   buttonNamed(panel, "Looks right")!.click();
   await settle(panel);
