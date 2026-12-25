@@ -28,6 +28,8 @@ export class TouchPress {
   private _timer?: ReturnType<typeof setTimeout>;
   // Where the finger came down.
   private _from: Pixel = { x: 0, y: 0 };
+  // And when, on the clock of its events.
+  private _downAt = 0;
   // This finger drags something.
   private _editing = false;
   private _afterHold = false;
@@ -83,6 +85,7 @@ export class TouchPress {
     const onField = (event.originalEvent.changedTouches[0].target as Element).closest(".side-field");
     if (!aim || (aim === "at once" && onField)) return;
     this._from = pixel;
+    this._downAt = event.originalEvent.timeStamp;
     if (aim === "at once") {
       // Keeps MapLibre from panning the map under the drag.
       event.preventDefault();
@@ -106,10 +109,12 @@ export class TouchPress {
 
   private _move = (event: MapTouchEvent) => {
     const pixel = this._pixel(event);
-    if (this._editing) this._target.dragTo(pixel, event.originalEvent.altKey);
-    else if (this.pending && Math.hypot(pixel.x - this._from.x, pixel.y - this._from.y) > HOLD_SLOP_PX) {
-      this._letGo();
-    }
+    const panning = Math.hypot(pixel.x - this._from.x, pixel.y - this._from.y) > HOLD_SLOP_PX;
+    if (this._editing) {
+      // A busy page can run the hold's timer before a move the finger made in time reaches it.
+      if (this._afterHold && panning && event.originalEvent.timeStamp - this._downAt < HOLD_MS) this._abort();
+      else this._target.dragTo(pixel, event.originalEvent.altKey);
+    } else if (this.pending && panning) this._letGo();
   };
 
   // A second finger on the map has let go of the first already, so what lifts here is the finger that edits.

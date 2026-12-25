@@ -591,6 +591,22 @@ test.each<[string, number, number]>([
   expect(onDrop).toHaveBeenCalledTimes(drops);
 });
 
+// A busy page runs the hold's timer before a move that waits its turn, so the move's own time decides.
+test.each<[string, number, number]>([
+  ["within 300 ms draws nothing, however late it arrives", 100, 0],
+  ["after 300 ms draws", 400, 1],
+])("a move made %s", (_name, movedAt, drops) => {
+  vi.useFakeTimers();
+  const { onDrop } = mountInteraction();
+  const at = (timeStamp: number, event: ReturnType<typeof touch>) => (Object.assign(event.originalEvent, { timeStamp }), event);
+  handlers.touchstart(at(0, touch(100, 0)));
+  vi.advanceTimersByTime(300);
+  handlers.touchmove(at(movedAt, touch(140, 40)));
+  lift(140, 40);
+  expect(onDrop).toHaveBeenCalledTimes(drops);
+  expect([dragPan.isEnabled(), holdRing()]).toEqual([true, null]);
+});
+
 test("a tap draws nothing, leaves the map its finger and keeps its click", () => {
   vi.useFakeTimers();
   const { onDrop, onPickRoom } = mountInteraction();
