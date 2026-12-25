@@ -102,7 +102,8 @@ licence of every bundled package (listed in that workflow) and creates the relea
   and cuts and joins rooms.
 - A finger pans, except on a handle, where it drags at once, and after a hold of 300 ms, which
   draws, moves or adds. More than 8 px of movement before that is a pan; a second finger on the map
-  takes the drag back. A selected room's handles reach outside it only while its add band is on, so
+  takes the drag back. The time of the move itself counts: when a busy page runs the hold before a move
+  made in time, nothing is drawn. A selected room's handles reach outside it only while its add band is on, so
   the next room can start beside the last. A closed length field passes its touches to the map and
   never drags at once; its click still opens it. MapLibre's touch points count every finger on the page, so `touch-press.ts`
   reads the browser's own.
