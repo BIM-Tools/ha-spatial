@@ -271,6 +271,11 @@ describe("applyGesture", () => {
     expect(areas(done(narrow, gesture))).toEqual(expected);
   });
 
+  test("a room that had no floor inside its walls goes back to the rooms to place once a push leaves it no net area", () => {
+    const side = { from: [0, 0], to: [200, 0] } as const;
+    expect(done(narrow, stretching(-96, false, side)).shapes.get("shaft")).toBeNull();
+  });
+
   test("a neighbour left with no floor inside its walls is covered", () => {
     const of = floor({ k: box(0, 0, 100, 340) }, box(0, 0, 400, 340));
     expect(draw(of, "t", [6, 0], [200, 326]).covered).toEqual(["k"]);

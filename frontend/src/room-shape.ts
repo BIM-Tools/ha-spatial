@@ -139,14 +139,14 @@ const bandOf = (edge: LatticeEdge, half: number): Rings => {
 /**
  * Custom. Whether a shape has floor: a part wider than `minWidth`, and a net area as `net_area` of
  * `geometry.py` takes it, half an exterior wall along the outline and half an interior wall elsewhere.
- * With no `minWidth` anything left counts.
+ * With no `minWidth` any net area left counts.
  */
 export function hasFloor(
   rings: Rings,
   { outline = [], unitsPerStep, minWidthUnits }: { outline?: Rings; unitsPerStep: number; minWidthUnits: number },
   minWidth = minWidthUnits,
 ): boolean {
-  if (!minWidth) return true;
+  if (!minWidth) return netArea(rings, outline, minWidthUnits / 2, unitsPerStep / 2) > 0;
   const half = minWidth / 2;
   const { left, bottom, right, top } = boundsOf(rings.flat());
   if (Math.min(right - left, top - bottom) <= minWidth || netArea(rings, outline, half, unitsPerStep / 2) <= 0) return false;
