@@ -586,7 +586,7 @@ class SpatialPanel extends LitElement {
       : noRooms
         ? { kind: "done", text: "No rooms yet" }
         : step;
-    if (!line?.text) return nothing;
+    if (!line?.text || this._editor?.dragging) return nothing;
     const buttons = line.buttons ?? [];
     return html`<div class="guide-row">
       <div class="guide ${line.detail || buttons.length ? "two-lines" : ""}" role="status">

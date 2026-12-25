@@ -73,3 +73,27 @@ test("the room colours come from Home Assistant's state colours, with its defaul
   expect(paint.cool).toBe("rgba(33,150,243,0.6)");
   expect(paint.heat).toBe("rgba(255,87,34,0.6)");
 });
+
+const luminance = (colour: string) => {
+  const [r, g, b] = colour.match(/[\d.]+/g)!.map((part) => Number(part) / 255).map((part) => (part <= 0.04045 ? part / 12.92 : ((part + 0.055) / 1.055) ** 2.4));
+  return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+};
+
+// The light map's ground and the dark one.
+test.each([
+  [false, "rgb(241,236,225)"],
+  [true, "rgb(31,33,36)"],
+])("the edge of lost floor keeps 3:1 against the map (dark %s)", (dark, ground) => {
+  document.body.style.setProperty("--card-background-color", dark ? "#1c1c1c" : "#ffffff");
+  document.body.style.setProperty("--primary-text-color", dark ? "#e1e1e1" : "#212121");
+  const [low, high] = [luminance(readMapPaint(document.body, dark).warningEdge), luminance(ground)].sort((a, b) => a - b);
+  expect((high + 0.05) / (low + 0.05)).toBeGreaterThanOrEqual(3);
+});
+
+test("a box that cannot be saved is edged in the darkened warning colour, as lost floor is", () => {
+  const paint = readMapPaint(document.body, false);
+  const expression = createPropertyExpression(layerColours(paint)["spatial-draft"]["line-color"], "line-color", latest.paint_line["line-color"] as never);
+  if (expression.result !== "success") throw new Error("not a valid line expression");
+  const { r, g, b } = expression.value.evaluate({ zoom: 0 }, { properties: { apart: true } } as never) as { r: number; g: number; b: number };
+  expect(`rgba(${[r, g, b].map((part) => Math.round(part * 255))},1)`).toBe(paint.warningEdge);
+});

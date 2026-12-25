@@ -6,7 +6,9 @@ import {
   buttonNamed,
   chooseFromMenu,
   guideText,
+  handlers,
   headerButton,
+  nextFrame,
   settle,
   resetFakes,
   siteReply,
@@ -33,6 +35,7 @@ import {
   ctrlZ,
   renameField,
   drag,
+  mouse,
 } from "./room-editor-fixture";
 
 vi.mock("maplibre-gl", async () => (await import("./panel-harness")).fakeMapLibre);
@@ -120,14 +123,41 @@ test.each<[string, (panel: HTMLElement) => void]>([
   remove(panel);
   await vi.waitFor(() => expect(saves(connection)).toHaveLength(1));
   expect(saves(connection)[0].areas).toEqual({ kitchen: null });
+  await vi.waitFor(() => expect(toastMessages()).toEqual(["Kitchen shape removed"]));
   await vi.waitFor(() => expect(buttonNamed(panel, "Undo")!.disabled).toBe(false));
-  buttonNamed(panel, "Undo")!.click();
+  toasts[0].action!.action();
   await vi.waitFor(() => expect(saves(connection)).toHaveLength(2));
   expect(saves(connection)[1]).toMatchObject({ areas: { kitchen: KITCHEN }, properties: { kitchen: KITCHEN_PROPERTIES } });
   await vi.waitFor(() => expect(buttonNamed(panel, "Redo")!.disabled).toBe(false));
   buttonNamed(panel, "Redo")!.click();
   await vi.waitFor(() => expect(saves(connection)).toHaveLength(3));
   expect(saves(connection)[2]).toMatchObject({ areas: { kitchen: null }, properties: {} });
+});
+
+test("removing the outline names it, and the toast offers Undo", async () => {
+  const { panel, connection } = mountEditor();
+  await showFloor(panel);
+  const building = chipNames(panel)[0]!;
+  chip(panel, building).click();
+  await vi.waitFor(() => expect(buttonNamed(panel, "Remove shape")!.disabled).toBe(false));
+  key("keydown", "Delete");
+  await vi.waitFor(() => expect(toastMessages()).toEqual([`${building} shape removed`]));
+  toasts[0].action!.action();
+  await vi.waitFor(() => expect(siteSaves(connection)).toHaveLength(2));
+});
+
+test("the guide line steps aside while a drag runs, and comes back", async () => {
+  const { panel } = mountEditor();
+  await showFloor(panel);
+  const before = guideText(panel);
+  expect(before).not.toBe("");
+  handlers.mousedown(mouse(100, 0));
+  handlers.mousemove(mouse(140, 30));
+  await settle(panel);
+  expect(guideText(panel)).toBe("");
+  key("keydown", "Escape");
+  await settle(panel);
+  expect(guideText(panel)).toBe(before);
 });
 
 const HALL = pixelBox(50, 0, 100, 50);
@@ -244,4 +274,20 @@ test("Clear is one undo step, and off on All and on a floor without room shapes"
   ctrlZ();
   await vi.waitFor(() => expect(saves(connection)).toHaveLength(2));
   expect(saves(connection)[1].areas).toEqual({ kitchen: KITCHEN, hall: HALL });
+});
+
+test("Delete, undo and redo take the hint from under a resting pointer", async () => {
+  const { panel, connection } = mountEditor();
+  await showFloor(panel);
+  await tapRoom(panel, "kitchen");
+  const hint = () => document.querySelector("[data-pointer-hint]")?.textContent;
+  for (const [index, change] of [() => key("keydown", "Delete"), () => ctrlZ(), () => ctrlZ(true)].entries()) {
+    handlers.mousemove(mouse(25, 25));
+    await nextFrame();
+    expect(hint()).toBeDefined();
+    change();
+    await vi.waitFor(() => expect(saves(connection)).toHaveLength(index + 1));
+    await vi.waitFor(() => expect(buttonNamed(panel, index === 1 ? "Redo" : "Undo")!.disabled).toBe(false));
+    expect(hint()).toBeUndefined();
+  }
 });

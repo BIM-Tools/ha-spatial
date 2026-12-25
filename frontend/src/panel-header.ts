@@ -204,6 +204,10 @@ class SpatialPanelHeader extends LitElement {
       border: 2px dashed var(--warning-color);
       background: color-mix(in srgb, var(--warning-color) 16%, transparent);
     }
+    .given-up.hatched {
+      border-width: 1.5px;
+      background: repeating-linear-gradient(45deg, var(--warning-color) 0 3px, transparent 3px 7px);
+    }
     kbd {
       flex: none;
       min-width: 96px;
@@ -272,7 +276,8 @@ class SpatialPanelHeader extends LitElement {
           <li><span class="symbol"><span class="square"></span></span>Has a shape</li>
           <li><span class="symbol"><span class="square empty"></span></span>No shape yet</li>
           <li><span class="symbol"><span class="handle"></span></span>A corner of the selected shape</li>
-          <li><span class="symbol"><span class="given-up"></span></span>Given up: the box does not touch the shape it would join</li>
+          <li><span class="symbol"><span class="given-up hatched"></span></span>Floor a room gives up to the one you drag</li>
+          <li><span class="symbol"><span class="given-up"></span></span>A shape that cannot be saved as it is</li>
         </ul>
         <h3>Keys</h3>
         <ul>

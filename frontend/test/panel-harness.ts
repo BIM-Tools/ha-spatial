@@ -38,6 +38,8 @@ export let layers: {
   layout?: Record<string, unknown>;
   paint?: Record<string, unknown>;
 }[] = [];
+// The style's images, by id.
+export let images = new Map<string, { data: Uint8Array }>();
 export let mapBearingNow = 0;
 // MapLibre's default vertical field of view, until the panel sets another.
 export let mapFieldOfViewNow = 36.87;
@@ -132,6 +134,10 @@ export const fakeMapLibre = {
       this.lngLat = lngLat;
       return this;
     }
+    getLngLat() {
+      const [lng, lat] = this.lngLat!;
+      return { lng, lat };
+    }
     getElement() {
       return this.element;
     }
@@ -159,6 +165,7 @@ export const fakeMapLibre = {
       sources = {};
       featureStates = {};
       layers = [];
+      images = new Map();
       mapBearingNow = options.bearing ?? 0;
       mapFieldOfViewNow = 36.87;
     }
@@ -200,6 +207,15 @@ export const fakeMapLibre = {
     getSource(id: string) {
       const source = sources[id];
       return source && { setData: (data: unknown) => (source.data = data) };
+    }
+    addImage(id: string, image: { data: Uint8Array }) {
+      images.set(id, image);
+    }
+    hasImage(id: string) {
+      return images.has(id);
+    }
+    updateImage(id: string, image: { data: Uint8Array }) {
+      images.set(id, image);
     }
     addLayer(layer: (typeof layers)[number]) {
       layers.push(layer);

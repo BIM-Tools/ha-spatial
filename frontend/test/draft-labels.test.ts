@@ -1,7 +1,7 @@
 // Checks where the chips and names around a shape go on screen: outside its sides, apart, off a small shape, and on screen while drawn.
 import { expect, test } from "vitest";
-import { type ScreenBox, type Size, isSmall, placeLabels, screenShape, viewportOf } from "../src/draft-labels";
-import type { Pixel } from "../src/edge-drag";
+import { isSmall, placeChips, placeLabels } from "../src/draft-labels";
+import { type Pixel, type ScreenBox, type Size, screenShape, viewportOf } from "../src/screen";
 
 type Corners = [number, number][];
 
@@ -132,4 +132,21 @@ test.each<[number, number, Size | undefined]>([
   [300, 200, { width: 300, height: 200 }],
 ])("a container of %i x %i px gives the viewport %j", (clientWidth, clientHeight, expected) => {
   expect(viewportOf({ clientWidth, clientHeight } as HTMLElement)).toEqual(expected);
+});
+
+test("chips move off the lengths, the area, each other and the edge of the screen", () => {
+  const corners = box(100, 100, 300, 200);
+  const { sides, box: size, centre } = screenShape(corners.map(([x, y]) => ({ x, y })));
+  const area = { centre, size: LABEL };
+  const wanted = [area, area, { centre: { x: 390, y: 290 }, size: { width: 120, height: 22 } }];
+  const { taken } = placeLabels({ sides, sideSizes: sides.map(() => LABEL), box: size, area, viewport: VIEW });
+  const offsets = placeChips(wanted, taken, VIEW);
+  const boxes = [area, ...wanted.map((chip, index) => ({ ...chip, centre: { x: chip.centre.x + offsets[index].x, y: chip.centre.y + offsets[index].y } }))];
+  for (const [index, one] of boxes.entries()) {
+    for (const other of boxes.slice(index + 1)) {
+      expect(Math.abs(one.centre.x - other.centre.x) >= (one.size.width + other.size.width) / 2 || Math.abs(one.centre.y - other.centre.y) >= 22).toBe(true);
+    }
+    expect(one.centre.x + one.size.width / 2).toBeLessThanOrEqual(VIEW.width);
+    expect(one.centre.y + one.size.height / 2).toBeLessThanOrEqual(VIEW.height);
+  }
 });

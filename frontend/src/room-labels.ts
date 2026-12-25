@@ -5,7 +5,8 @@ import type { Feature, Polygon } from "geojson";
 import { css } from "lit";
 import { Marker, type Map as MapLibreMap } from "maplibre-gl";
 import polylabel from "polylabel";
-import { type ScreenBox, type Size, isSmall, placeLabels, screenShape, viewportOf } from "./draft-labels";
+import { isSmall, placeLabels } from "./draft-labels";
+import { type ScreenBox, type Size, screenShape, viewportOf } from "./screen";
 import { type HassUnits, formatArea } from "./units";
 
 type Point = [number, number];

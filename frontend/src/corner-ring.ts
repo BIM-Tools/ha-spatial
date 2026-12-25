@@ -78,7 +78,7 @@ export class CornerRing {
     const options = this._snap.options(event.point, event.originalEvent.altKey, snapping);
     if (!closesRing(ring.corners, pointer, options.radius)) return { point: this._snap.cornerAt(event, snapping, marked), closes: false };
     const first = ring.corners[0];
-    this._snap.show(snapping, [{ kind: "corner", at: first }], [first], pointer, options, marked ? first : undefined);
+    this._snap.show(snapping, { sources: [{ kind: "corner", at: first }], points: [first], pointer, options, marker: marked ? first : undefined });
     return { point: first, closes: true };
   }
 

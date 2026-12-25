@@ -1,7 +1,7 @@
 // Decides what a press at the pointer will do, so the cursor, the hint, the touch label and the drag cannot disagree.
 
 import booleanPointInPolygon from "@turf/boolean-point-in-polygon";
-import { type Pixel, resizeCursor, toSegment } from "./edge-drag";
+import { type Pixel, resizeCursor, toSegment } from "./screen";
 import { type Rings, type Side, sidesOf, type LatticePoint } from "./lattice";
 
 export type PressZone =

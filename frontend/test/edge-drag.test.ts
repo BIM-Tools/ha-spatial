@@ -2,9 +2,10 @@
 
 import type { Polygon, Position } from "geojson";
 import { expect, test } from "vitest";
-import { type Pixel, type ResizeTarget, isResizable, resizeCursor, resizePolygon, resizeTargetAt } from "../src/edge-drag";
+import { isResizable, resizePolygon, resizeTargetAt } from "../src/edge-drag";
 import { PlanFrame } from "../src/site-frame";
 import type { LatticeEdge, LatticePoint } from "../src/lattice";
+import { type Pixel, type ResizeTarget, resizeCursor } from "../src/screen";
 import type { SnapCandidates, SnapSource } from "../src/snap";
 import { siteFrameData } from "./site-frame-fixture";
 

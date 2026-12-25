@@ -1,7 +1,7 @@
 // Snaps the pointer on the map to the plan and lights what it snapped to, so drags, handles and clicked corners snap alike.
 
 import type { MapMouseEvent, Map as MapLibreMap } from "maplibre-gl";
-import type { Pixel } from "./edge-drag";
+import type { Pixel } from "./screen";
 import type { LayerColours } from "./map-paint";
 import type { Rings, LatticePoint } from "./lattice";
 import type { PlanFrame } from "./site-frame";
@@ -13,6 +13,16 @@ export interface Snapping {
   frame: PlanFrame;
   candidates: SnapCandidates;
   radiusPx: number;
+}
+
+/** What a gesture snapped to near `points`, and `own`, the walls that never light up. */
+export interface Lit {
+  sources: readonly SnapSource[];
+  points: readonly LatticePoint[];
+  pointer: readonly [number, number];
+  options: SnapOptions;
+  marker?: LatticePoint;
+  own?: Rings;
 }
 
 /** What the candidates are read from, as it is when a gesture starts. */
@@ -78,21 +88,13 @@ export class PointerSnap {
     const pointer = snapping.frame.toLatticeUnits([event.lngLat.lng, event.lngLat.lat]);
     const options = this.options(event.point, event.originalEvent.altKey, snapping);
     const { point, sources } = snapPoint(pointer, snapping.candidates, options);
-    this.show(snapping, sources, [point], pointer, options, marked ? point : undefined);
+    this.show(snapping, { sources, points: [point], pointer, options, marker: marked ? point : undefined });
     return point;
   }
 
   // Lights what a gesture snapped to near `points`, by default never the selected shape's own walls; the
   // stretch's half length in lattice units scales from the snap radius `options` converted at the pointer.
-  show(
-    { frame, radiusPx }: { frame: PlanFrame; radiusPx: number },
-    sources: readonly SnapSource[],
-    points: readonly LatticePoint[],
-    pointer: readonly [number, number],
-    { radius }: SnapOptions,
-    marker?: LatticePoint,
-    own: Rings | undefined = this._selectedRings(frame),
-  ) {
+  show({ frame, radiusPx }: { frame: PlanFrame; radiusPx: number }, { sources, points, pointer, options: { radius }, marker, own = this._selectedRings(frame) }: Lit) {
     this._highlight.show(frame, snapMarks(sources, points, pointer, (radius * SNAP_MARK_HALF_PX) / radiusPx, own), marker);
   }
 

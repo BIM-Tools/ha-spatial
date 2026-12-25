@@ -9,6 +9,7 @@ import {
   headerButton,
   floorButtonNames,
   handlers,
+  images,
   featureStates,
   layers,
   mapCreated,
@@ -530,7 +531,7 @@ test("in Align a click turns the camera so the wall lies low in the view, and th
 });
 
 const wallSource = () => sources["spatial-wall"].data as { geometry?: { coordinates: number[][] } };
-const hover = (lngLat = EAST_WALL) => handlers.mousemove({ point: { x: 1, y: 2 }, lngLat });
+const hover = (lngLat = EAST_WALL) => handlers.mousemove({ point: { x: 1, y: 2 }, lngLat, originalEvent: {} });
 
 test("in Align hovering a building draws the wall a click would pick, and leaving it clears the wall", async () => {
   const { panel } = mountPanel();
@@ -1213,4 +1214,24 @@ test("Spatial's own toast lifts the bottom chrome until its duration ends", asyn
   } finally {
     vi.useRealTimers();
   }
+});
+
+test("lost floor is hatched in the theme's warning colour, also after a style change and a theme change", async () => {
+  const { panel } = mountPanel();
+  // Light enough that the darkened warning edge differs from it.
+  panel.style.setProperty("--warning-color", "rgb(255, 200, 0)");
+  await vi.waitFor(() => expect(handlers["style.load"]).toBeDefined());
+  const reload = () => {
+    images.clear();
+    layers.splice(0);
+    handlers["style.load"]();
+  };
+  const hatch = () => [...images.get("spatial-hatch")!.data.slice(0, 3)];
+  reload();
+  expect(hatch()).toEqual([255, 200, 0]);
+  reload();
+  expect(hatch()).toEqual([255, 200, 0]);
+  panel.style.setProperty("--warning-color", "rgb(250, 220, 10)");
+  panel.hass = { ...panel.hass, themes: { darkMode: false } };
+  await vi.waitFor(() => expect(hatch()).toEqual([250, 220, 10]));
 });

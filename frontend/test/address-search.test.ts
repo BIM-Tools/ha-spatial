@@ -241,7 +241,7 @@ const PICKED_LINE = "Click the front wall of your home The view turns so that wa
 const buildingsUnderPointer = (buildings: object[]) =>
   queryRenderedFeatures.mockImplementation(((_where: unknown, options: { layers: string[] }) =>
     options.layers.includes("building-3d") ? buildings : []) as never);
-const pointer = (event: "mousemove" | "click", [lng, lat]: [number, number]) => handlers[event]({ point: { x: 1, y: 2 }, lngLat: { lng, lat } });
+const pointer = (event: "mousemove" | "click", [lng, lat]: [number, number]) => handlers[event]({ point: { x: 1, y: 2 }, lngLat: { lng, lat }, originalEvent: {} });
 
 const clickingHome = async () => {
   const mounted = mountPanel({ homeLocation: {}, site: { bearing_deg: null }, reply: searchingAnd([DOMTOREN], [DOMTOREN]) });

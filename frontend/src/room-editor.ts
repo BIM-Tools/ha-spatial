@@ -9,15 +9,15 @@ import { type AreaEntry, BUILDING, firstToDraw, newAreaName, stripOrder } from "
 import { type ActiveRoom, BoxInteraction, type EditorSnapshot } from "./box-interaction";
 import { floorPlanOf, lengthGesture } from "./drag-gesture";
 import { dropMessage } from "./drop-message";
-import { type ResizeTarget, isResizable } from "./edge-drag";
+import { isResizable } from "./edge-drag";
 import { type Change, History, type RoomProperties, type SiteFields, clearChange, dropChange, roomProperties, startOverChange } from "./history";
 import type { LayerColours } from "./map-paint";
 import { byLevel } from "./map-view";
 import type { Plan } from "./onboarding";
 import { EMPTY } from "./panel-state";
 import { type ChangeOrRefusal, isAxisRectangle, overallSize, reshapeChange, ringChange } from "./plan";
-import type { ScreenBox } from "./draft-labels";
 import { type Outcome, applyGesture, isRefusal } from "./room-push";
+import type { ResizeTarget, ScreenBox } from "./screen";
 import { type SideControls, showSideControls } from "./side-controls";
 import type { LatticePoint } from "./lattice";
 import type { PlanFrame } from "./site-frame";
@@ -130,7 +130,12 @@ export class RoomEditor {
 
   /** A drag is held, or the outline's corners are being placed. */
   get gesture() {
-    return this._interaction?.gesture ?? false;
+    return Boolean(this._interaction?.ringOpen || this._interaction?.holding);
+  }
+
+  /** A drag has left its press, so the plan is changing under the pointer. */
+  get dragging() {
+    return this._interaction?.dragging ?? false;
   }
 
   /** The map's cursor for what a press would do; "" leaves the map's own. */
@@ -209,14 +214,15 @@ export class RoomEditor {
     this._map = map;
     this._interaction = new BoxInteraction(map, {
       snapshot: () => this._snapshot(),
-      onDrop: (outcome, areaId, frame) => this._drop(outcome, areaId, frame),
-      onPreview: (shapes) => this._previewShapes(shapes),
+      onDrop: (outcome, frame) => this._drop(outcome, frame),
+      onPreview: (outcome, frame) =>
+        this._previewShapes(outcome && new Map([...outcome.shapes].map(([id, rings]) => [id, rings && frame.polygonOf(rings)]))),
+      onStateChanged: () => this._host.requestUpdate(),
       onRefused: (refusal) => this._refuse(refusal),
       onResize: (room, resized, frame) => this._resize(reshapeChange(frame, room.areaId, room.footprint, resized)),
       onResizing: (resizing) => this._resizing(resizing),
       onPickRoom: (areaId) => this._pickRoom(areaId),
       onRing: (corners, frame) => this._closeRing(corners, frame),
-      onCornersChanged: () => this._host.requestUpdate(),
       onCursor: () => this._host.showCursor(),
     });
     window.addEventListener("keydown", this._keys);
@@ -452,6 +458,7 @@ export class RoomEditor {
       siteBearing: this._host.siteBearing(),
       siteFrame: this._host.siteFrame(),
       units: this._host.units(),
+      nameOf: (areaId) => this._nameOf(areaId),
       floorAreaIds: this._order().map((area) => area.area_id),
       footprints: this._footprints,
       mapGuide: this._mapGuide(),
@@ -463,6 +470,11 @@ export class RoomEditor {
   private _outlineByCorners() {
     if (this._pressed() !== BUILDING || this._footprints.has(BUILDING)) return false;
     return this._host.aligned() || this._picked === BUILDING;
+  }
+
+  private _nameOf(areaId: string): string {
+    if (areaId === BUILDING) return this._host.buildingName();
+    return this._areas.find((area) => area.area_id === areaId)?.name ?? areaId;
   }
 
   private _order() {
@@ -562,7 +574,11 @@ export class RoomEditor {
     if (!change) return;
     // The removed room is the next one, so it can be drawn again at once.
     this._picked = areaId;
-    this._whileSaving(() => this._apply(change));
+    const message = `${this._nameOf(areaId)} shape removed`;
+    this._whileSaving(async () => {
+      await this._apply(change);
+      this._toastWithUndo(message, change);
+    });
   };
 
   /** Removes every room shape on the floor in view in one save and one undo step; the toast's Undo takes back only that clear. */
@@ -660,7 +676,7 @@ export class RoomEditor {
       return;
     }
     this._editingSide = undefined;
-    if (areaId !== BUILDING) return void this._drop(result, areaId, frame);
+    if (areaId !== BUILDING) return void this._drop(result, frame);
     this._resize(reshapeChange(frame, BUILDING, footprint, frame.polygonOf(result.shapes.get(BUILDING)!)));
   }
 
@@ -680,11 +696,12 @@ export class RoomEditor {
 
   // One drop is one save, one undo step and at most one toast. A first shape is selected, with its add
   // band off.
-  private _drop(outcome: Outcome, areaId: string, frame: PlanFrame) {
+  private _drop(outcome: Outcome, frame: PlanFrame) {
+    const { areaId } = outcome;
     const change = dropChange(outcome, frame, this._footprints, this._properties);
     const first = this._footprints.has(areaId) ? undefined : (change.after[areaId] ?? undefined);
     const [floor, selection] = [this._floor, this._selection];
-    const message = dropMessage(outcome, areaId, (id) => this._areas.find((area) => area.area_id === id)?.name ?? id);
+    const message = dropMessage(outcome, (id) => this._nameOf(id));
     this._host.hideLabels([]);
     return this._whileSaving(async () => {
       await this._apply(change);
@@ -728,8 +745,9 @@ export class RoomEditor {
   }
 
   // One action at a time: a second one before the first settles would build on a stale footprint.
-  // A failed action offers to run again, unless it was refused and would fail the same way. A failed first shape stays on the map until it saves or the user draws
-  // on; a room with a stored shape shows only that one, as a second outline reads as a second room.
+  // A failed action offers to run again, unless it was refused and would fail the same way. A failed first
+  // shape stays on the map until it saves or the user draws on; a room with a stored shape shows only that
+  // one, as a second outline reads as a second room.
   private async _whileSaving(action: () => Promise<void>, shape?: Polygon) {
     if (this._saving) return;
     this._saving = true;
@@ -797,6 +815,9 @@ export class RoomEditor {
     }
     this._showHandles();
     this._showMapOutline();
+    // The hint and dot under a resting pointer speak of the plan as it was.
+    this._interaction?.clearHover();
+    this._host.showCursor();
   }
 
   // The area exists in Home Assistant at once, so its name can be typed before it has a shape. It

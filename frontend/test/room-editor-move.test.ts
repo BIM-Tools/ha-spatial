@@ -1,7 +1,7 @@
 // @vitest-environment happy-dom
 // Checks what a drag of a room saves: one write with every changed room, one undo step and one toast.
 import area from "@turf/area";
-import type { Feature, Polygon } from "geojson";
+import type { FeatureCollection, Polygon } from "geojson";
 import { afterEach, expect, test, vi } from "vitest";
 import {
   EMPTY,
@@ -38,6 +38,10 @@ afterEach(resetFakes);
 // The rooms as the map shows them.
 const shownRooms = () => new Map((sources.areas.data as { features: { id: string; geometry: Polygon }[] }).features.map((room) => [room.id, room.geometry]));
 
+// The room as the running drag shows it.
+const draggedShape = () =>
+  (sources["spatial-preview"].data as FeatureCollection<Polygon>).features.find(({ properties }) => properties!.role === "dragged")!.geometry;
+
 test("a drag that ends less than half a grid step from where it started saves nothing and records no undo step", async () => {
   const { panel, connection } = mountEditor();
   await showFloor(panel);
@@ -61,7 +65,7 @@ test("a drag inside the selected room moves it without panning, and undo puts it
   expect(press.preventDefault).toHaveBeenCalled();
   handlers.mousemove(mouse(45, 25));
   await nextFrame();
-  expectCornersNear((sources["spatial-draft"].data as Feature<Polygon>).geometry, pixelBox(20, 0, 70, 50));
+  expectCornersNear(draggedShape(), pixelBox(20, 0, 70, 50));
   expectCornersNear(shownRooms().get("kitchen")!, pixelBox(20, 0, 70, 50));
   handlers.mouseup(mouse(45, 25));
   await vi.waitFor(() => expect(saves(connection)).toHaveLength(1));
@@ -136,6 +140,6 @@ test.each<[string, (connection: ReturnType<typeof mountEditor>["connection"]) =>
   await redraw(connection);
   await settle(panel);
   expectCornersNear(shownRooms().get("kitchen")!, pixelBox(20, 0, 70, 50));
-  expectCornersNear((sources["spatial-draft"].data as Feature<Polygon>).geometry, pixelBox(20, 0, 70, 50));
+  expectCornersNear(draggedShape(), pixelBox(20, 0, 70, 50));
   handlers.mouseup(mouse(45, 25));
 });

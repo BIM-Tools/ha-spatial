@@ -38,6 +38,9 @@ export const phoneBar = css`
 export const planPill =
   "display: inline-flex; align-items: center; justify-content: center; box-sizing: border-box; height: 22px; margin: 0; padding: 0 8px; border: 1px solid var(--divider-color); border-radius: 11px; background: var(--card-background-color); color: var(--primary-text-color); font: 500 12px var(--ha-font-family-body, Roboto, sans-serif); line-height: 20px; white-space: nowrap";
 
+/** Over `planPill`, inverted: words that say what an action does. */
+export const planTooltip = "border: none; border-radius: 4px; background: var(--primary-text-color); color: var(--card-background-color); font-weight: 400";
+
 /** A held chip or the open length field: a primary ring two pixels wide, so the change is not only one of colour. */
 export const planPillHeld = { borderColor: "var(--primary-color)", boxShadow: "0 0 0 1px var(--primary-color)" };
 

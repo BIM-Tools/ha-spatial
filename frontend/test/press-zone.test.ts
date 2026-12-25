@@ -3,18 +3,12 @@
 import { describe, expect, test } from "vitest";
 import type { Rings, LatticePoint } from "../src/lattice";
 import { type PressZone, touchLabel, zoneAt, zoneCursor, zoneHint } from "../src/press-zone";
+import { rectangle } from "../src/room-shape";
 
 // One lattice unit is one pixel, north up.
 const project = ([x, y]: LatticePoint) => ({ x, y: -y });
 
-const box = (left: number, bottom: number, right: number, top: number): Rings => [
-  [
-    [left, bottom],
-    [right, bottom],
-    [right, top],
-    [left, top],
-  ],
-];
+const box = (left: number, bottom: number, right: number, top: number) => rectangle([left, bottom], [right, top]);
 
 const ROOMS = new Map([
   ["living", box(0, 0, 200, 200)],

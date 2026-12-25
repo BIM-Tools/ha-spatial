@@ -42,6 +42,7 @@ export type Gesture =
   | { kind: "stretch"; areaId: string; sides: readonly MovedSide[]; exact: boolean };
 
 export interface Outcome {
+  areaId: string; // the dragged room
   shapes: ReadonlyMap<string, Rings | null>; // changed rooms only, null when covered
   lost: ReadonlyMap<string, readonly Rings[]>; // per neighbour, for the hatch and the chip
   gained: ReadonlyMap<string, readonly Rings[]>; // per neighbour that followed
@@ -60,7 +61,7 @@ export const isRefusal = (result: NoChange): result is Extract<NoChange, Refusal
 const point = (across: 0 | 1, value: number, other: number): LatticePoint => (across === 0 ? [value, other] : [other, value]);
 
 // The strip between a stretch of a side, from `start` to `end` along it, and the coordinate `to`.
-const stripOf = (side: Side, to: number, start: number, end: number): Rings => {
+export const stripOf = (side: Side, to: number, start: number, end: number): Rings => {
   const { across } = axisOf(side);
   return rectangle(point(across, side.from[across], start), point(across, to, end));
 };
@@ -363,6 +364,7 @@ function outcomeOf(
   }
   if (!shapes.size) return "unchanged";
   return {
+    areaId: gesture.areaId,
     shapes,
     lost,
     gained,

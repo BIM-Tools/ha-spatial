@@ -1,23 +1,6 @@
 // Places the length chips and names around a shape on screen: outside its sides, apart from each other, kept on screen when drawn, and moved off a small shape.
 
-import type { Pixel } from "./edge-drag";
-
-export interface Size {
-  width: number;
-  height: number;
-}
-
-/** A label or control on screen: its centre and size in pixels. */
-export interface ScreenBox {
-  centre: Pixel;
-  size: Size;
-}
-
-/** A side of the draft on screen: the middle of its edge, and the edge from its start corner to its end corner. */
-export interface ScreenSide {
-  midpoint: Pixel;
-  edge: Pixel;
-}
+import type { Pixel, ScreenBox, ScreenSide, Size } from "./screen";
 
 /** Where each label goes, as an offset from its anchor in pixels; undefined when it is hidden or not placed here. */
 export interface LabelPlaces {
@@ -27,10 +10,9 @@ export interface LabelPlaces {
   area: Pixel | undefined;
   /** The name chip of a small shape, from the centre of the shape's box on screen (`area.centre`); undefined unless `name` was given and the shape is small. */
   name: Pixel | undefined;
+  /** The boxes the labels and the area took. */
+  taken: ScreenBox[];
 }
-
-/** The size of a map container, or undefined while it is unmeasured (width or height 0), so nothing is clamped to it. */
-export const viewportOf = ({ clientWidth: width, clientHeight: height }: HTMLElement): Size | undefined => (width && height ? { width, height } : undefined);
 
 export interface LabelRequest {
   /** The sides on screen; empty on a resized draft, whose side controls carry the lengths. */
@@ -52,26 +34,13 @@ export interface LabelRequest {
 }
 
 const CLEARANCE_PX = 8;
+const CHIP_GAP_PX = 4;
 const MIN_SIDE_PX = 48;
 const SMALL_PX = 60;
 
 /** A shape whose shorter side on screen is under 60 px is small: it gets chips by the small rule, not one per side. */
 export const isSmall = (box: Size) => Math.min(box.width, box.height) < SMALL_PX;
 
-/** The sides, box size and box centre of a ring of screen corners, as `placeLabels` takes them. */
-export const screenShape = (corners: readonly Pixel[]): { sides: ScreenSide[]; box: Size; centre: Pixel } => {
-  const xs = corners.map(({ x }) => x);
-  const ys = corners.map(({ y }) => y);
-  const [left, right, top, bottom] = [Math.min(...xs), Math.max(...xs), Math.min(...ys), Math.max(...ys)];
-  return {
-    sides: corners.map(({ x, y }, index) => {
-      const next = corners[(index + 1) % corners.length];
-      return { midpoint: { x: (x + next.x) / 2, y: (y + next.y) / 2 }, edge: { x: next.x - x, y: next.y - y } };
-    }),
-    box: { width: right - left, height: bottom - top },
-    centre: { x: (left + right) / 2, y: (top + bottom) / 2 },
-  };
-};
 const AREA_ROOM: Size = { width: 96, height: 40 };
 
 const overlap = (a: ScreenBox, b: ScreenBox) =>
@@ -171,5 +140,27 @@ export function placeLabels({ sides, sideSizes, box, area, controls = [], name, 
     });
   }
   const roomForArea = box.width >= AREA_ROOM.width && box.height >= AREA_ROOM.height && ![...placed, ...controls].some((other) => overlap(area, other));
-  return { sides: offsets, area: roomForArea ? { x: 0, y: 0 } : undefined, name: nameOffset };
+  if (roomForArea) placed.push(area);
+  return { sides: offsets, area: roomForArea ? { x: 0, y: 0 } : undefined, name: nameOffset, taken: placed };
+}
+
+// The spots a chip tries, in its own heights from where it is wanted: up to about 300 px, past the labels of a shape.
+const CHIP_STEPS = [0, ...Array.from({ length: 12 }, (_, index) => [index + 1, -index - 1]).flat()];
+
+/**
+ * Custom. Where each chip goes, as an offset from the centre it is wanted at; all stay shown. Each stays 8 px inside
+ * `viewport` and steps down or up, by its height, to the nearest spot clear of what is `taken` and of earlier chips;
+ * with none it keeps its wanted spot.
+ */
+export function placeChips(chips: readonly ScreenBox[], taken: readonly ScreenBox[], viewport?: Size): Pixel[] {
+  const placed = [...taken];
+  return chips.map(({ centre, size }) => {
+    const spot = (step: number): ScreenBox => {
+      const at = { x: centre.x, y: centre.y + step * (size.height + CHIP_GAP_PX) };
+      return { size, centre: viewport ? { x: clamp(at.x, size.width / 2, viewport.width), y: clamp(at.y, size.height / 2, viewport.height) } : at };
+    };
+    const chip = CHIP_STEPS.map(spot).find((candidate) => !placed.some((other) => overlap(candidate, other))) ?? spot(0);
+    placed.push(chip);
+    return { x: chip.centre.x - centre.x, y: chip.centre.y - centre.y };
+  });
 }

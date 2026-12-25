@@ -107,9 +107,12 @@ export interface MapPaint {
   // Under a building the pointer is on while the home is to be picked.
   pickHoverFill: string;
   draftFill: string;
-  apartEdge: string;
   apartFill: string;
   handleFill: string;
+  // The theme's own warning colour, as the help legend shows it.
+  warning: string;
+  // The warning colour, darkened where needed so an edge keeps its contrast against the map.
+  warningEdge: string;
   // The rooms in the stack of all floors: opaque, since an extrusion's opacity is one value for its whole layer.
   stackRoom: string;
   stackRoomEdge: string;
@@ -122,6 +125,25 @@ const mix = (first: Rgba, second: Rgba, firstShare: number): Rgba =>
     const blended = channel * firstShare + second[index] * (1 - firstShare);
     return index < 3 ? Math.round(blended) : blended;
   }) as Rgba;
+
+// Custom (WCAG relative luminance and contrast ratio).
+const luminance = (colour: Rgba) => {
+  const [r, g, b] = colour.slice(0, 3).map((channel) => channel / 255).map((part) => (part <= 0.04045 ? part / 12.92 : ((part + 0.055) / 1.055) ** 2.4));
+  return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+};
+const contrast = (one: Rgba, other: Rgba) => {
+  const [low, high] = [luminance(one), luminance(other)].sort((a, b) => a - b);
+  return (high + 0.05) / (low + 0.05);
+};
+
+// The map is a little darker than a card in the light theme, so 3.7:1 on the card keeps 3:1 on the map.
+const EDGE_CONTRAST = 3.7;
+
+// Mixes towards the text colour, in tenths, until the edge stands out.
+const readable = (colour: Rgba, text: Rgba, ground: Rgba): Rgba => {
+  const shades = Array.from({ length: 11 }, (_, step) => mix(colour, text, 1 - step / 10));
+  return shades.find((shade) => contrast(shade, ground) >= EDGE_CONTRAST) ?? text;
+};
 
 /** Reads the theme as it applies to `element`; `dark` picks the opacities and the defaults. */
 export const readMapPaint = (element: Element, dark: boolean): MapPaint => {
@@ -155,9 +177,10 @@ export const readMapPaint = (element: Element, dark: boolean): MapPaint => {
     activeBuildingFill: rgba(primary, tintOpacity),
     pickHoverFill: rgba(primary, 0.12),
     draftFill: rgba(primary, tintOpacity),
-    apartEdge: rgba(warning),
     apartFill: rgba(warning, 0.16),
     handleFill: rgba(color("--card-background-color")),
+    warning: rgba(warning),
+    warningEdge: rgba(readable(warning, color("--primary-text-color"), color("--card-background-color"))),
     stackRoom: rgba(mix(primary, ground, dark ? 0.14 : 0.12)),
     stackRoomEdge: rgba(mix(primary, ground, dark ? 0.75 : 0.7)),
   };
@@ -209,17 +232,48 @@ export const layerColours = (paint: MapPaint, kind?: ColourBy): LayerColours => 
   "spatial-place": { "circle-color": paint.primary, "circle-stroke-color": paint.handleFill },
   "spatial-handles": { "circle-color": paint.handleFill, "circle-stroke-color": paint.primary },
   "spatial-draft-fill": { "fill-color": apart(paint.apartFill, paint.draftFill) },
-  "spatial-draft": { "line-color": apart(paint.apartEdge, paint.primary) },
+  "spatial-draft": { "line-color": apart(paint.warningEdge, paint.primary) },
   "spatial-draft-point": { "circle-color": paint.primary, "circle-stroke-color": paint.handleFill },
+  "spatial-preview-fill": { "fill-color": paint.draftFill },
+  "spatial-preview-gained": { "line-color": paint.primary },
+  "spatial-preview-dragged": { "line-color": paint.primary },
+  // The layer paints a pattern; its image takes this colour.
+  "spatial-preview-lost": { "fill-color": paint.warning },
+  "spatial-preview-old": { "line-color": paint.warningEdge },
+  "spatial-preview-start": { "circle-color": paint.primary, "circle-stroke-color": paint.handleFill },
   "spatial-snap-line": { "line-color": paint.accent },
   "spatial-snap-point": { "circle-color": paint.accent, "circle-stroke-color": paint.handleFill },
   "spatial-snap-marker": { "circle-color": paint.handleFill, "circle-stroke-color": paint.accent },
 });
 
+/** The image of lost floor, which the style holds by this name. */
+export const HATCH = "spatial-hatch";
+// Image pixels per screen pixel, enough for a high density screen.
+export const HATCH_RATIO = 3;
+// 3 px stripes at 45 degrees every 7 px, in a tile of 10 px that repeats without a seam.
+const HATCH_PX = 10;
+const STRIPE_SHARE = 3 / (HATCH_PX / Math.SQRT2);
+
+/** Custom. The hatch in a colour of `MapPaint`: full stripes on a faint ground, smoothed by 3 x 3 samples a pixel. */
+export const hatchImage = (colour: string) => {
+  const [r, g, b] = parseColor(colour)!;
+  const size = HATCH_PX * HATCH_RATIO;
+  const data = new Uint8Array(size * size * 4);
+  for (let y = 0; y < size; y++) {
+    for (let x = 0; x < size; x++) {
+      let striped = 0;
+      for (const dx of [1, 3, 5]) for (const dy of [1, 3, 5]) if (((x + y + (dx + dy) / 6) / size) % 1 < STRIPE_SHARE) striped++;
+      data.set([r, g, b, Math.round(255 * (0.12 + (0.88 * striped) / 9))], (y * size + x) * 4);
+    }
+  }
+  return { width: size, height: size, data };
+};
+
 type PaintArguments = Parameters<MapLibreMap["setPaintProperty"]>;
 
 /** Repaints the layers already on the map, after a theme change. */
 export const repaint = (map: MapLibreMap, paint: MapPaint, kind?: ColourBy) => {
+  if (map.hasImage(HATCH)) map.updateImage(HATCH, hatchImage(paint.warning));
   for (const [layerId, properties] of Object.entries(layerColours(paint, kind))) {
     if (!map.getLayer(layerId)) continue;
     for (const [property, value] of Object.entries(properties)) {

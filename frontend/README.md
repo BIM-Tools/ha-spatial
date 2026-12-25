@@ -44,13 +44,16 @@ licence of every bundled package (listed in that workflow) and creates the relea
 | `src/map-cursor.ts` | The map's mouse pointer while no drag or press zone sets it |
 | `src/floor-stack.ts` | All floors as an exploded stack of their rooms, pure and in site frame metres: floor order, floor heights, room fills and walls, the outline on the ground, the camera fit from the front corner, and the floor labels beside each floor |
 | `src/room-values.ts` | `colour_by`: per area the brightest light that is on, or the temperature (the area's chosen sensor, else the average of its sensors), as the text under the name and the number its colour follows |
-| `src/draft-labels.ts` | The one placement rule for length chips and room names on screen: outside the sides, apart from each other and from other labels, kept on screen, moved off a small shape |
+| `src/draft-labels.ts` | The one placement rule for length chips, room names and the chips of a drag on screen: outside the sides, apart from each other and from other labels, kept on screen, moved off a small shape |
 | `src/room-labels.ts` | Room labels: area icon, name and net area in the panel, or the card's live value, placed and stepped by the room's size on screen |
 | `src/styles.ts` | The floating card, pill buttons and phone bar shared by the controls, from Home Assistant's theme tokens |
 | `src/onboarding.ts` | `nextStep`: the guide line's one step and its lit control, derived from the plan every time |
 | `src/room-editor.ts` | The space editor controller: the area strip, what the guide reads of the plan, the map's outline offered to the Building, undo and redo, saving each action, area creation and rename |
 | `src/side-controls.ts` | A length on the sides of the selected shape: dragged it stretches the side, tapped it opens the length field; on touch also a grip |
-| `src/box-interaction.ts` | Mouse and keys on the map turned into drags of rooms, outline handles and room picks, with the draft preview |
+| `src/box-interaction.ts` | Mouse and keys on the map turned into drags of rooms, outline handles and room picks |
+| `src/drag-preview.ts` | What a drag or a ring of corners shows before it is saved: the shape, what it changes beside it, lengths and chips |
+| `src/pointer-hint.ts` | The hint beside the pointer |
+| `src/screen.ts` | Screen geometry shared by handles, press zones and labels |
 | `src/pointer-snap.ts` | The pointer in lattice units, what it can snap to, and the marks that show it |
 | `src/corner-ring.ts` | The outline drawn corner by corner |
 | `src/snap.ts` | The snap engine, pure and in lattice units, per axis in tiers: room walls and corners, then the outline, then the axis lines through corners, then the map's building while there is no outline, else the grid |
@@ -155,12 +158,12 @@ licence of every bundled package (listed in that workflow) and creates the relea
 - The guide line: `nextStep` in `onboarding.ts` takes the plan as plain data (home location and
   whether the map draws a building there, search used, bearing, outline, the map outline's
   question or length check, every floor with its areas and which have a shape, the floor in view,
-  tool and active pill) and returns the one step: find the home, choose a floor (on All), align,
+  whether Align is on, the selected and the next room) and returns the one step: find the home, choose a floor (on All), align,
   the outline question or drawing it, the length check, the next area to draw, the floor done
   with Next floor, or done. Its line is the only instruction on screen, and the one button on that line it
-  needs gets the tinted fill and 1.5 px ring (`litControl` in `styles.ts`); a tool it needs becomes the
-  current tool instead. Nothing is stored: at start
+  needs gets the tinted fill and 1.5 px ring (`litControl` in `styles.ts`). Picking
+  the building turns Align on. Nothing is stored: at start
   a plan with work left opens on the step's floor, and a skipped or finished step follows from
-  the data. Before any Align the picked building shows dashed and Align is the current tool.
+  the data. Before any Align the picked building shows dashed and Align is on.
 - Areas are created and renamed with Home Assistant's area registry commands; renaming the
   building sends `config/core/update` with `location_name`.

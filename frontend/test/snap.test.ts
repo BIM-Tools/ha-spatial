@@ -4,6 +4,7 @@ import type { Polygon } from "geojson";
 import { expect, test } from "vitest";
 import type { LatticeEdge, LatticePoint } from "../src/lattice";
 import { BUILDING } from "../src/areas";
+import { rectangle } from "../src/room-shape";
 import { PlanFrame } from "../src/site-frame";
 import {
   type SnapCandidates,
@@ -23,12 +24,7 @@ const OPTIONS = { radius: 3, gridUnits: 4, free: false };
 const FREE = { ...OPTIONS, free: true };
 
 const shapeOf = (...rings: LatticePoint[][]) => FRAME.polygonOf(rings);
-const boxRing = (left: number, bottom: number, right: number, top: number): LatticePoint[] => [
-  [left, bottom],
-  [right, bottom],
-  [right, top],
-  [left, top],
-];
+const boxRing = (left: number, bottom: number, right: number, top: number) => [...rectangle([left, bottom], [right, top])[0]];
 const wall = (edge: LatticeEdge): SnapSource => ({ kind: "edge", edge });
 const corner = (at: LatticePoint): SnapSource => ({ kind: "corner", at });
 const aligned = (edge: LatticeEdge): SnapSource => ({ kind: "aligned", edge });

@@ -1,6 +1,6 @@
 // Map logic that needs no map, so it can be tested without MapLibre or a browser.
 
-import type { Feature, FeatureCollection, Polygon } from "geojson";
+import type { FeatureCollection } from "geojson";
 
 /** MapLibre's worker next to the panel bundle, with the bundle's `?v=`, which covers the worker. */
 export const workerUrl = (panelUrl: string): string => {
