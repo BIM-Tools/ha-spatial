@@ -2,7 +2,7 @@
 
 Draw your home on Home Assistant's map. Every change saves at once.
 
-You need Spatial [installed](../README.md#install), an administrator account, and areas on floors (**Settings › Areas, labels & zones**).
+You need Spatial [installed](../README.md#install), an administrator account, and areas on floors (**Settings › Areas, labels & zones**). Areas without a floor are under **No floor**.
 
 ## Draw your home
 
