@@ -7,7 +7,7 @@ import type { GeoJSONSource, Map as MapLibreMap } from "maplibre-gl";
 import { type AreaEntry, BUILDING, firstToDraw, newAreaName, stripOrder } from "./area-strip";
 import { type ActiveRoom, BoxInteraction, type EditorSnapshot } from "./box-interaction";
 import { type ResizeTarget, isResizable } from "./edge-drag";
-import { type Change, History, type SiteFields, clearChange, startOverChange } from "./history";
+import { type Change, History, type RoomProperties, type SiteFields, clearChange, roomProperties, startOverChange } from "./history";
 import type { LayerColours } from "./map-paint";
 import { byLevel } from "./map-view";
 import type { Plan } from "./onboarding";
@@ -72,6 +72,7 @@ export class RoomEditor {
   private readonly _history = new History();
   private _areas: AreaEntry[] = [];
   private _footprints = new Map<string, Polygon>();
+  private _properties = new Map<string, RoomProperties>();
   private _floor: string | null | "all" = "all";
   // "" after a click on empty map in Select: nothing is active, so nothing shows handles or side chips.
   private _active = BUILDING;
@@ -267,6 +268,7 @@ export class RoomEditor {
     }
     this._footprints = new Map(feed.features.map((feature) => [String(feature.id), feature.geometry as Polygon]));
     if (outline) this._footprints.set(BUILDING, outline);
+    this._properties = new Map(feed.features.map((feature) => [String(feature.id), roomProperties(feature.properties)]));
     this._showHandles();
     this._showMapOutline();
     const order = this._order();
@@ -501,9 +503,9 @@ export class RoomEditor {
   /** Removes the active shape, the Building outline included, as one undo step. */
   removeActiveShape = () => {
     const areaId = this._active;
-    const footprint = this._footprints.get(areaId);
-    if (!footprint || !this.canRemove) return;
-    this._whileSaving(() => this._apply({ before: { [areaId]: footprint }, after: { [areaId]: null } }));
+    const change = clearChange([areaId], this._footprints, this._properties);
+    if (!change || !this.canRemove) return;
+    this._whileSaving(() => this._apply(change));
   };
 
   /** Removes every room shape on the floor in view in one save and one undo step; the toast's Undo takes back only that clear. */
@@ -512,17 +514,14 @@ export class RoomEditor {
     if (!change || this._saving) return;
     this._whileSaving(async () => {
       await this._apply(change);
-      const undoClear = () => {
-        if (this._history.isLatest(change)) this.undo();
-      };
-      this._host.toast({ message: `${floorName} cleared`, action: { text: "Undo", action: undoClear } });
+      this._toastWithUndo(`${floorName} cleared`, change);
     });
   };
 
   /**
    * Removes every footprint, the outline included, and the site's direction and origin in one save and
    * one undo step, back to picking the home's building; the toast's Undo takes back only that. Reads the
-   * plan first, as the editor holds no room properties and no origin.
+   * plan first, as the editor holds no origin.
    */
   startOver = () =>
     this._whileSaving(async () => {
@@ -537,16 +536,21 @@ export class RoomEditor {
       this._checkingLength = false;
       this._host.startedOver();
       this._select(BUILDING);
-      const undoStartOver = () => {
-        if (this._history.isLatest(change)) this.undo();
-      };
-      this._host.toast({ message: "Started over", action: { text: "Undo", action: undoStartOver } });
+      this._toastWithUndo("Started over", change);
     });
+
+  // Its Undo does nothing once another change came after this one.
+  private _toastWithUndo(message: string, change: Change) {
+    const undo = () => {
+      if (this._history.isLatest(change)) this.undo();
+    };
+    this._host.toast({ message, action: { text: "Undo", action: undo } });
+  }
 
   // All is a view, and No floor holds outdoor areas, not a floor to start over.
   private _floorClear() {
     if (this._floor === "all" || this._floor === null) return undefined;
-    return clearChange(this._order().map((area) => area.area_id), this._footprints);
+    return clearChange(this._order().map((area) => area.area_id), this._footprints, this._properties);
   }
 
   // In Select each side of the active room, when it is a rectangle on the site axis, gets a handle that
@@ -692,7 +696,7 @@ export class RoomEditor {
   }
 
   // A batch holds either the site outline alone or areas, never both; a change with site fields carries
-  // the outline in them, with the areas and their properties in the same write.
+  // the outline in them. Areas take their properties in the same write.
   private async _send(change: Change, side: "before" | "after") {
     const batch = change[side];
     const site = change.site?.[side];
@@ -702,7 +706,7 @@ export class RoomEditor {
         ? { type: "spatial/area/update_geometries", areas: batch, properties, site }
         : BUILDING in batch
           ? { type: "spatial/site/update", outline: batch[BUILDING] }
-          : { type: "spatial/area/update_geometries", areas: batch },
+          : { type: "spatial/area/update_geometries", areas: batch, ...(change.properties && { properties }) },
     );
     this._changes++;
     const footprints = site ? { ...batch, [BUILDING]: site.outline } : batch;

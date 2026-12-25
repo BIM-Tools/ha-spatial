@@ -1,6 +1,6 @@
 // Session undo and redo of footprint and site changes; the caller sends the returned side to the server.
 
-import type { FeatureCollection, Polygon } from "geojson";
+import type { FeatureCollection, GeoJsonProperties, Polygon } from "geojson";
 
 export type FootprintBatch = Record<string, Polygon | null>;
 
@@ -26,6 +26,12 @@ export interface Change {
   properties?: Record<string, RoomProperties>;
 }
 
+/** A feed feature's stored room properties. */
+export const roomProperties = (properties: GeoJsonProperties): RoomProperties => ({
+  floors_up: properties?.floors_up ?? 0,
+  on_facade_override: properties?.on_facade_override ?? null,
+});
+
 const NO_SITE: SiteFields = { bearing_deg: null, origin: null, outline: null };
 
 /** The change that removes every footprint and every site field at once; undefined when there is nothing to remove. */
@@ -37,22 +43,22 @@ export const startOverChange = (feed: FeatureCollection, site: SiteFields): Chan
     before: Object.fromEntries(rooms.map(({ areaId, feature }) => [areaId, feature.geometry as Polygon])),
     after: Object.fromEntries(rooms.map(({ areaId }) => [areaId, null])),
     site: { before: siteBefore, after: NO_SITE },
-    properties: Object.fromEntries(
-      rooms.map(({ areaId, feature }) => [
-        areaId,
-        { floors_up: feature.properties?.floors_up ?? 0, on_facade_override: feature.properties?.on_facade_override ?? null },
-      ]),
-    ),
+    properties: Object.fromEntries(rooms.map(({ areaId, feature }) => [areaId, roomProperties(feature.properties)])),
   };
 };
 
 /** The change that removes the shapes of these areas at once; undefined when none of them has one. */
-export const clearChange = (areaIds: readonly string[], footprints: ReadonlyMap<string, Polygon>): Change | undefined => {
+export const clearChange = (
+  areaIds: readonly string[],
+  footprints: ReadonlyMap<string, Polygon>,
+  properties: ReadonlyMap<string, RoomProperties>,
+): Change | undefined => {
   const shaped = areaIds.filter((areaId) => footprints.has(areaId));
   if (!shaped.length) return undefined;
   return {
     before: Object.fromEntries(shaped.map((areaId) => [areaId, footprints.get(areaId)!])),
     after: Object.fromEntries(shaped.map((areaId) => [areaId, null])),
+    properties: Object.fromEntries(shaped.filter((areaId) => properties.has(areaId)).map((areaId) => [areaId, properties.get(areaId)!])),
   };
 };
 

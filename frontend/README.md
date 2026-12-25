@@ -62,7 +62,7 @@ licence of every bundled package (listed in that workflow) and creates the relea
 | `src/draft-labels.ts` | Where a draft's labels go on screen: each side's length outside its side, the area inside only when it fits |
 | `src/edge-drag.ts` | Edge and corner drag of an axis rectangle, or of the outline in any shape, pure and in lattice units: where the dragged edge or corner lands (a rectangle stopped at the outline and the neighbours, an outline corner free and snapped, an outline edge along its normal), which one a pointer grabs, and its cursor |
 | `src/area-strip.ts` | The strip of pills, Building first: order, next area, new area names, rename field, long press, arrow keys |
-| `src/history.ts` | Session undo and redo of footprint and site changes; `clearChange` removes a floor's room shapes, `startOverChange` every shape, the outline, bearing and origin |
+| `src/history.ts` | Session undo and redo; a change that removes rooms keeps their floors and facade for the undo |
 | `src/spatial-card.ts` | The card: wraps the panel element, without the header and tools; validates `colour_by`, and its editor (`getConfigForm`) offers `colour_by` only; loads the panel bundle when created |
 | `src/map-view.ts` | Pure helpers: map bearing, style URL, map tiles token, floor order, room framing |
 | `src/outline.ts` | The OSM building under or nearest a click, the bearing of its nearest wall, with turf, and the fields an Align pick writes |

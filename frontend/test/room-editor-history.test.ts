@@ -90,6 +90,7 @@ test("undo of an extended footprint saves the previous polygon", async () => {
   buttonNamed(panel, "Undo")!.click();
   await vi.waitFor(() => expect(saves(connection)).toHaveLength(2));
   expect(saves(connection)[1].areas).toEqual({ kitchen: KITCHEN });
+  expect(saves(connection).filter((save) => "properties" in save)).toEqual([]);
 });
 
 test("undo of a created area's first box keeps the area in Home Assistant", async () => {
@@ -140,8 +141,10 @@ test("Remove shape is enabled only while the active area has a shape", async () 
 test.each<[string, (panel: HTMLElement) => void]>([
   ["Delete", () => key("keydown", "Delete")],
   ["the Remove shape button", (panel) => buttonNamed(panel, "Remove shape")!.click()],
-])("%s removes the active shape in one save, and undo brings it back", async (_name, remove) => {
-  const { panel, connection } = mountEditor();
+])("%s removes the active shape in one save, undo brings it back with its properties, and redo removes it", async (_name, remove) => {
+  const { panel, connection, setFeed } = mountEditor();
+  const properties = { floors_up: 1, on_facade_override: true };
+  setFeed([{ type: "Feature", id: "kitchen", geometry: KITCHEN, properties: { floor_id: "ground", level: 0, ...properties } }]);
   await startSelecting(panel);
   await tapRoom(panel, "kitchen");
   remove(panel);
@@ -150,17 +153,23 @@ test.each<[string, (panel: HTMLElement) => void]>([
   await vi.waitFor(() => expect(buttonNamed(panel, "Undo")!.disabled).toBe(false));
   buttonNamed(panel, "Undo")!.click();
   await vi.waitFor(() => expect(saves(connection)).toHaveLength(2));
-  expect(saves(connection)[1].areas).toEqual({ kitchen: KITCHEN });
+  expect(saves(connection)[1]).toMatchObject({ areas: { kitchen: KITCHEN }, properties: { kitchen: properties } });
+  await vi.waitFor(() => expect(buttonNamed(panel, "Redo")!.disabled).toBe(false));
+  buttonNamed(panel, "Redo")!.click();
+  await vi.waitFor(() => expect(saves(connection)).toHaveLength(3));
+  expect(saves(connection)[2]).toMatchObject({ areas: { kitchen: null }, properties: {} });
 });
 
 const HALL = pixelBox(50, 0, 100, 50);
 const ATTIC = pixelBox(0, 0, 80, 80);
 
+const KITCHEN_PROPERTIES = { floors_up: 1, on_facade_override: true };
+const HALL_PROPERTIES = { floors_up: 0, on_facade_override: false };
 const mountTwoFloors = () => {
   const mounted = mountEditor();
   mounted.setFeed([
-    { type: "Feature", id: "kitchen", geometry: KITCHEN, properties: { floor_id: "ground", level: 0 } },
-    { type: "Feature", id: "hall", geometry: HALL, properties: { floor_id: "ground", level: 0 } },
+    { type: "Feature", id: "kitchen", geometry: KITCHEN, properties: { floor_id: "ground", level: 0, ...KITCHEN_PROPERTIES } },
+    { type: "Feature", id: "hall", geometry: HALL, properties: { floor_id: "ground", level: 0, ...HALL_PROPERTIES } },
     { type: "Feature", id: "attic", geometry: ATTIC, properties: { floor_id: "loft", level: 1 } },
   ]);
   return mounted;
@@ -183,7 +192,14 @@ test("Clear <floor> removes the floor's room shapes in one save, leaves the outl
   expect(toasts[0].action?.text).toBe("Undo");
   toasts[0].action!.action();
   await vi.waitFor(() => expect(saves(connection)).toHaveLength(2));
-  expect(saves(connection)[1].areas).toEqual({ kitchen: KITCHEN, hall: HALL });
+  expect(saves(connection)[1]).toMatchObject({
+    areas: { kitchen: KITCHEN, hall: HALL },
+    properties: { kitchen: KITCHEN_PROPERTIES, hall: HALL_PROPERTIES },
+  });
+  await vi.waitFor(() => expect(buttonNamed(panel, "Redo")!.disabled).toBe(false));
+  buttonNamed(panel, "Redo")!.click();
+  await vi.waitFor(() => expect(saves(connection)).toHaveLength(3));
+  expect(saves(connection)[2]).toMatchObject({ areas: { kitchen: null, hall: null }, properties: {} });
 });
 
 test("the clear toast's Undo does nothing once another change came after the clear", async () => {

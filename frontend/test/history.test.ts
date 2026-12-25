@@ -56,15 +56,20 @@ const FOOTPRINTS = new Map([
   ["attic", square(3)],
 ]);
 
+const PROPERTIES = new Map([
+  ["kitchen", { floors_up: 1, on_facade_override: true }],
+  ["attic", { floors_up: 0, on_facade_override: null }],
+]);
+
 test.each([
   [
     "the floor's shaped areas, not those of other floors",
     ["kitchen", "hall", "study"],
-    { before: { kitchen: square(1), hall: square(2) }, after: { kitchen: null, hall: null } },
+    { before: { kitchen: square(1), hall: square(2) }, after: { kitchen: null, hall: null }, properties: { kitchen: PROPERTIES.get("kitchen") } },
   ],
-  ["one shaped area", ["hall"], { before: { hall: square(2) }, after: { hall: null } }],
+  ["one shaped area", ["hall"], { before: { hall: square(2) }, after: { hall: null }, properties: {} }],
   ["nothing when no area has a shape", ["study"], undefined],
   ["nothing for a floor without areas", [], undefined],
 ])("clearing a floor removes %s", (_name, areaIds, change) => {
-  expect(clearChange(areaIds, FOOTPRINTS)).toEqual(change);
+  expect(clearChange(areaIds, FOOTPRINTS, PROPERTIES)).toEqual(change);
 });
