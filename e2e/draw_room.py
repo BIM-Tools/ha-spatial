@@ -1,4 +1,4 @@
-"""Smoke test: rooms drawn, their shared wall moved and a width typed, in a fresh Home Assistant."""
+"""Smoke test: rooms drawn, a wall moved, a width typed, a room added, in a fresh Home Assistant."""
 
 import json
 import os
@@ -307,6 +307,46 @@ def draw_by_touch(websocket, name):
         return quick, second, held, gesture(hold_ms=350, resting=True)
 
 
+def empty_floor(panel, websocket):
+    """Zooms out and returns page pixels of a spot right of every room."""
+    # Until the floor is framed.
+    settle_map = """(panel) => new Promise((done) =>
+        panel._map.isMoving() ? panel._map.once("moveend", done) : done())"""
+    panel.page.wait_for_timeout(2000)
+    panel.evaluate("(panel) => panel._map.jumpTo({ zoom: panel._map.getZoom() - 1 })")
+    panel.evaluate(settle_map)
+    corners = [
+        corner
+        for feature in websocket.call("spatial/geojson")["features"]
+        for corner in corners_on_screen(panel, feature["geometry"]["coordinates"][0])
+    ]
+    return max(x for x, _ in corners) + 40, min(y for _, y in corners)
+
+
+def add_new_room(websocket):
+    """With every room of the floor placed, draws a box and discards it, then draws it again and
+    adds it; returns the areas before, after Discard and after Add room, and the new room."""
+
+    def areas():
+        return {area["area_id"] for area in websocket.call("config/area_registry/list")}
+
+    with sync_playwright() as playwright:
+        page = playwright.chromium.launch().new_page(viewport={"width": 1280, "height": 800})
+        panel = open_panel(page)
+        x, y = empty_floor(panel, websocket)
+        question = panel.get_by_text("Add a new room?")
+        before = areas()
+        drag(page, (x, y), (x + 100, y + 80))
+        question.wait_for()
+        panel.get_by_role("button", name="Discard").click()
+        question.wait_for(state="hidden")
+        discarded = areas()
+        drag(page, (x, y), (x + 100, y + 80))
+        panel.get_by_role("button", name="Add room").click()
+        name = panel.locator("spatial-area-strip input").input_value()
+        return before, discarded, areas(), wait_for_features(websocket, name)
+
+
 def draw_rooms(websocket, kitchen_id):
     """Draws Kitchen, then Bedroom from 5 px right of Kitchen's top right corner without a click
     between, moves their shared wall, then types Kitchen's width; returns Kitchen, Bedroom,
@@ -381,6 +421,13 @@ def main():
     print(f"PASS: a finger held and dragged saved one room, {held_m2} m2, the map still")
     assert resting[0] < 1e-9 and len(resting[1]) == 1, resting
     print("PASS: with a finger resting on the header a hold and drag saved one room, the map still")
+
+    before, discarded, added, room = add_new_room(websocket)
+    assert discarded == before, discarded - before
+    print("PASS: every room placed, a drawn box discarded left the areas as they were")
+    assert len(added - before) == 1 and len(room) == 1, (added - before, room)
+    added_m2 = room[0]["properties"]["area_m2"]
+    print(f"PASS: Add room made one area with a stored shape, {added_m2} m2")
 
 
 if __name__ == "__main__":

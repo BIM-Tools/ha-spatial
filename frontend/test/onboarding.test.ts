@@ -20,6 +20,7 @@ const PLAN: Plan = {
   outlineStored: true,
   outlineOffer: undefined,
   checkingLength: false,
+  newRoom: false,
   lengthTip: false,
   outlineIsBox: true,
   floors: [GROUND, LOFT, NONE],
@@ -56,6 +57,19 @@ test.each<[string, Partial<Plan>, object]>([
   ],
   ["the home picked, Align off again: the pick step stays, nothing lit", { aligned: false, picked: true }, { kind: "pick", text: "Click your home", lit: undefined }],
   ["Change alignment says what to click, with nothing to pick again", { aligning: true }, { kind: "align", buttons: undefined }],
+  [
+    "a box waiting to become a room asks, ahead of the length tip",
+    { newRoom: true, lengthTip: true, floors: DONE },
+    {
+      kind: "new-room",
+      text: "Add a new room?",
+      buttons: [
+        { control: "discard", label: "Discard" },
+        { control: "add-room", label: "Add room" },
+      ],
+      lit: "add-room",
+    },
+  ],
   ["All with work left opens the first floor with an area to draw", { floor: "all" }, { kind: "choose-floor", text: "Choose a floor to edit its rooms", floor: "ground" }],
   ["All on a done plan opens nothing", { floor: "all", floors: DONE }, { kind: "done", text: "Choose a floor to edit its rooms", floor: undefined }],
   ["All without areas opens No floor", { floor: "all", floors: [NONE], outlineStored: false }, { kind: "choose-floor", floor: null }],
@@ -150,6 +164,8 @@ test.each([
   ["align", "pick", false],
   [undefined, "room", false],
   ["room", "room", false],
+  ["floor-done", "new-room", false],
+  ["new-room", "floor-done", false],
 ] as const)("fitsAfter(%s, %s) is %s", (last, kind, fits) => {
   expect(fitsAfter(last, kind)).toBe(fits);
 });

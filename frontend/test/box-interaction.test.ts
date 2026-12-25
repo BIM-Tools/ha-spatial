@@ -11,7 +11,7 @@ import { METRIC_UNITS } from "./units-fixture";
 
 vi.mock("maplibre-gl", async () => (await import("./panel-harness")).fakeMapLibre);
 
-import { BUILDING } from "../src/areas";
+import { BUILDING, NEW_ROOM } from "../src/areas";
 import { BoxInteraction, type BoxInteractionCallbacks, type EditorSnapshot } from "../src/box-interaction";
 import { layerColours, readMapPaint } from "../src/map-paint";
 import { PlanFrame } from "../src/site-frame";
@@ -202,11 +202,21 @@ test.each<[string, Parameters<typeof mountInteraction>[0], [number, number], str
   ["on its wall", { neighbours: [NEIGHBOUR], selected: "0" }, [48, 25], "Drag to stretch"],
   ["on its corner", { neighbours: [NEIGHBOUR], selected: "0" }, [48, 2], "Drag to resize"],
   ["just outside it", { neighbours: [NEIGHBOUR], selected: "0", addBand: true }, [56, 25], "Drag to add to Kitchen"],
-  ["with every room placed", { next: undefined }, [120, 120], undefined],
+  ["with every room placed", { next: NEW_ROOM }, [120, 120], "Drag to draw a new room"],
 ])("the hint beside the pointer %s", async (_name, state, [x, y], text) => {
   mountInteraction(state);
   await hoverAt(x, y);
   expect(hint()).toBe(text);
+});
+
+test("while a drawn box waits to become a room, a hover inside a room says nothing", async () => {
+  const { onDrop } = mountInteraction({ neighbours: [NEIGHBOUR], next: NEW_ROOM });
+  handlers.mousedown(pointEvent(100, 100));
+  handlers.mousemove(pointEvent(200, 200));
+  handlers.mouseup(pointEvent(200, 200));
+  mounted!.keepShape({ outcome: onDrop.mock.calls[0][0], frame: FRAME });
+  await hoverAt(25, 25);
+  expect(hint()).toBeUndefined();
 });
 
 test("the hint goes on the press, with a button held, over a control, for a finger and off the map", async () => {
@@ -275,16 +285,6 @@ test("a push shows a chip on the room that gives way, and the chips go with the 
   expect(liveMarkers().map(({ element }) => element.textContent)).toContain("Kitchen −5.00 m²");
   window.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape" }));
   expect(liveMarkers()).toEqual([]);
-});
-
-test("with every room placed, a press off the rooms is left to the map", () => {
-  const { onDrop } = mountInteraction({ next: undefined });
-  const press = pointEvent(100, 100);
-  handlers.mousedown(press);
-  handlers.mousemove(pointEvent(200, 200));
-  handlers.mouseup(pointEvent(200, 200));
-  expect(press.preventDefault).not.toHaveBeenCalled();
-  expect(onDrop).not.toHaveBeenCalled();
 });
 
 test("while the outline is next, a press off the rooms is left to the map, as the outline is never a box", () => {
@@ -550,6 +550,16 @@ test("a window blur lets go of Space, so the next drag draws", () => {
   handlers.mousemove(pointEvent(140, 40));
   handlers.mouseup(pointEvent(140, 40));
   expect(onDrop).toHaveBeenCalledTimes(1);
+});
+
+test("with every room placed, a finger held over empty floor draws a new room", () => {
+  vi.useFakeTimers();
+  const { onDrop } = mountInteraction({ next: NEW_ROOM });
+  holdAt(100, 0);
+  expect(holdLabel()).toBe("New room");
+  slide(140, 40);
+  lift(140, 40);
+  expect(onDrop.mock.calls[0][0].areaId).toBe(NEW_ROOM);
 });
 
 test("a finger held 300 ms draws: a ring fills, the next room's name stands over it, and the map stays", () => {

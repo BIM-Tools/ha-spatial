@@ -48,13 +48,14 @@ licence of every bundled package (listed in that workflow) and creates the relea
 | `src/room-labels.ts` | Room labels: area icon, name and net area in the panel, or the card's live value, placed and stepped by the room's size on screen |
 | `src/styles.ts` | The floating card, pill buttons and phone bar shared by the controls, from Home Assistant's theme tokens |
 | `src/onboarding.ts` | `nextStep`: the guide line's one step and its lit control, derived from the plan every time |
-| `src/room-editor.ts` | The space editor controller: the area strip, what the guide reads of the plan, the map's outline offered to the Building, undo and redo, saving each action, area creation and rename |
+| `src/room-editor.ts` | The space editor controller: the area strip, what the guide reads of the plan, the map's outline offered to the Building, undo and redo, saving each action, area creation and rename, asking before a drawn box becomes a new room |
+| `src/selection-layers.ts` | The map layers of the selection, the map's outline and the wall a typed length moves |
 | `src/side-controls.ts` | Which sides of the selected shape show a length or a grip, and where |
 | `src/length-field.ts` | The length of a side as a button and as an open field, with why its text was not applied |
 | `src/box-interaction.ts` | Mouse, fingers and keys on the map turned into drags of rooms and room picks |
 | `src/touch-press.ts` | Which finger pans or pinches the map and which one edits |
 | `src/outline-resize.ts` | The drag of a corner or edge of the outline |
-| `src/drag-preview.ts` | What a drag or a ring of corners shows before it is saved: the shape, what it changes beside it, lengths and chips |
+| `src/drag-preview.ts` | What a drag, a ring of corners or a drop kept unsaved shows: the shape, what it changes beside it, lengths and chips |
 | `src/pointer-hint.ts` | The hint beside a mouse, and the ring and label of a held finger |
 | `src/screen.ts` | Screen geometry shared by handles, press zones and labels |
 | `src/pointer-snap.ts` | The pointer in lattice units, what it can snap to, and the marks that show it |
@@ -167,12 +168,18 @@ licence of every bundled package (listed in that workflow) and creates the relea
 - The guide line: `nextStep` in `onboarding.ts` takes the plan as plain data (home location and
   whether the map draws a building there, search used, bearing, outline, the map outline's
   question or length check, every floor with its areas and which have a shape, the floor in view,
-  whether Align is on, the selected and the next room) and returns the one step: find the home, choose a floor (on All), align,
+  whether Align is on, the selected and the next room, a drawn box that waits to become a room) and
+  returns the one step: that box's question, find the home, choose a floor (on All), align,
   the outline question or drawing it, the length check, the next area to draw, the floor done
   with Next floor, or done. Its line is the only instruction on screen, and the one button on that line it
   needs gets the tinted fill and 1.5 px ring (`litControl` in `styles.ts`). Picking
   the building turns Align on. Nothing is stored: at start
   a plan with work left opens on the step's floor, and a skipped or finished step follows from
   the data. Before any Align the picked building shows dashed and Align is on.
+- With every area of the floor placed, a drag from empty floor leaves an unsaved draft and the guide
+  asks `Add a new room?`. `Add room` or Enter creates the area, then saves the box and what it pushed
+  in one geometry write; Undo takes back the shapes, the area stays. Discard, Esc, Delete, Undo, a
+  press on the plan and a floor change drop the draft, and so does a reload in which a pushed room or
+  the outline changed. A failed `Add room` keeps the question while no area was made.
 - Areas are created and renamed with Home Assistant's area registry commands; renaming the
   building sends `config/core/update` with `location_name`.

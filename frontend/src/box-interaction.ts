@@ -2,7 +2,7 @@
 
 import type { Polygon, Position } from "geojson";
 import type { MapMouseEvent, Map as MapLibreMap } from "maplibre-gl";
-import { BUILDING } from "./areas";
+import { BUILDING, NEW_ROOM } from "./areas";
 import { CornerRing } from "./corner-ring";
 import { type DragGesture, dragGesture, floorPlanOf, onNearestWall } from "./drag-gesture";
 import { DraftPreview } from "./drag-preview";
@@ -29,8 +29,8 @@ export interface EditorSnapshot {
   // A room with a shape on the floor, or the Building.
   readonly selected: string | undefined;
   readonly addBand: boolean;
-  // The room the next box draws; undefined when every room has a shape.
-  readonly next: string | undefined;
+  // The room the next box draws, or NEW_ROOM with every area of the floor placed.
+  readonly next: string;
   readonly siteBearing: number;
   readonly siteFrame: PlanFrame | undefined;
   readonly units: HassUnits;
@@ -42,6 +42,12 @@ export interface EditorSnapshot {
   readonly mapGuide: Polygon | undefined;
   // The Building's pill is pressed without an outline: clicks place its corners.
   readonly outlineByCorners: boolean;
+}
+
+/** A drop that is not saved, in the frame its drag started in. */
+export interface Drop {
+  outcome: Outcome;
+  frame: PlanFrame;
 }
 
 export interface BoxInteractionCallbacks extends OutlineResizeCallbacks {
@@ -76,12 +82,35 @@ interface Drag extends Snapping {
   result: Outcome | NoChange;
 }
 
+// NEW_ROOM has no name yet.
+const nameToDraw = (next: string, nameOf: (areaId: string) => string) => (next === NEW_ROOM ? undefined : nameOf(next));
+
 // The outline is never a box: it is drawn by its corners.
-const roomToDraw = (next: string | undefined) => (next === BUILDING ? undefined : next);
+const roomToDraw = (next: string) => (next === BUILDING ? undefined : next);
 
 // The room a drag from this zone would change; none where the press is left to the map.
-const dragAreaOf = (zone: PressZone, next: string | undefined) =>
+const dragAreaOf = (zone: PressZone, next: string) =>
   zone.kind === "pan" ? undefined : zone.kind === "draw" ? roomToDraw(next) : zone.areaId;
+
+// MapLibre pans with the left button only. The reply ends the pan before its release does.
+function panByMiddleButton(map: MapLibreMap, { originalEvent }: MapMouseEvent): () => void {
+  // Keeps the browser's autoscroll from starting.
+  originalEvent.preventDefault();
+  let { clientX, clientY } = originalEvent;
+  const pan = (move: MouseEvent) => {
+    // A release in another window never arrives.
+    if (!(move.buttons & 4)) return end();
+    map.panBy([clientX - move.clientX, clientY - move.clientY], { duration: 0 });
+    ({ clientX, clientY } = move);
+  };
+  const end = () => {
+    window.removeEventListener("mousemove", pan);
+    window.removeEventListener("mouseup", end);
+  };
+  window.addEventListener("mousemove", pan);
+  window.addEventListener("mouseup", end);
+  return end;
+}
 
 export class BoxInteraction implements TouchTarget {
   private readonly _ring: CornerRing;
@@ -89,6 +118,8 @@ export class BoxInteraction implements TouchTarget {
   private readonly _preview: DraftPreview;
   private readonly _hint: PointerHint;
   private _drag?: Drag;
+  // A drop not saved, shown until it saves or is discarded; with the plan it was made on.
+  private _kept?: Drop & { plan: FloorPlan };
   private readonly _outline: OutlineResize;
   private readonly _touch: TouchPress;
   // The latest pointer was a finger, so mouse events are the ones the browser makes up after a tap.
@@ -160,6 +191,7 @@ export class BoxInteraction implements TouchTarget {
   }
 
   cancel() {
+    this.discard();
     this._touch.stop();
     if (this._waiting) {
       this.release(this._held!, false);
@@ -177,13 +209,35 @@ export class BoxInteraction implements TouchTarget {
     if (drag?.moved) this._callbacks.onStateChanged();
   }
 
-  keepShape(shape: Polygon) {
+  keepShape({ outcome, frame }: Drop) {
     if (this._drag || this._ring.open) return;
-    this._preview.keep(shape);
+    this._kept = { outcome, frame, plan: this._floorPlan(frame, this._callbacks.snapshot()) };
+    this.showPreview();
   }
 
+  get kept(): Drop | undefined {
+    return this._kept;
+  }
+
+  /** The drawn box that waits to become a room: a press drops it, and only a drag on empty floor draws. */
+  get question(): Drop | undefined {
+    return this._kept?.outcome.areaId === NEW_ROOM ? this._kept : undefined;
+  }
+
+  /** Takes the kept drop off the map and shows the stored shapes. */
+  discard() {
+    const frame = this._kept?.frame;
+    if (!frame) return;
+    this.dropShape();
+    this._callbacks.onPreview(undefined, frame);
+  }
+
+  /** Lets go of a kept drop once saved: its neighbours stay as shown until the reload draws the stored ones. */
   dropShape() {
-    this._preview.dropKept();
+    if (!this._kept) return;
+    this._kept = undefined;
+    this._preview.show(undefined);
+    this._callbacks.onStateChanged();
   }
 
   // Also called on a floor change, since All does not edit.
@@ -271,7 +325,10 @@ export class BoxInteraction implements TouchTarget {
   private _down = (event: MapMouseEvent) => {
     if (this._notMouse) return;
     const { button, altKey } = event.originalEvent;
-    if (button === 1) this._startPan(event);
+    if (button === 1) {
+      this._endPan?.();
+      this._endPan = panByMiddleButton(this._map, event);
+    }
     if (button !== 0 || !this._editable()) return;
     this._dragged = false;
     if (this._spaceHeld) return;
@@ -291,6 +348,14 @@ export class BoxInteraction implements TouchTarget {
       return true;
     }
     const frame = state.siteFrame;
+    if (this.question) {
+      // This press answers the question and does nothing else, but a drag from empty floor draws again.
+      this.discard();
+      this._dragged = true;
+      const zone = frame && this._zoneAt(pixel, frame, coarse, state);
+      if (zone?.kind === "draw") this._startDrag(zone, pixel, free, coarse);
+      return true;
+    }
     // Until the first site reply there is no lattice to draw on. Corners are placed by clicks alone.
     if (!frame || this._drawsCorners()) return false;
     const handle = this._outline.targetAt(pixel, coarse);
@@ -308,7 +373,8 @@ export class BoxInteraction implements TouchTarget {
     if (!this._editable(state) || !frame || state.outlineByCorners) return undefined;
     if (this._outline.targetAt(pixel, true, state)) return "at once";
     const zone = this._zoneAt(pixel, frame, true, state);
-    if (dragAreaOf(zone, state.next) === undefined) return undefined;
+    // While asking a tap discards and a pan keeps, so only a hold to draw starts anything.
+    if (dragAreaOf(zone, state.next) === undefined || (this.question && zone.kind !== "draw")) return undefined;
     if (zone.kind === "side" || zone.kind === "corner") return "at once";
     this._hint.ring(pixel, HOLD_MS);
     if (zone.kind !== "draw") this._aimed = zone.areaId;
@@ -326,30 +392,14 @@ export class BoxInteraction implements TouchTarget {
     if (this._editable() && this.press(waiting.press, waiting.free, waiting.coarse)) this.dragTo(pointer, waiting.free);
   }
 
-  /** Shows the preview of a held drag again, after a reload has drawn the stored shapes. */
+  /** Shows the preview of a held drag or a kept drop again, after a reload has drawn the stored shapes. */
   showPreview() {
     if (this._drag?.shown) this._callbacks.onPreview(this._drag.shown, this._drag.frame);
-  }
-
-  // MapLibre pans with the left button only.
-  private _startPan(event: MapMouseEvent) {
-    // Keeps the browser's autoscroll from starting.
-    event.originalEvent.preventDefault();
-    this._endPan?.();
-    let { clientX, clientY } = event.originalEvent;
-    const pan = (move: MouseEvent) => {
-      // A release in another window never arrives.
-      if (!(move.buttons & 4)) return end();
-      this._map.panBy([clientX - move.clientX, clientY - move.clientY], { duration: 0 });
-      ({ clientX, clientY } = move);
-    };
-    const end = () => {
-      window.removeEventListener("mousemove", pan);
-      window.removeEventListener("mouseup", end);
-    };
-    window.addEventListener("mousemove", pan);
-    window.addEventListener("mouseup", end);
-    this._endPan = end;
+    else if (!this._drag && this._kept) {
+      const { outcome, frame, plan } = this._kept;
+      this._callbacks.onPreview(outcome, frame);
+      this._preview.drag(outcome, { plan, frame, drawing: true, kept: true });
+    }
   }
 
   // Whether the press is one a drag takes; a pan is left to the map.
@@ -358,6 +408,8 @@ export class BoxInteraction implements TouchTarget {
     const { siteFrame: frame, next } = state;
     const areaId = dragAreaOf(zone, next);
     if (!frame || areaId === undefined) return false;
+    // The draft of a failed save gives way to the next one.
+    this.discard();
     this._snap.clear();
     this._drag = {
       ...(zone.kind === "draw" || zone.kind === "add" ? this._snap.drawSnapping(frame, coarse) : this._snap.snapping(frame, coarse, areaId)),
@@ -372,7 +424,7 @@ export class BoxInteraction implements TouchTarget {
     this._cursor = zoneCursor(zone, this._projectOn(frame));
     this._hideHints();
     this._hold(pixel, free, coarse);
-    const label = coarse ? touchLabel(zone, { room: state.nameOf, next: state.nameOf(areaId) }) : undefined;
+    const label = coarse ? touchLabel(zone, { room: state.nameOf, next: nameToDraw(areaId, state.nameOf) }) : undefined;
     if (label) this._showHeld(this._drag, label, pixel, free);
     return true;
   }
@@ -581,6 +633,7 @@ export class BoxInteraction implements TouchTarget {
 
   private _startResize(target: ResizeTarget, pixel: Pixel, free: boolean, coarse: boolean): boolean {
     if (!this._outline.start(target, pixel, coarse)) return false;
+    this.discard();
     this._cursor = this._outline.cursorOf(target);
     this._hideHints();
     this._hold(pixel, free, coarse);
@@ -637,7 +690,9 @@ export class BoxInteraction implements TouchTarget {
       // While a button is held, as in a pan, no press is coming.
       const held = Boolean(event.originalEvent.buttons);
       const handle = this._outline.targetAt(event.point, false, state);
-      const zone = handle ? undefined : this._zoneAt(event.point, frame, false, state);
+      const under = handle ? undefined : this._zoneAt(event.point, frame, false, state);
+      // While asking, a press on a room only discards, so it announces nothing.
+      const zone = this.question && under?.kind !== "draw" ? undefined : under;
       const draws = zone?.kind === "add" || (zone?.kind === "draw" && roomToDraw(state.next) !== undefined);
       if (handle) cursor = this._outline.cursorOf(handle);
       else if (zone && (draws || zone.kind !== "draw")) {
@@ -657,8 +712,7 @@ export class BoxInteraction implements TouchTarget {
   // None over a control on the map.
   private _hintFor(zone: PressZone, { originalEvent: { target } }: MapMouseEvent, { nameOf, next }: EditorSnapshot) {
     if (target instanceof Element && target.closest("button, input")) return undefined;
-    const room = roomToDraw(next);
-    return zoneHint(zone, { room: nameOf, next: room && nameOf(room) });
+    return zoneHint(zone, { room: nameOf, next: nameToDraw(next, nameOf) });
   }
 
   // A click the panel used to pick a map building, which it marks with preventDefault, neither places a
@@ -666,12 +720,16 @@ export class BoxInteraction implements TouchTarget {
   private _click = (event: MapMouseEvent) => {
     if (event.defaultPrevented || this._dragged || this._spaceHeld || !this._editable()) return;
     this._stopHover();
+    // A finger's tap makes no press.
+    if (this.question) return this.discard();
     if (!this._drawsCorners()) {
       const [room] = this._map.queryRenderedFeatures(event.point, { layers: ["areas-2d"] });
       this._callbacks.onPickRoom(room && String(room.properties.area_id));
       return;
     }
     const { siteFrame: frame, saving } = this._callbacks.snapshot();
-    if (frame && !saving) this._ring.click(event, frame, this._finger);
+    if (!frame || saving) return;
+    this.discard();
+    this._ring.click(event, frame, this._finger);
   };
 }

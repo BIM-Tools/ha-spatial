@@ -1,7 +1,7 @@
 // Draws what a drag or a ring of corners is making before it is saved, so the map shows its result and what it changes beside it.
 
 import { feature } from "@turf/helpers";
-import type { FeatureCollection, LineString, Point, Polygon, Position } from "geojson";
+import type { Feature, FeatureCollection, LineString, Point, Polygon, Position } from "geojson";
 import { type GeoJSONSource, Marker, type Map as MapLibreMap } from "maplibre-gl";
 import { placeChips, placeLabels } from "./draft-labels";
 import { type DragChip, dragChips } from "./drop-message";
@@ -33,6 +33,8 @@ export interface DragView {
   plan: FloorPlan;
   frame: PlanFrame;
   drawing: boolean;
+  // A drop that is not saved: dashed as a draft in place of the dragged room.
+  kept?: boolean;
 }
 
 // Each kind of chip, over the plain pill; a gap is dashed as bare floor has no fill.
@@ -78,8 +80,6 @@ export class DraftPreview {
   private _marks: FeatureCollection = EMPTY;
   // Kept for a new style, which drops the sources.
   private _draft: ReturnType<typeof feature> | FeatureCollection = EMPTY;
-  // Whether the draft is the shape of a failed save, shown until it saves or the next draft replaces it.
-  private _kept = false;
 
   constructor(
     private readonly _map: MapLibreMap,
@@ -130,13 +130,18 @@ export class DraftPreview {
 
   /** The dot where a box would start, before the press; undefined takes it off. */
   start(position: Position | undefined) {
-    this._mark(position ? { type: "FeatureCollection", features: [feature({ type: "Point", coordinates: position }, { role: "start" })] } : EMPTY);
+    // The other marks stay, as a hover must not take a kept draft's own.
+    const features: Feature[] = this._marks.features.filter(({ properties }) => properties!.role !== "start");
+    if (position) features.push(feature({ type: "Point", coordinates: position }, { role: "start" }));
+    this._mark({ type: "FeatureCollection", features });
   }
 
   /** A drag's outcome: the dragged room with its lengths, what it changes beside it, and a chip for each change. */
-  drag(outcome: Outcome, { plan, frame, drawing }: DragView) {
+  drag(outcome: Outcome, { plan, frame, drawing, kept }: DragView) {
     const { units, nameOf } = this._state();
-    const shape = outcome.shapes.get(outcome.areaId);
+    const rings = outcome.shapes.get(outcome.areaId);
+    const shape = rings ? frame.polygonOf(rings) : undefined;
+    const marks = previewFeatures(outcome, frame);
     this._clearChips();
     this._chips = dragChips(outcome, nameOf, frame.unitM, units).map(({ areaId, kind, text, gap }) => {
       const chip = pill(CHIP_STYLES[kind]);
@@ -145,25 +150,14 @@ export class DraftPreview {
       chip.getElement().setAttribute("aria-hidden", "true");
       return chip.setLngLat(anchor(frame, plan, outcome, areaId, gap)).addTo(this._map);
     });
-    this._kept = false;
-    this._setDraft(EMPTY);
-    this._mark(previewFeatures(outcome, frame));
-    this._label(shape ? frame.polygonOf(shape) : undefined, { frame, drawing });
-  }
-
-  keep(shape: Polygon) {
-    this.show(shape);
-    this._kept = true;
-  }
-
-  dropKept() {
-    if (this._kept) this.show(undefined);
+    this._setDraft(kept && shape ? feature(shape, { apart: false }) : EMPTY);
+    this._mark(kept ? { ...marks, features: marks.features.filter(({ properties }) => properties!.role !== "dragged") } : marks);
+    this._label(shape, { frame, drawing });
   }
 
   // An outline resize leaves the side lengths to its side controls.
   show(draft: Polygon | LineString | Point | undefined, { apart = false, ...options }: DraftOptions = {}) {
     this._clearChips();
-    this._kept = false;
     this._setDraft(draft ? feature(draft, { apart }) : EMPTY);
     this._mark(EMPTY);
     this._label(draft?.type === "Polygon" ? draft : undefined, options);

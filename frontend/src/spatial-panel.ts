@@ -618,6 +618,8 @@ class SpatialPanel extends LitElement {
     if (control === "use-outline") editor?.useMapOutline();
     else if (control === "draw-myself") editor?.drawOutlineMyself();
     else if (control === "looks-right") editor?.lengthChecked();
+    else if (control === "discard") editor?.discardRoom();
+    else if (control === "add-room") editor?.addRoom();
     else if (control === "pick-again") this._setAligning(false);
     else if (control === "next-floor" && step.floor !== undefined) this._show(step.floor);
   }
