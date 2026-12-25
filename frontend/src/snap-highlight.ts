@@ -2,10 +2,10 @@
 
 import type { FeatureCollection } from "geojson";
 import type { GeoJSONSource, Map as MapLibreMap } from "maplibre-gl";
-import { edgesOf } from "./lattice";
+import { type LatticeEdge, edgesOf } from "./lattice";
 import type { LayerColours } from "./map-paint";
 import type { LatticePoint, PlanFrame } from "./site-frame";
-import type { LatticeEdge, SnapSource } from "./snap";
+import type { SnapSource } from "./snap";
 
 const EMPTY: FeatureCollection = { type: "FeatureCollection", features: [] };
 

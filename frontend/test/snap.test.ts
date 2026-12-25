@@ -2,9 +2,9 @@
 
 import type { Polygon } from "geojson";
 import { expect, test } from "vitest";
+import type { LatticeEdge } from "../src/lattice";
 import { PlanFrame, type LatticePoint } from "../src/site-frame";
 import {
-  type LatticeEdge,
   type SnapCandidates,
   type SnapSource,
   candidatesOf,
@@ -170,7 +170,7 @@ test.each<[string, [number, number], LatticePoint, SnapSource[]]>([
   expect(snapMove([boxRing(1, 1, 9, 9)], delta, BESIDE, OPTIONS)).toEqual({ delta: expected, sources });
 });
 
-test("candidatesOf keeps every outline edge, since every one stops a move", () => {
+test("candidatesOf keeps every outline edge, since every one can stop a move", () => {
   const outline = shapeOf([
     [0, 0],
     [30, 10],
@@ -226,7 +226,7 @@ test("candidatesOf includes inner rings", () => {
   ]);
 });
 
-// A square building: where the outline stops a room is in wall-stop.test.ts, here only that snapMove applies it.
+// A square building.
 const SQUARE_BUILDING = candidatesOf(FRAME, [], shapeOf(boxRing(0, 0, 100, 100)));
 const BUILDING_TOP: LatticeEdge = [
   [100, 100],
@@ -237,12 +237,11 @@ const BUILDING_LEFT: LatticeEdge = [
   [0, 0],
 ];
 
-test.each<[string, [number, number], typeof OPTIONS, LatticePoint, SnapSource[]]>([
-  ["stops a room at the outline", [0, 20.3], OPTIONS, [0, 10], [{ kind: "edge", edge: BUILDING_TOP }]],
-  ["stops a room at the outline with Alt too", [0, 20.3], { ...OPTIONS, free: true }, [0, 10], [{ kind: "edge", edge: BUILDING_TOP }]],
-  ["snaps a room moved near an inner corner into it", [-8.6, 8.7], OPTIONS, [-10, 10], [{ kind: "edge", edge: BUILDING_LEFT }, { kind: "edge", edge: BUILDING_TOP }]],
-])("snapMove at the outline %s", (_name, delta, options, expected, sources) => {
-  expect(snapMove([boxRing(10, 70, 30, 90)], delta, SQUARE_BUILDING, options)).toEqual({ delta: expected, sources });
+test.each<[string, [number, number], LatticePoint, SnapSource[]]>([
+  ["lets a room pass the outline, which the caller stops it at", [0, 20.3], [0, 20], []],
+  ["snaps a room moved near an inner corner into it", [-8.6, 8.7], [-10, 10], [wall(BUILDING_LEFT), wall(BUILDING_TOP)]],
+])("snapMove at the outline %s", (_name, delta, expected, sources) => {
+  expect(snapMove([boxRing(10, 70, 30, 90)], delta, SQUARE_BUILDING, OPTIONS)).toEqual({ delta: expected, sources });
 });
 
 const KITCHEN = shapeOf([

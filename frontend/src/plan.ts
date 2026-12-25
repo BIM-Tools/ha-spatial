@@ -11,15 +11,7 @@ import { type HassUnits, type Refusal, formatArea, formatLength } from "./units"
 
 type Ring = LatticePoint[];
 
-// The rings of a shape in lattice units, without their closing corner.
-const latticeRings = (frame: PlanFrame, shape: Polygon): Ring[] =>
-  shape.coordinates.map((ring) => ring.slice(0, -1).map((corner) => frame.toLattice(corner)));
-const outerCorners = (frame: PlanFrame, shape: Polygon): Ring => latticeRings(frame, shape)[0];
-
-const ringToWgs84 = (frame: PlanFrame, corners: Ring): Position[] => {
-  const positions = corners.map((corner) => frame.fromLattice(corner));
-  return [...positions, positions[0]];
-};
+const outerCorners = (frame: PlanFrame, shape: Polygon): Ring => frame.ringsOf(shape)[0];
 
 /** Outer ring edge lengths in metres. */
 export function edgeLengths(frame: PlanFrame, shape: Polygon): number[] {
@@ -38,7 +30,7 @@ export function boxFromCorners(frame: PlanFrame, a: LatticePoint, b: LatticePoin
     [right, top],
     [left, top],
   ];
-  return { type: "Polygon", coordinates: [ringToWgs84(frame, corners)] };
+  return frame.polygonOf([corners]);
 }
 
 // The map shows the outer face of a building's walls; the outline lies on their axis.
@@ -199,7 +191,7 @@ export function mapOutline(frame: PlanFrame, building: Polygon): Polygon | undef
   const edgesLongEnough = outline.every((from, index) => lengthOf([from, outline[(index + 1) % outline.length]]) >= frame.unitsPerStep);
   // Rounding to the lattice can bring two parts of the ring together that the inset kept apart.
   if (!edgesLongEnough || !isSimpleRing(outline)) return undefined;
-  return { type: "Polygon", coordinates: [ringToWgs84(frame, outline)] };
+  return frame.polygonOf([outline]);
 }
 
 export function sideLabels(
@@ -262,7 +254,7 @@ export function sideHandles(corners: readonly LatticePoint[], roomEdges: readonl
 
 /** Gross area of a draft, holes taken out; saved areas come from the integration. */
 export function areaLabel(frame: PlanFrame, shape: Polygon, units: HassUnits): string {
-  const squareUnits = areaOf([latticeRings(frame, shape)]);
+  const squareUnits = areaOf([frame.ringsOf(shape)]);
   return formatArea(squareUnits * frame.unitM * frame.unitM, units);
 }
 
@@ -310,15 +302,12 @@ export function resizeSide(frame: PlanFrame, rectangle: Polygon, edgeIndex: numb
   const result = [...corners];
   result[at(1)] = stretched(corners[at(0)]);
   result[at(2)] = stretched(corners[at(3)]);
-  return { type: "Polygon", coordinates: [ringToWgs84(frame, result)] };
+  return frame.polygonOf([result]);
 }
 
 /** Moves every corner by a lattice delta. */
 export function movePolygon(frame: PlanFrame, shape: Polygon, delta: LatticePoint): Polygon {
-  const moved = latticeRings(frame, shape).map((corners) =>
-    ringToWgs84(frame, corners.map(([x, y]) => [x + delta[0], y + delta[1]] as const)),
-  );
-  return { type: "Polygon", coordinates: moved };
+  return frame.polygonOf(frame.ringsOf(shape).map((corners) => corners.map(([x, y]) => [x + delta[0], y + delta[1]] as const)));
 }
 
 /**
@@ -328,13 +317,10 @@ export function movePolygon(frame: PlanFrame, shape: Polygon, delta: LatticePoin
 export function addToFootprint(frame: PlanFrame, existing: Polygon | undefined, box: Polygon): Polygon | undefined {
   if (!existing) return box;
   const onLattice = (shape: Polygon) =>
-    polygon(latticeRings(frame, shape).map((corners) => [...corners, corners[0]].map(([x, y]) => [x, y])));
+    polygon(frame.ringsOf(shape).map((corners) => [...corners, corners[0]].map(([x, y]) => [x, y])));
   const joined = union({ type: "FeatureCollection", features: [onLattice(existing), onLattice(box)] });
   if (joined?.geometry.type !== "Polygon") return undefined;
-  const rings = joined.geometry.coordinates.map((ring) =>
-    ringToWgs84(frame, ring.slice(0, -1).map((corner) => [corner[0], corner[1]] as const)),
-  );
-  return { type: "Polygon", coordinates: rings };
+  return frame.polygonOf(joined.geometry.coordinates.map((ring) => ring.slice(0, -1).map((corner) => [corner[0], corner[1]] as const)));
 }
 
 /** What saving a gesture changes, or why it saves nothing. */
@@ -374,7 +360,7 @@ export function ringChange(frame: PlanFrame, areaId: string, corners: readonly L
   const refusal = ringRefusal(frame, ring);
   if (refusal) return { refusal };
   if (doubleArea(ring) < 0) ring.reverse();
-  return { change: footprintChange(areaId, null, { type: "Polygon", coordinates: [ringToWgs84(frame, ring)] }) };
+  return { change: footprintChange(areaId, null, frame.polygonOf([ring])) };
 }
 
 // Why a ring cannot be a shape: a side under one grid step, or sides that cross or touch.

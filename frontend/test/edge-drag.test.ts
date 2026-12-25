@@ -4,7 +4,8 @@ import type { Polygon, Position } from "geojson";
 import { expect, test } from "vitest";
 import { type Pixel, type ResizeTarget, isResizable, resizeCursor, resizePolygon, resizeRectangle, resizeTargetAt } from "../src/edge-drag";
 import { PlanFrame, type LatticePoint } from "../src/site-frame";
-import type { LatticeEdge, SnapCandidates, SnapSource } from "../src/snap";
+import type { LatticeEdge } from "../src/lattice";
+import type { SnapCandidates, SnapSource } from "../src/snap";
 import { siteFrameData } from "./site-frame-fixture";
 
 const FRAME = PlanFrame.fromSite(siteFrameData([5, 52], 20));

@@ -77,7 +77,7 @@ export function resizeRectangle(
   candidates: SnapCandidates,
   options: SnapOptions,
 ): Resized {
-  const corners = rectangle.coordinates[0].slice(0, 4).map((corner) => frame.toLattice(corner));
+  const corners = frame.ringsOf(rectangle)[0];
   const start = corners[index];
   const opposite = corners[(index + 2) % 4];
   const step = frame.unitsPerStep;
@@ -139,7 +139,7 @@ export function resizePolygon(
   candidates: SnapCandidates,
   options: SnapOptions,
 ): Resized {
-  const corners = shape.coordinates[0].slice(0, -1).map((corner) => frame.toLattice(corner));
+  const corners = frame.ringsOf(shape)[0];
   const count = corners.length;
   const at = (offset: number) => (index + offset + count) % count;
   // The candidates with the lines through the corners that stay, from `first` on up to the moved ones.
@@ -172,8 +172,7 @@ export function resizePolygon(
     moved[index] = [start[0] + offset[0], start[1] + offset[1]];
     moved[at(1)] = [end[0] + offset[0], end[1] + offset[1]];
   }
-  const ring = [...moved, moved[0]].map((corner) => frame.fromLattice(corner));
-  return { shape: { type: "Polygon", coordinates: [ring] }, sources, changed: offset[0] !== 0 || offset[1] !== 0 };
+  return { shape: frame.polygonOf([moved]), sources, changed: offset[0] !== 0 || offset[1] !== 0 };
 }
 
 /** Resizes a shape `isResizable` allows: a rectangle as `resizeRectangle` does, any other shape as `resizePolygon`. */

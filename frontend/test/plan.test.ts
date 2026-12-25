@@ -26,7 +26,7 @@ import {
   sideLabels,
 } from "../src/plan";
 import { type LatticePoint, PlanFrame } from "../src/site-frame";
-import type { LatticeEdge } from "../src/snap";
+import type { LatticeEdge } from "../src/lattice";
 import { US_UNIT_M, siteFrameData } from "./site-frame-fixture";
 import { METRIC_UNITS, US_UNITS } from "./units-fixture";
 

@@ -57,6 +57,7 @@ licence of every bundled package (listed in that workflow) and creates the relea
 | `src/room-shape.ts` | Which room shapes can be stored, and the cuts and joins that keep them so |
 | `src/room-push.ts` | What one drag does to every room of a floor: the dragged room wins |
 | `src/press-zone.ts` | What a press at the pointer does, with its hint, touch label and cursor, so these cannot disagree |
+| `src/drag-gesture.ts` | Which gesture a press and the pointer make, snapped unless Alt |
 | `src/drop-message.ts` | The words for what a drag did to the other rooms: the toast and the chips |
 | `src/snap-highlight.ts` | The map layer that lights up what a point snaps to, in the theme's accent colour: a dot on a corner, a line on an edge, a line from a far corner it lines up with; and `distinctSources`, which lights each up once |
 | `src/draft-labels.ts` | Where a draft's labels go on screen: each side's length outside its side, the area inside only when it fits |
@@ -66,7 +67,7 @@ licence of every bundled package (listed in that workflow) and creates the relea
 | `src/spatial-card.ts` | The card: wraps the panel element, without the header and tools; validates `colour_by`, and its editor (`getConfigForm`) offers `colour_by` only; loads the panel bundle when created |
 | `src/map-view.ts` | Pure helpers: map bearing, style URL, map tiles token, floor order, room framing |
 | `src/outline.ts` | The OSM building under or nearest a click, the bearing of its nearest wall, with turf, and the fields an Align pick writes |
-| `src/site-frame.ts` | Applies the site frame from `spatial/site`: lon/lat to lattice units and back |
+| `src/site-frame.ts` | Applies the site frame from `spatial/site`: lon/lat to lattice units and back, for points and whole polygons; the minimum width of a room per unit system |
 | `src/plan.ts` | Boxes, side lengths, resizing and moving on the site lattice, and the outline copied from a map building; joining with turf |
 | `src/units.ts` | Lengths, map distances and areas shown in Home Assistant's unit system and number format (metric to two decimals, one for the outline size the guide offers, US feet and inches with primes), typed lengths read back in metres, and the toast text of a refused gesture (`refusalMessage`) or save (`saveFailure`) |
 | `test/` | Unit tests (vitest) |

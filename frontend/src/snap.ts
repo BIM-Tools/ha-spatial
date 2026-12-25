@@ -4,14 +4,11 @@ import type { Polygon } from "geojson";
 import { type LatticeEdge, type Rings, edgesOf } from "./lattice";
 import type { LatticePoint, PlanFrame } from "./site-frame";
 import { distinctSources } from "./snap-highlight";
-import { stopMoveAtWalls } from "./wall-stop";
-
-export type { LatticeEdge };
 
 /**
  * Room and guide edges run along a site axis; outline edges are all of them. `roomRings` are the rooms
  * that stop a move, each whole; snapping does not read them. The guide, the map's building while no
- * outline is stored, only snaps and never stops a move, as the map is only about 0.4 m accurate.
+ * outline is stored, never stops a move.
  * `lineCorners` are the corners whose site axis lines snap however far along (`withAxisLinesThrough`).
  */
 export interface SnapCandidates {
@@ -77,11 +74,10 @@ function sourceOf(guide: Guide, axis: 0 | 1, along: readonly [number, number]): 
  * rings, since a room stops one too. Of the `guide` every corner and the edges along a site axis.
  */
 export function candidatesOf(frame: PlanFrame, rooms: Polygon[], outline: Polygon | undefined, guide?: Polygon): SnapCandidates {
-  const ringsOf = (shape: Polygon): Rings => shape.coordinates.map((ring) => ring.slice(0, -1).map((corner) => frame.toLattice(corner)));
   const of = (shapes: Polygon[]) => {
     const corners: LatticePoint[] = [];
     const edges: LatticeEdge[] = [];
-    for (const points of shapes.flatMap(ringsOf)) {
+    for (const points of shapes.flatMap((shape) => frame.ringsOf(shape))) {
       corners.push(...points);
       edges.push(...edgesOf(points));
     }
@@ -98,15 +94,14 @@ export function candidatesOf(frame: PlanFrame, rooms: Polygon[], outline: Polygo
     lineCorners: [],
     guideCorners: map.corners,
     guideEdges: map.edges.filter(isAxisEdge),
-    roomRings: rooms.map(ringsOf),
+    roomRings: rooms.map((room) => frame.ringsOf(room)),
   };
 }
 
 /**
  * The candidates of a gesture: the footprints of the floor's areas and the outline, stored under
  * `outlineId`, without the shape `exclude` names, so a moved or resized shape does not snap to itself.
- * The outline snaps to rooms but no room stops it, since it is the limit and not a room. `guide` is
- * the map's building, which snaps after the outline and stops nothing.
+ * The outline snaps to rooms but no room stops it, since it is the limit and not a room.
  */
 export function snapCandidatesFor(
   frame: PlanFrame,
@@ -124,10 +119,9 @@ export function snapCandidatesFor(
 /**
  * Custom, like the smart guides of drawing programs. The candidates with the site axis lines through
  * each of `corners`, so a point lines up with a corner however far along the line it lies, and walls
- * drawn by corners far apart come out straight. The lines snap after the walls and corners of the
- * rooms and the outline, which lie where the shape touches them, and before the map's building, which
- * is less accurate than a corner on the plan; they never stop a move. Known limits: lines run along the
- * site axes only, not along a slanted wall; with many corners nearly every point lies near one of them.
+ * drawn by corners far apart come out straight; they never stop a move. Known limits: lines run along
+ * the site axes only, not along a slanted wall; with many corners nearly every point lies near one of
+ * them.
  */
 export function withAxisLinesThrough(candidates: SnapCandidates, corners: readonly LatticePoint[]): SnapCandidates {
   return { ...candidates, lineCorners: [...candidates.lineCorners, ...corners] };
@@ -146,29 +140,35 @@ export function withOpenRing(candidates: SnapCandidates, corners: readonly Latti
   );
 }
 
-/**
- * The guides across `axis` in tiers, rooms, then the outline, then the axis lines through corners, then
- * the map's building: each wall that runs across `axis` and each corner. Walls list first, so on a tie
- * with their own end corner the wall lights up.
- */
-function guidesAcross(axis: 0 | 1, candidates: SnapCandidates): Guide[][] {
+// A wall or a corner of each edge and point that runs across `axis`. Walls list first, so on a tie with
+// their own end corner the wall lights up.
+function guidesOf(axis: 0 | 1, edges: readonly LatticeEdge[], points: readonly LatticePoint[]): Guide[] {
   const along = otherAxis(axis);
-  const walls = (edges: readonly LatticeEdge[]) =>
-    edges
-      .filter((edge) => edge[0][axis] === edge[1][axis])
-      .map((edge): Guide => {
-        const reach = [Math.min(edge[0][along], edge[1][along]), Math.max(edge[0][along], edge[1][along])] as const;
-        return { value: edge[0][axis], reach, source: { kind: "edge", edge } };
-      });
-  const corners = (points: readonly LatticePoint[]) =>
-    points.map((at): Guide => ({ value: at[axis], reach: spanAt(at[along]), source: { kind: "corner", at } }));
-  return [
-    [...walls(candidates.roomEdges), ...corners(candidates.roomCorners)],
-    [...walls(candidates.outlineEdges), ...corners(candidates.outlineCorners)],
-    candidates.lineCorners.map((through): Guide => ({ value: through[axis], through })),
-    [...walls(candidates.guideEdges), ...corners(candidates.guideCorners)],
-  ];
+  const walls = edges
+    .filter((edge) => edge[0][axis] === edge[1][axis])
+    .map((edge): Guide => {
+      const reach = [Math.min(edge[0][along], edge[1][along]), Math.max(edge[0][along], edge[1][along])] as const;
+      return { value: edge[0][axis], reach, source: { kind: "edge", edge } };
+    });
+  return [...walls, ...points.map((at): Guide => ({ value: at[axis], reach: spanAt(at[along]), source: { kind: "corner", at } }))];
 }
+
+// The walls that are built or being drawn: a gap beside one closes.
+const wallTiersAcross = (axis: 0 | 1, candidates: SnapCandidates): Guide[][] => [
+  guidesOf(axis, candidates.roomEdges, candidates.roomCorners),
+  guidesOf(axis, candidates.outlineEdges, candidates.outlineCorners),
+];
+
+/**
+ * The guides across `axis` in tiers, the first that has one in reach wins: rooms and then the outline,
+ * which lie where the shape touches them; then the axis lines through corners; then the map's building,
+ * which is only about 0.4 m accurate, so less than a corner on the plan.
+ */
+const guidesAcross = (axis: 0 | 1, candidates: SnapCandidates): Guide[][] => [
+  ...wallTiersAcross(axis, candidates),
+  candidates.lineCorners.map((through): Guide => ({ value: through[axis], through })),
+  guidesOf(axis, candidates.guideEdges, candidates.guideCorners),
+];
 
 /**
  * Custom. In the first tier that has one, the guide nearest any of `probes` across, within `radius`
@@ -206,7 +206,7 @@ function nearestGuide(
  * Guides are whole lattice units, so "less than a step" is at most a step minus one.
  */
 function gapGuide(candidates: SnapCandidates, axis: 0 | 1, rounded: readonly Probe[], options: SnapOptions) {
-  const walls = guidesAcross(axis, candidates).slice(0, 2);
+  const walls = wallTiersAcross(axis, candidates);
   if (nearestGuide(walls, axis, rounded, options.radius, 0)) return undefined;
   return nearestGuide(walls, axis, rounded, options.radius, options.gridUnits - 1);
 }
@@ -232,25 +232,13 @@ export function snapPoint(
 
 /**
  * Custom. The delta for a room, given by its rings, moved by `delta`: per axis, the guide nearest
- * any moved corner (tier, then distance, as in `snapLine`) sets the delta; an axis without one moves
- * by whole grid steps, so the room keeps its offset to the grid, unless that leaves a corner under one
- * step from a wall (`gapGuide`). A room pushed into a corner thus
- * rests against both walls. Then the move stops at the outline and the neighbours (`stopMoveAtWalls`),
- * with Alt too.
+ * any moved corner sets the delta; an axis without one moves by whole grid steps, so the room keeps its
+ * offset to the grid, unless that leaves a corner under one step from a wall (`gapGuide`). A room
+ * pushed into a corner thus rests against both walls. Nothing stops the move; with `free` nothing snaps.
  * `sources` is what lights up, as in `snapPoint`.
  */
 export function snapMove(
-  rings: readonly (readonly LatticePoint[])[],
-  delta: readonly [number, number],
-  candidates: SnapCandidates,
-  options: SnapOptions,
-): { delta: LatticePoint; sources: SnapSource[] } {
-  const aligned = alignMove(rings, delta, candidates, options);
-  return stopMoveAtWalls(rings, aligned.delta, candidates) ?? aligned;
-}
-
-function alignMove(
-  rings: readonly (readonly LatticePoint[])[],
+  rings: Rings,
   delta: readonly [number, number],
   candidates: SnapCandidates,
   options: SnapOptions,
@@ -293,8 +281,7 @@ function landOn(
 
 /**
  * Custom. Where a line across `axis` at `value`, spanning `along` on the other axis, lands: on the
- * nearest guide within `radius` (`guidesAcross`), a room's before the outline's before an axis line's
- * (`withAxisLinesThrough`) before the map building's; a wall or corner counts only where it comes within
+ * nearest guide within `radius` (`guidesAcross`); a wall or corner counts only where it comes within
  * `radius` of `along`, an axis line however far along. Else on a grid line, or on a wall or corner less
  * than a step from that line (`gapGuide`); with `free` on the lattice.
  * Walls at other angles never count, their corners do.

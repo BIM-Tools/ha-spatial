@@ -16,6 +16,7 @@ import { type SnapCandidates, type SnapOptions, type SnapSource, snapCandidatesF
 import { SnapHighlight, snapMarks } from "./snap-highlight";
 import { planPill } from "./styles";
 import type { HassUnits } from "./units";
+import { stopMoveAtWalls } from "./wall-stop";
 
 
 export interface ActiveRoom {
@@ -440,7 +441,7 @@ export class BoxInteraction {
     // A ring the save would refuse shows in the warning colour while it is dragged.
     const refused = resize.freeForm && "refusal" in reshapeChange(resize.frame, resize.room.areaId, resize.room.footprint, shape);
     this._preview(shape, resize.frame, refused, controls);
-    const corners = shape.coordinates[0].slice(0, -1).map((corner) => resize.frame.toLattice(corner));
+    const corners = resize.frame.ringsOf(shape)[0];
     // The outline's own walls that stay are snap guides of a free-form drag, so they light up too.
     this._showSnap(resize, sources, corners, pointer, options, undefined, resize.freeForm ? [] : undefined);
   }
@@ -586,9 +587,14 @@ export class BoxInteraction {
     pointer: readonly [number, number],
     { radius }: SnapOptions,
     marker?: LatticePoint,
-    own = this._callbacks.snapshot().activeRoom?.footprint.coordinates.map((ring) => ring.slice(0, -1).map((corner) => frame.toLattice(corner))),
+    own = this._activeRings(frame),
   ) {
     this._highlight.show(frame, snapMarks(sources, points, pointer, (radius * SNAP_MARK_HALF_PX) / radiusPx, own), marker);
+  }
+
+  private _activeRings(frame: PlanFrame) {
+    const room = this._callbacks.snapshot().activeRoom;
+    return room && frame.ringsOf(room.footprint);
   }
 
   // MapLibre fires `click` for a tap too, so two taps draw a box on a phone. A click the panel used to
@@ -640,9 +646,10 @@ export class BoxInteraction {
     const { frame, room, from } = grab;
     const [fromX, fromY] = frame.toLatticeUnits(from);
     const [toX, toY] = frame.toLatticeUnits(lngLatOf(event));
-    const rings = room.footprint.coordinates.map((ring) => ring.slice(0, -1).map((corner) => frame.toLattice(corner)));
+    const rings = frame.ringsOf(room.footprint);
     const options = this._options(event.point, event.originalEvent.altKey, grab);
-    const { delta, sources } = snapMove(rings, [toX - fromX, toY - fromY], grab.candidates, options);
+    const aligned = snapMove(rings, [toX - fromX, toY - fromY], grab.candidates, options);
+    const { delta, sources } = stopMoveAtWalls(rings, aligned.delta, grab.candidates) ?? aligned;
     const corners = rings.flat().map(([x, y]): LatticePoint => [x + delta[0], y + delta[1]]);
     this._showSnap(grab, sources, corners, [toX, toY], options);
     return delta;

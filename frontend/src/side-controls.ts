@@ -8,7 +8,7 @@ import { type ScreenBox, type Size, isSmall, placeLabels, screenShape, viewportO
 import { type Pixel, type ResizeTarget, resizeCursor } from "./edge-drag";
 import { type ChangeOrRefusal, type SideHandle, axisSides, edgeLengths, isAxisRectangle, resizeChange, sideHandles, sideLabels } from "./plan";
 import type { LatticePoint, PlanFrame } from "./site-frame";
-import type { LatticeEdge } from "./snap";
+import type { LatticeEdge } from "./lattice";
 import { planPill, planPillHeld } from "./styles";
 import { type HassUnits, parseLength, typedLength } from "./units";
 
@@ -57,8 +57,7 @@ const pixelOn = (map: MapLibreMap, event: MouseEvent): Pixel => {
   return { x: event.clientX - box.left, y: event.clientY - box.top };
 };
 
-const latticeCorners = (frame: PlanFrame, rectangle: Polygon): LatticePoint[] =>
-  rectangle.coordinates[0].slice(0, -1).map((corner) => frame.toLattice(corner));
+const latticeCorners = (frame: PlanFrame, rectangle: Polygon): LatticePoint[] => frame.ringsOf(rectangle)[0];
 
 const ariaLabel = (handle: SideHandle, length: string, typed: boolean) => {
   if (!typed) return `${length} side: drag to move it`;

@@ -5,7 +5,8 @@ import { expect, test } from "vitest";
 import type { Rings } from "../src/lattice";
 import { stopMoveAtWalls, walkToWall } from "../src/wall-stop";
 import { PlanFrame, type LatticePoint } from "../src/site-frame";
-import { type LatticeEdge, type SnapCandidates, type SnapSource, candidatesOf } from "../src/snap";
+import type { LatticeEdge } from "../src/lattice";
+import { type SnapCandidates, type SnapSource, candidatesOf } from "../src/snap";
 import { siteFrameData } from "./site-frame-fixture";
 
 const FRAME = PlanFrame.fromSite(siteFrameData([5, 52], 20));

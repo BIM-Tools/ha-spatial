@@ -100,3 +100,23 @@ test("an update during a move saves the room as it was grabbed", async () => {
   await vi.waitFor(() => expect(saves(connection)).toHaveLength(1));
   expectCornersNear(saves(connection)[0].areas.kitchen, pixelBox(20, 0, 70, 50));
 });
+
+test("a move stops at a neighbour", async () => {
+  const { panel, connection, setFeed } = mountEditor();
+  await startSelecting(panel);
+  setFeed(
+    [["kitchen", KITCHEN], ["bath", pixelBox(60, 0, 110, 50)]].map(([id, geometry]) => ({
+      type: "Feature",
+      id: id as string,
+      geometry: geometry as Polygon,
+      properties: { floor_id: "ground", level: 0 },
+    })),
+  );
+  await onUpdateOf(connection)();
+  await tapRoom(panel, "kitchen");
+  handlers.mousedown(mouse(25, 25));
+  handlers.mousemove(mouse(45, 25));
+  handlers.mouseup(mouse(45, 25));
+  await vi.waitFor(() => expect(saves(connection)).toHaveLength(1));
+  expectCornersNear(saves(connection)[0].areas.kitchen, pixelBox(10, 0, 60, 50));
+});
