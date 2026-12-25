@@ -1,7 +1,7 @@
 // Applies the site frame the integration publishes, so the panel draws on the same lattice.
 
 import type { Polygon, Position } from "geojson";
-import type { Rings } from "./lattice";
+import type { LatticePoint, Rings } from "./lattice";
 
 /** The `frame` of `spatial/site`: lattice units are `to_lattice @ ([lon, lat] - origin)`. */
 export interface SiteFrameData {
@@ -11,9 +11,6 @@ export interface SiteFrameData {
   units_per_step: number;
   to_lattice: [[number, number], [number, number]];
 }
-
-/** A point in whole lattice units. */
-export type LatticePoint = readonly [number, number];
 
 /**
  * The width in lattice units at or under which a room has no floor inside its walls: a full exterior

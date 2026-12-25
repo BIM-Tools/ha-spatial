@@ -8,8 +8,8 @@ import { type ScreenBox, type Size, isSmall, placeLabels, screenShape, viewportO
 import { type Pixel, type ResizeTarget, resizeCursor } from "./edge-drag";
 import { type SideHandle, axisSides, edgeLengths, isAxisRectangle, sideHandles, sideLabels } from "./plan";
 import { coarsePointer } from "./pointer-snap";
-import type { LatticePoint, PlanFrame } from "./site-frame";
-import type { LatticeEdge } from "./lattice";
+import type { PlanFrame } from "./site-frame";
+import type { LatticeEdge, LatticePoint } from "./lattice";
 import { planPill, planPillHeld } from "./styles";
 import { type HassUnits, parseLength, typedLength } from "./units";
 
@@ -104,25 +104,31 @@ export function showSideControls(
   let field: HTMLInputElement | undefined;
   const controls: Control[] = [];
   let revealed = editingSide !== undefined;
+  // With a mouse the wall itself is the handle, so only a finger gets grips.
+  const coarse = coarsePointer();
   let drawn = room.footprint;
+  // Both arrays are by edge, and have a hole where a mouse gets no grip.
   const markers = sideLabels(room.frame, room.footprint, room.units).map(({ at, edgeIndex, text }) => {
     if (edgeIndex === editingSide && rectangle) {
       field = lengthField(room, edgeIndex, actions);
-      controls.push({ element: field, edge: edgeIndex });
-    } else {
+      controls[edgeIndex] = { element: field, edge: edgeIndex };
+    } else if (coarse || handles[edgeIndex] === "length") {
       const across = places?.[edgeIndex] === "bottom" || places?.[edgeIndex] === "top";
       const reveal = () => {
         if (revealed) return;
         revealed = true;
         place(drawn);
       };
-      controls.push(sideHandle(map, interaction, room, edgeIndex, handles[edgeIndex], text, across, rectangle, actions, reveal));
+      controls[edgeIndex] = sideHandle(map, interaction, room, edgeIndex, handles[edgeIndex], text, across, rectangle, actions, reveal);
     }
-    const control = controls[edgeIndex].element;
+    const control = controls[edgeIndex]?.element;
+    if (!control) return undefined;
     for (const type of MAP_EVENTS) {
       control.addEventListener(type, (event) => {
-        // A middle button drag pans from anywhere.
-        if (!(type === "mousedown" && (event as MouseEvent).button === 1)) event.stopPropagation();
+        // A middle button drag pans from anywhere, and Escape cancels the drag a control holds.
+        if (type === "mousedown" && (event as MouseEvent).button === 1) return;
+        if (type === "keydown" && (event as KeyboardEvent).key === "Escape" && interaction.holding) return;
+        event.stopPropagation();
       });
     }
     const element = document.createElement("span");
@@ -145,14 +151,14 @@ export function showSideControls(
     // In the room's own side order, which the draft's ring may not start with.
     const drawnIndex = (edgeIndex: number) => labels.indexOf(labelOf(edgeIndex));
     // A rectangle's opposite sides are a pair that shows one length, on the chip of the pair.
-    const chipOf = (edgeIndex: number) => (!rectangle || handles[edgeIndex] === "length" ? edgeIndex : (edgeIndex + 2) % controls.length);
+    const chipOf = (edgeIndex: number) => (!rectangle || handles[edgeIndex] === "length" ? edgeIndex : (edgeIndex + 2) % handles.length);
     const sizeOf = (edgeIndex: number): Size => {
       const { element, face } = controls[chipOf(edgeIndex)];
       return { width: (face ?? element).offsetWidth, height: (face ?? element).offsetHeight };
     };
     const given = placeLabels({
-      sides: controls.map((_, edgeIndex) => shape.sides[drawnIndex(edgeIndex)]),
-      sideSizes: controls.map((_, edgeIndex) => sizeOf(edgeIndex)),
+      sides: handles.map((_, edgeIndex) => shape.sides[drawnIndex(edgeIndex)]),
+      sideSizes: handles.map((_, edgeIndex) => sizeOf(edgeIndex)),
       box: shape.box,
       area: { centre: shape.centre, size: { width: 0, height: 0 } },
       controls: avoid?.(),
@@ -160,18 +166,19 @@ export function showSideControls(
     }).sides;
     // A small room's chips stand apart and its grips wait to be pressed; a side without a chip has none.
     const small = isSmall(shape.box);
-    const count = controls.length;
+    const count = handles.length;
     // The chip of a pair the rule put on the opposite side stands there, and drags that side.
     const chipFlipped = (edgeIndex: number) =>
-      small && rectangle && controls[edgeIndex].length !== undefined && given[edgeIndex] === undefined && given[(edgeIndex + 2) % count] !== undefined;
+      small && rectangle && controls[edgeIndex]?.length !== undefined && given[edgeIndex] === undefined && given[(edgeIndex + 2) % count] !== undefined;
     markers.forEach((marker, edgeIndex) => {
+      if (!marker) return;
       const control = controls[edgeIndex];
       const chip = control.length !== undefined;
       // The grip of a flipped chip's pair takes the side the chip left, so each side keeps one control.
       const stands = chipFlipped(edgeIndex) || (!chip && chipFlipped((edgeIndex + 2) % count)) ? (edgeIndex + 2) % count : edgeIndex;
       control.edge = stands;
-      // With a mouse the wall itself is the handle, so only a finger gets grips; an open length field always shows.
-      const grip = control.element === field || (coarsePointer() && !(small && !revealed)) ? { x: 0, y: 0 } : undefined;
+      // A grip waits for a press on a small room; an open length field always shows.
+      const grip = control.element === field || !small || revealed ? { x: 0, y: 0 } : undefined;
       const offset = chip ? given[stands] : grip;
       marker.setLngLat(labelOf(stands).at as [number, number]);
       marker.setOffset(offset ? [offset.x, offset.y] : [0, 0]);
@@ -191,18 +198,18 @@ export function showSideControls(
       });
       const mapBox = map.getContainer().getBoundingClientRect();
       return controls.flatMap(({ element, face }, edgeIndex) => {
-        if (markers[edgeIndex].getElement().style.visibility === "hidden") return [];
+        if (markers[edgeIndex]!.getElement().style.visibility === "hidden") return [];
         const { left, top, width, height } = (face ?? element).getBoundingClientRect();
         return [{ centre: { x: left + width / 2 - mapBox.left, y: top + height / 2 - mapBox.top }, size: { width, height } }];
       });
     },
     hide(hidden) {
       // Not on the Marker element, whose opacity MapLibre writes itself.
-      for (const { element } of controls) element.style.opacity = hidden ? "0" : "";
+      controls.forEach(({ element }) => (element.style.opacity = hidden ? "0" : ""));
     },
     remove() {
       map.off("move", onMove);
-      for (const marker of markers) marker.remove();
+      markers.forEach((marker) => marker?.remove());
     },
   };
 }
@@ -253,12 +260,10 @@ function sideHandle(
     face.append(...(length ? [grip(), length] : [grip()]));
     button.append(face);
     control.face = face;
-  } else if (length) {
-    button.style.cssText = `${planPill}; touch-action: none`;
-    button.append(length);
   } else {
-    button.style.cssText = `${gripStyle(across)}; touch-action: none`;
-    button.append(grip());
+    // With a mouse only chips are built.
+    button.style.cssText = `${planPill}; touch-action: none`;
+    button.append(length!);
   }
   // Across the edge as it lies on screen now; the map may have turned since the control was built.
   button.addEventListener("pointerenter", () => {

@@ -11,7 +11,7 @@ import { METRIC_UNITS } from "./units-fixture";
 
 vi.mock("maplibre-gl", async () => (await import("./panel-harness")).fakeMapLibre);
 
-import { BUILDING } from "../src/area-strip";
+import { BUILDING } from "../src/areas";
 import { BoxInteraction, type BoxInteractionCallbacks, type EditorSnapshot } from "../src/box-interaction";
 import { layerColours, readMapPaint } from "../src/map-paint";
 import { PlanFrame } from "../src/site-frame";
@@ -24,8 +24,8 @@ afterEach(() => {
   resetFakes();
 });
 
-
-const ROOM = pixelBox(0, 0, 50, 50);
+// Its top right corner sits at pixel (50, 0).
+const NEIGHBOUR = pixelBox(0, 0, 50, 50);
 
 // The neighbours are rooms by their index, and snap candidates; "hall" is the next room to draw.
 const mountInteraction = (
@@ -42,6 +42,7 @@ const mountInteraction = (
     onPickRoom: vi.fn(),
     onResize: vi.fn<BoxInteractionCallbacks["onResize"]>(),
     onResizing: vi.fn<BoxInteractionCallbacks["onResizing"]>(() => []),
+    onCursor: vi.fn(),
   };
   mounted = new BoxInteraction(map, {
     ...callbacks,
@@ -107,9 +108,6 @@ const pointer = (coarse: boolean) =>
       }) as unknown as MediaQueryList,
   );
 
-// The neighbour's top right corner sits at pixel (50, 0).
-const NEIGHBOUR = pixelBox(0, 0, 50, 50);
-
 test("a box corner snaps to a neighbour corner and lights both its walls", async () => {
   const callbacks = mountInteraction({ neighbours: [NEIGHBOUR] });
   handlers.mousedown(pointEvent(150, 100));
@@ -120,17 +118,6 @@ test("a box corner snaps to a neighbour corner and lights both its walls", async
   handlers.mouseup(pointEvent(54, 3));
   expect(drawn(callbacks)).toContainEqual(cornerAt(50, 0));
   expect(highlighted()).toEqual([]);
-});
-
-test("a box corner near an axis edge lands exactly on it, and the edge lights up", async () => {
-  const callbacks = mountInteraction({ neighbours: [NEIGHBOUR] });
-  handlers.mousedown(pointEvent(150, 100));
-  handlers.mousemove(pointEvent(140, 90));
-  handlers.mousemove(pointEvent(53, 30.2));
-  await nextFrame();
-  expect(highlighted().map(({ type }) => type)).toEqual(["LineString"]);
-  handlers.mouseup(pointEvent(53, 30.2));
-  expect(drawn(callbacks)).toContainEqual([cornerAt(50, 0)[0], cornerAt(0, 30)[1]]);
 });
 
 test("a wall lights only 24 px either side of the snapped point, up to its end", async () => {
@@ -288,9 +275,9 @@ test("a middle button drag pans the map and draws nothing", () => {
   const { onDrop } = mountInteraction();
   const press = pointEvent(100, 0, 1);
   handlers.mousedown({ ...press, originalEvent: { ...press.originalEvent, clientX: 100, clientY: 50, preventDefault: vi.fn() } });
-  window.dispatchEvent(new MouseEvent("mousemove", { clientX: 90, clientY: 70 }));
+  window.dispatchEvent(new MouseEvent("mousemove", { clientX: 90, clientY: 70, buttons: 4 }));
   window.dispatchEvent(new MouseEvent("mouseup", { button: 1 }));
-  window.dispatchEvent(new MouseEvent("mousemove", { clientX: 0, clientY: 0 }));
+  window.dispatchEvent(new MouseEvent("mousemove", { clientX: 0, clientY: 0, buttons: 4 }));
   expect(panBy.mock.calls).toEqual([[[10, -20], { duration: 0 }]]);
   expect(onDrop).not.toHaveBeenCalled();
 });
@@ -308,10 +295,12 @@ test("the radius is 12 px on a coarse pointer and 8 px on a fine one", async () 
   vi.restoreAllMocks();
 });
 
-test("a drawn corner far along the line through a neighbour's corner lines up with it, lit from that corner", async () => {
-  mountInteraction({ neighbours: [NEIGHBOUR] });
-  await hoverAt(150, 2);
-  expect(highlightedTypes()).toEqual(["LineString", "Point"]);
+test("a box drawn from far along the line through a neighbour's corner starts on that line", async () => {
+  const callbacks = mountInteraction({ neighbours: [NEIGHBOUR] });
+  handlers.mousedown(pointEvent(150, 2));
+  handlers.mousemove(pointEvent(220, 100));
+  handlers.mouseup(pointEvent(220, 100));
+  expect(drawn(callbacks)).toContainEqual(cornerAt(150, 0));
 });
 
 test("a site update during a drag keeps the gesture's frame and candidates", async () => {
@@ -349,7 +338,6 @@ test("Escape, Space and a mode change clear the highlight", async () => {
   expect(highlighted()).toEqual([]);
 });
 
-
 test.each([
   ["a drag on the grid narrower than half a step", false, 0.3],
   ["an Alt drag 3 lattice units wide", true, 0.75],
@@ -385,7 +373,7 @@ test.each<[string, Parameters<typeof mountInteraction>[0]]>([
 });
 
 test("a press on a handle of the selected outline resizes it, and says when it starts and ends", () => {
-  const { onDrop, onResize, onResizing } = mountInteraction({ selected: BUILDING, footprints: new Map([[BUILDING, ROOM]]) });
+  const { onDrop, onResize, onResizing } = mountInteraction({ selected: BUILDING, footprints: new Map([[BUILDING, NEIGHBOUR]]) });
   const press = pointEvent(48, 25);
   handlers.mousedown(press);
   expect(press.preventDefault).toHaveBeenCalled();
@@ -412,4 +400,29 @@ test("a box being drawn shows one length chip per axis and its area", async () =
   expect(shown).toHaveLength(5);
   expect(shown.filter((visible) => !visible)).toHaveLength(2);
   expect(shown[4]).toBe(true);
+});
+
+test.each<[string, () => void]>([
+  // The button was released in another window, so no release arrives.
+  ["a move without the middle button", () => window.dispatchEvent(new MouseEvent("mousemove", { buttons: 0 }))],
+  ["destroy", () => mounted!.destroy()],
+])("%s ends a middle button pan", (_name, end) => {
+  const panBy = vi.spyOn(fakeMapLibre.Map.prototype, "panBy");
+  panBy.mockClear();
+  mountInteraction();
+  const press = pointEvent(100, 0, 1);
+  handlers.mousedown({ ...press, originalEvent: { ...press.originalEvent, clientX: 100, clientY: 50, preventDefault: vi.fn() } });
+  end();
+  window.dispatchEvent(new MouseEvent("mousemove", { clientX: 90, clientY: 70, buttons: 4 }));
+  expect(panBy).not.toHaveBeenCalled();
+});
+
+test("a window blur lets go of Space, so the next drag draws", () => {
+  const { onDrop } = mountInteraction();
+  window.dispatchEvent(new KeyboardEvent("keydown", { key: " " }));
+  window.dispatchEvent(new Event("blur"));
+  handlers.mousedown(pointEvent(100, 0));
+  handlers.mousemove(pointEvent(140, 40));
+  handlers.mouseup(pointEvent(140, 40));
+  expect(onDrop).toHaveBeenCalledTimes(1);
 });

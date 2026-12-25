@@ -2,7 +2,8 @@
 
 import type { Polygon, Position } from "geojson";
 import { isAxisRectangle } from "./plan";
-import type { LatticePoint, PlanFrame } from "./site-frame";
+import type { LatticePoint } from "./lattice";
+import type { PlanFrame } from "./site-frame";
 import { type SnapCandidates, type SnapOptions, type SnapSource, snapLine, snapPoint, withAxisLinesThrough } from "./snap";
 
 /** A point on the map's canvas, in pixels from its top left. */
@@ -26,7 +27,6 @@ export interface Resized {
 
 type Project = (position: Position) => Pixel;
 
-// Adding 0 turns -0 into 0, so equal points compare equal.
 const span = (a: number, b: number): [number, number] => [Math.min(a, b) + 0, Math.max(a, b) + 0];
 
 /**
@@ -39,7 +39,8 @@ export function isResizable(frame: PlanFrame, shape: Polygon, isOutline: boolean
 
 /**
  * Custom. Drags corner `index` of a shape's outer ring to where `snapPoint` puts the pointer, so its two
- * edges follow, or edge `index` (from that corner to the next) across itself: an edge along a site axis
+ * edges follow (on an axis rectangle the edges stay
+ * on their axes), or edge `index` (from that corner to the next) across itself: an edge along a site axis
  * lands where `snapLine` puts it, any other moves along its normal by the pointer's distance from its
  * line, rounded to the lattice, both corners by the same offset so it stays parallel. Besides the usual
  * candidates, both snap to the site axis lines through the ring's corners that stay
@@ -71,6 +72,13 @@ export function resizePolygon(
     const snapped = snapPoint(pointer, keptFrom(at(1)), options);
     offset = [snapped.point[0] - corners[index][0], snapped.point[1] - corners[index][1]];
     moved[index] = snapped.point;
+    // A rectangle stays one: its two walls at the corner come along.
+    if (isAxisRectangle(frame, shape)) {
+      for (const near of [at(-1), at(1)]) {
+        const [x, y] = corners[near];
+        moved[near] = x === corners[index][0] ? [snapped.point[0], y] : [x, snapped.point[1]];
+      }
+    }
     sources = snapped.sources;
   } else {
     const [start, end] = [corners[index], corners[at(1)]];

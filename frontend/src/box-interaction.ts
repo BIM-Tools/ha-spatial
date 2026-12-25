@@ -3,21 +3,22 @@
 import { feature } from "@turf/helpers";
 import type { FeatureCollection, LineString, Point, Polygon, Position } from "geojson";
 import { type GeoJSONSource, Marker, type MapMouseEvent, type Map as MapLibreMap } from "maplibre-gl";
-import { BUILDING } from "./area-strip";
+import { BUILDING } from "./areas";
 import { CornerRing } from "./corner-ring";
 import { type LabelPlaces, type ScreenBox, placeLabels, screenShape, viewportOf } from "./draft-labels";
 import { type DragGesture, dragGesture, floorPlanOf } from "./drag-gesture";
 import { type Pixel, type ResizeTarget, isResizable, resizeCursor, resizePolygon, resizeTargetAt } from "./edge-drag";
-import { sidesOf } from "./lattice";
+import { sidesOf, type LatticePoint } from "./lattice";
 import type { LayerColours } from "./map-paint";
 import { mapBearing } from "./map-view";
+import { EMPTY } from "./panel-state";
 import { areaLabel, centreOf, isAxisRectangle, reshapeChange, sideLabels } from "./plan";
 import { PointerSnap, type Snapping, coarsePointer, snapRadiusPx } from "./pointer-snap";
 import { type PressZone, zoneAt, zoneCursor } from "./press-zone";
-import { type FloorPlan, type Gesture, type NoChange, type Outcome, applyGesture } from "./room-push";
+import { type FloorPlan, type Gesture, type NoChange, type Outcome, applyGesture, isRefusal } from "./room-push";
 import { rectangle } from "./room-shape";
-import type { LatticePoint, PlanFrame } from "./site-frame";
-import { type SnapCandidates, type SnapOptions, snapCandidatesFor } from "./snap";
+import type { PlanFrame } from "./site-frame";
+import type { SnapOptions } from "./snap";
 import { planPill } from "./styles";
 import { type HassUnits, type Refusal, isUsCustomary } from "./units";
 
@@ -67,23 +68,24 @@ export interface BoxInteractionCallbacks {
   readonly onRing: (corners: readonly LatticePoint[], frame: PlanFrame) => boolean;
   // A corner was placed or dropped, so whether Undo drops a corner may have changed.
   readonly onCornersChanged: () => void;
+  // A hover found another cursor, a frame after the pointer moved.
+  readonly onCursor: () => void;
 }
 
 // A drag of a room, or of a box, from its press: the zone and the shapes it started with stay fixed.
-interface Drag {
+interface Drag extends Snapping {
   zone: PressZone;
   areaId: string;
-  frame: PlanFrame;
   plan: FloorPlan;
-  candidatesWithout: (areaId?: string) => SnapCandidates;
   press: [number, number];
   pressPixel: Pixel;
-  radiusPx: number;
   moved: boolean;
   // The pointer the next animation frame reads.
   pointer?: { pixel: Pixel; free: boolean };
   // The last gesture applied, so a pointer that snaps to the same one costs nothing.
   gesture?: string;
+  // The preview in force, shown again after a reload has drawn the stored shapes over it.
+  shapes?: ReadonlyMap<string, Polygon | null>;
   result: Outcome | NoChange;
 }
 
@@ -99,15 +101,16 @@ interface Resize extends Snapping {
 // The outline is never a box: it is drawn by its corners.
 const roomToDraw = (next: string | undefined) => (next === BUILDING ? undefined : next);
 
-const EMPTY: FeatureCollection = { type: "FeatureCollection", features: [] };
 const DRAG_MIN_PX = 5;
-const isRefusal = (result: NoChange): result is Refusal & NoChange =>
-  result === "too_small" || result === "no_floor" || result === "apart";
+
 export class BoxInteraction {
   private readonly _ring: CornerRing;
   private readonly _snap: PointerSnap;
   private _drag?: Drag;
   private _resize?: Resize;
+  // A press made while a save ran, which becomes its drag when the save ends.
+  private _waiting?: { press: Pixel; free: boolean };
+  private _endPan?: () => void;
   private _dragFrame?: number;
   // The latest pointer of a held drag, where a release outside the map lands.
   private _held?: Pixel;
@@ -115,8 +118,10 @@ export class BoxInteraction {
   private _dragged = false;
   private _spaceHeld = false;
   private _labels: Marker[] = [];
-  // The shape of a failed save, shown until it saves or the next draft replaces it.
-  private _kept?: Polygon;
+  // Kept for a new style, which drops the sources.
+  private _draft: ReturnType<typeof feature> | FeatureCollection = EMPTY;
+  // Whether the draft is the shape of a failed save, shown until it saves or the next draft replaces it.
+  private _kept = false;
   // Alt was held during a drag, so its release must not reach the browser either.
   private _altInMove = false;
   private _cursor = "";
@@ -144,6 +149,7 @@ export class BoxInteraction {
 
   destroy() {
     this.cancel();
+    this._endPan?.();
     this._listenToKeys(false);
     this._map.off("mousedown", this._down);
     this._map.off("mousemove", this._move);
@@ -153,9 +159,7 @@ export class BoxInteraction {
   }
 
   addLayers(colours: LayerColours) {
-    // A new style, after a theme or map toggle, keeps the shape of a failed save.
-    const kept = this._kept;
-    this._map.addSource("spatial-draft", { type: "geojson", data: kept ? feature(kept, { apart: false }) : EMPTY });
+    this._map.addSource("spatial-draft", { type: "geojson", data: this._draft });
     this._map.addLayer({ id: "spatial-draft-fill", type: "fill", source: "spatial-draft", paint: colours["spatial-draft-fill"] });
     this._map.addLayer({
       id: "spatial-draft",
@@ -175,6 +179,10 @@ export class BoxInteraction {
   }
 
   cancel() {
+    if (this._waiting) {
+      this.release(this._held!, false);
+      this._dragged = true;
+    }
     this._stopHover();
     this._ring.clear();
     this._preview(undefined);
@@ -191,9 +199,8 @@ export class BoxInteraction {
 
   keepShape(shape: Polygon) {
     if (this._drag || this._ring.open) return;
-    this._preview(undefined);
-    this._kept = shape;
-    this._map.getSource<GeoJSONSource>("spatial-draft")?.setData(feature(shape, { apart: false }));
+    this._preview(shape);
+    this._kept = true;
   }
 
   dropShape() {
@@ -224,8 +231,7 @@ export class BoxInteraction {
   }
 
   // Align picks a wall on the map, and All is a view only.
-  private _editable() {
-    const { aligning, floorPicked } = this._callbacks.snapshot();
+  private _editable({ aligning, floorPicked } = this._callbacks.snapshot()) {
     return floorPicked && !aligning;
   }
 
@@ -247,7 +253,7 @@ export class BoxInteraction {
 
   private _key = (event: KeyboardEvent) => {
     if (event.composedPath()[0] instanceof HTMLInputElement) return;
-    const dragging = Boolean(this._drag || this._resize);
+    const dragging = this.holding || Boolean(this._waiting);
     // Firefox on Windows opens its menu bar when Alt is released alone; a drag made with Alt keeps
     // it from doing so until Alt is released, also after the mouse.
     if (event.key === "Alt") {
@@ -271,7 +277,7 @@ export class BoxInteraction {
 
   // A release or a keyup that happens in another window never arrives.
   private _blur = () => {
-    if (this._drag || this._resize) this.cancel();
+    if (this.holding || this._waiting) this.cancel();
     this._spaceHeld = false;
   };
 
@@ -280,23 +286,47 @@ export class BoxInteraction {
     if (button === 1) this._startPan(event);
     if (button !== 0 || !this._editable()) return;
     this._dragged = false;
-    const { saving, siteFrame: frame } = this._callbacks.snapshot();
-    // Until the first site reply there is no lattice to draw on. Corners are placed by clicks alone.
-    if (this._spaceHeld || saving || !frame || this._drawsCorners()) return;
-    const handle = this._resizeTarget(event.point);
-    const taken = handle
-      ? this._startResize(handle, event.point, altKey)
-      : this._startDrag(this._zoneAt(event.point, frame), event.point, altKey);
+    if (this._spaceHeld) return;
+    if (this._callbacks.snapshot().saving) {
+      this._waiting = { press: event.point, free: altKey };
+      this._hold(event.point, altKey);
+    } else if (!this._take(event.point, altKey)) return;
     // Keeps MapLibre from panning the map under the drag.
-    if (taken) event.preventDefault();
+    event.preventDefault();
   };
+
+  private _take(pixel: Pixel, free: boolean): boolean {
+    const frame = this._callbacks.snapshot().siteFrame;
+    // Until the first site reply there is no lattice to draw on. Corners are placed by clicks alone.
+    if (!frame || this._drawsCorners()) return false;
+    const handle = this._resizeTarget(pixel);
+    return handle ? this._startResize(handle, pixel, free) : this._startDrag(this._zoneAt(pixel, frame), pixel, free);
+  }
+
+  /** Turns a press made while a save ran, if still held, into its drag from the press point on the plan as it is now. */
+  resume() {
+    const waiting = this._waiting;
+    if (!waiting) return;
+    const pointer = this._held!;
+    this._waiting = undefined;
+    this._unhold();
+    if (this._editable() && this._take(waiting.press, waiting.free)) this.dragTo(pointer, waiting.free);
+  }
+
+  /** Shows the preview of a held drag again, after a reload has drawn the stored shapes. */
+  showPreview() {
+    if (this._drag?.shapes) this._callbacks.onPreview(this._drag.shapes);
+  }
 
   // MapLibre pans with the left button only.
   private _startPan(event: MapMouseEvent) {
     // Keeps the browser's autoscroll from starting.
     event.originalEvent.preventDefault();
+    this._endPan?.();
     let { clientX, clientY } = event.originalEvent;
     const pan = (move: MouseEvent) => {
+      // A release in another window never arrives.
+      if (!(move.buttons & 4)) return end();
       this._map.panBy([clientX - move.clientX, clientY - move.clientY], { duration: 0 });
       ({ clientX, clientY } = move);
     };
@@ -306,25 +336,24 @@ export class BoxInteraction {
     };
     window.addEventListener("mousemove", pan);
     window.addEventListener("mouseup", end);
+    this._endPan = end;
   }
 
   // Whether the press is one a drag takes; a pan is left to the map.
   private _startDrag(zone: PressZone, pixel: Pixel, free: boolean): boolean {
-    const { siteFrame: frame, next, floorAreaIds, footprints, mapGuide } = this._callbacks.snapshot();
+    const state = this._callbacks.snapshot();
+    const { siteFrame: frame, next } = state;
     const areaId = zone.kind === "pan" ? undefined : zone.kind === "draw" ? roomToDraw(next) : zone.areaId;
     if (!frame || areaId === undefined) return false;
-    const stored = new Map(footprints);
     this._stopHover();
     this._snap.clear();
     this._drag = {
+      ...(zone.kind === "draw" || zone.kind === "add" ? this._snap.drawSnapping(frame) : this._snap.snapping(frame, areaId)),
       zone,
       areaId,
-      frame,
-      plan: this._floorPlan(frame),
-      candidatesWithout: (exclude) => snapCandidatesFor(frame, floorAreaIds, stored, BUILDING, exclude, mapGuide),
+      plan: this._floorPlan(frame, state),
       press: this._snap.latticeAt(pixel, frame),
       pressPixel: pixel,
-      radiusPx: snapRadiusPx(),
       moved: false,
       result: "unchanged",
     };
@@ -337,6 +366,11 @@ export class BoxInteraction {
     this._held = pixel;
     if (free) this._altInMove = true;
     window.addEventListener("mouseup", this._upOutside);
+  }
+
+  private _unhold() {
+    window.removeEventListener("mouseup", this._upOutside);
+    this._held = undefined;
   }
 
   // Inside the map its own `mouseup` has ended the drag before this one arrives.
@@ -359,7 +393,8 @@ export class BoxInteraction {
 
   /** Follows the pointer of a held drag once it is a few pixels from the press; nothing when none is held. */
   dragTo(pixel: Pixel, free: boolean) {
-    if (this._drag || this._resize) this._held = pixel;
+    if (this.holding || this._waiting) this._held = pixel;
+    if (this._waiting) this._waiting.free = free;
     if (this._resize) this._resizeTo(pixel, free);
     const drag = this._drag;
     if (!drag || (!drag.moved && !this._left(drag.pressPixel, pixel))) return;
@@ -375,6 +410,12 @@ export class BoxInteraction {
 
   /** Ends a held drag and says whether the press became one; a press that did not move saves nothing. */
   release(pixel: Pixel, free: boolean): boolean {
+    if (this._waiting) {
+      // Released before the save ended: a drag does nothing, a click still picks a room.
+      this._dragged = this._left(this._waiting.press, pixel);
+      this._waiting = undefined;
+      this._unhold();
+    }
     if (this._resize) return this._endResize(pixel, free);
     const drag = this._drag;
     if (!drag) return false;
@@ -397,9 +438,8 @@ export class BoxInteraction {
 
   private _endDrag() {
     if (this._dragFrame !== undefined) cancelAnimationFrame(this._dragFrame);
-    window.removeEventListener("mouseup", this._upOutside);
+    this._unhold();
     this._drag = undefined;
-    this._held = undefined;
     this._preview(undefined);
     this._snap.clear();
     this._cursor = "";
@@ -410,10 +450,10 @@ export class BoxInteraction {
     const pointer = drag?.pointer;
     if (!drag || !pointer) return;
     drag.pointer = undefined;
-    const { zone, areaId, frame, plan, press, candidatesWithout } = drag;
+    const { zone, areaId, frame, plan, press, candidates } = drag;
     const at = this._snap.latticeAt(pointer.pixel, frame);
     const options = this._snap.options(pointer.pixel, pointer.free, drag);
-    const dragged = dragGesture({ zone, areaId, press, pointer: at, plan, candidatesWithout, options, alt: pointer.free })!;
+    const dragged = dragGesture({ zone, areaId, press, pointer: at, plan, candidates, options, alt: pointer.free })!;
     const key = JSON.stringify(dragged.gesture);
     if (key !== drag.gesture) {
       drag.gesture = key;
@@ -427,9 +467,11 @@ export class BoxInteraction {
     this._showDragSnap(drag, dragged, at, options);
   };
 
-  private _showResult({ frame, areaId, result }: Drag, gesture: Gesture) {
+  private _showResult(drag: Drag, gesture: Gesture) {
+    const { frame, areaId, result } = drag;
     const drawing = gesture.kind === "box";
     if (typeof result === "string") {
+      drag.shapes = undefined;
       this._callbacks.onPreview(undefined);
       if (gesture.kind !== "box") return this._preview(undefined);
       const { start, end } = gesture;
@@ -440,6 +482,7 @@ export class BoxInteraction {
       return this._preview(frame.polygonOf(rectangle(start, end)), frame, result !== "unchanged", undefined, drawing);
     }
     const shapes = new Map([...result.shapes].map(([id, rings]) => [id, rings && frame.polygonOf(rings)]));
+    drag.shapes = shapes;
     this._callbacks.onPreview(shapes);
     this._preview(shapes.get(areaId) ?? undefined, frame, false, undefined, drawing);
   }
@@ -454,45 +497,22 @@ export class BoxInteraction {
   }
 
   private _move = (event: MapMouseEvent) => {
-    if (this._drag || this._resize) this.dragTo(event.point, event.originalEvent.altKey);
-    else this._hoverAt(event);
+    if (this.holding || this._waiting) this.dragTo(event.point, event.originalEvent.altKey);
+    else this._scheduleHover(event);
   };
 
   private _up = (event: MapMouseEvent) => {
     if (event.originalEvent.button === 0) this.release(event.point, event.originalEvent.altKey);
   };
 
-  // What a press here would do, as the cursor and the snap marker show it.
-  private _hoverAt(event: MapMouseEvent) {
-    const { siteFrame: frame, next } = this._callbacks.snapshot();
-    this._cursor = "";
-    if (!this._editable() || this._spaceHeld || !frame) return;
-    if (this._drawsCorners()) {
-      this._cursor = "crosshair";
-      this._scheduleHover(event);
-      return;
-    }
-    const handle = this._resizeTarget(event.point);
-    const zone = handle ? undefined : this._zoneAt(event.point, frame);
-    const draws = zone?.kind === "add" || (zone?.kind === "draw" && roomToDraw(next) !== undefined);
-    if (handle) this._cursor = this._cursorOf(handle);
-    else if (zone && (draws || zone.kind !== "draw")) this._cursor = zoneCursor(zone, this._projectOn(frame));
-    if (draws) this._scheduleHover(event);
-    else {
-      this._stopHover();
-      this._snap.clear();
-    }
-  }
-
-  private _zoneAt(pixel: Pixel, frame: PlanFrame): PressZone {
-    const { selected, addBand } = this._callbacks.snapshot();
-    const { rooms } = this._floorPlan(frame);
+  private _zoneAt(pixel: Pixel, frame: PlanFrame, state = this._callbacks.snapshot()): PressZone {
+    const { selected, addBand } = state;
+    const { rooms } = this._floorPlan(frame, state);
     return zoneAt({ pixel, coarse: coarsePointer(), rooms, selected, addBand, project: this._projectOn(frame) });
   }
 
-  private _floorPlan(frame: PlanFrame): FloorPlan {
-    const { floorAreaIds, footprints, units } = this._callbacks.snapshot();
-    return floorPlanOf(frame, floorAreaIds, footprints, BUILDING, isUsCustomary(units));
+  private _floorPlan(frame: PlanFrame, { floorAreaIds, footprints, units }: EditorSnapshot): FloorPlan {
+    return floorPlanOf(frame, floorAreaIds, footprints, isUsCustomary(units));
   }
 
   private _projectOn(frame: PlanFrame) {
@@ -552,8 +572,7 @@ export class BoxInteraction {
   }
 
   // The corner, else the edge, of the selected Building's outline within the snap radius of a pixel.
-  private _resizeTarget(pixel: Pixel): ResizeTarget | undefined {
-    const { selected, saving, siteFrame: frame, footprints } = this._callbacks.snapshot();
+  private _resizeTarget(pixel: Pixel, { selected, saving, siteFrame: frame, footprints } = this._callbacks.snapshot()): ResizeTarget | undefined {
     const footprint = footprints.get(BUILDING);
     if (selected !== BUILDING || saving || !frame || !footprint || !isResizable(frame, footprint, true)) return undefined;
     const project = (position: Position) => this._map.project(position as [number, number]);
@@ -577,8 +596,7 @@ export class BoxInteraction {
   private _endResize(pixel: Pixel, free: boolean): boolean {
     const resize = this._resize!;
     this._resize = undefined;
-    window.removeEventListener("mouseup", this._upOutside);
-    this._held = undefined;
+    this._unhold();
     if (!resize.moved) return false;
     this._dragged = true;
     const { shape, changed } = this._resized(resize, pixel, free);
@@ -596,14 +614,13 @@ export class BoxInteraction {
     return { ...resizePolygon(resize.frame, resize.room.footprint, resize.target, pointer, resize.candidates, options), pointer, options };
   }
 
-  private _cursorOf(target: ResizeTarget): string {
-    const { footprints, siteFrame } = this._callbacks.snapshot();
+  private _cursorOf(target: ResizeTarget, { footprints, siteFrame } = this._callbacks.snapshot()): string {
     const footprint = footprints.get(BUILDING)!;
     const corners = footprint.coordinates[0].map((corner) => this._map.project(corner as [number, number]));
     return resizeCursor(target, corners, Boolean(siteFrame && !isAxisRectangle(siteFrame, footprint)));
   }
 
-  // Each snap reads every footprint, so a hover snaps at most once per animation frame, at its latest pointer.
+  // A hover reads every footprint, so it is read at most once per animation frame, at its latest pointer.
   private _scheduleHover(event: MapMouseEvent) {
     const scheduled = this._hoverEvent !== undefined;
     this._hoverEvent = event;
@@ -616,15 +633,30 @@ export class BoxInteraction {
     this._hoverEvent = undefined;
   }
 
-  // Before a press or the first corner a marker shows where a press would land, and the highlight what it snaps to;
-  // on an open ring the same marker ends the line from the last corner.
+  // What a press here would do, as the cursor shows it; where it draws, a marker shows where it would land
+  // and the highlight what it snaps to. On an open ring the marker ends the line from the last corner.
   private _hover = () => {
     const event = this._hoverEvent;
     this._hoverEvent = undefined;
     this._hoverFrame = undefined;
-    const frame = this._callbacks.snapshot().siteFrame;
-    if (!event || !frame || !this._editable() || this._spaceHeld) return;
-    if (this._ring.open || !this.gesture) this._ring.hover(event, frame);
+    if (!event || this.holding) return;
+    const state = this._callbacks.snapshot();
+    const { siteFrame: frame, next } = state;
+    this._cursor = "";
+    if (this._editable(state) && !this._spaceHeld && frame) {
+      let draws = true;
+      if (state.outlineByCorners) this._cursor = "crosshair";
+      else {
+        const handle = this._resizeTarget(event.point, state);
+        const zone = handle ? undefined : this._zoneAt(event.point, frame, state);
+        draws = zone?.kind === "add" || (zone?.kind === "draw" && roomToDraw(next) !== undefined);
+        if (handle) this._cursor = this._cursorOf(handle, state);
+        else if (zone && (draws || zone.kind !== "draw")) this._cursor = zoneCursor(zone, this._projectOn(frame));
+      }
+      if (draws) this._ring.hover(event, frame);
+      else this._snap.clear();
+    }
+    this._callbacks.onCursor();
   };
 
   // A click the panel used to pick a map building, which it marks with preventDefault, neither places a
@@ -644,8 +676,9 @@ export class BoxInteraction {
   // An outline resize leaves the side lengths to its side controls.
   private _preview(draft: Polygon | LineString | Point | undefined, frame?: PlanFrame, apart = false, controls?: readonly ScreenBox[], drawing = false) {
     const map = this._map;
-    this._kept = undefined;
-    map.getSource<GeoJSONSource>("spatial-draft")?.setData(draft ? feature(draft, { apart }) : EMPTY);
+    this._kept = false;
+    this._draft = draft ? feature(draft, { apart }) : EMPTY;
+    map.getSource<GeoJSONSource>("spatial-draft")?.setData(this._draft);
     if (draft?.type !== "Polygon" || !frame) {
       for (const label of this._labels) label.remove();
       this._labels = [];

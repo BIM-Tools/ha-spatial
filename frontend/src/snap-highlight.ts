@@ -2,23 +2,16 @@
 
 import type { FeatureCollection } from "geojson";
 import type { GeoJSONSource, Map as MapLibreMap } from "maplibre-gl";
-import { type LatticeEdge, edgesOf } from "./lattice";
+import { type LatticeEdge, edgesOf, type LatticePoint } from "./lattice";
 import type { LayerColours } from "./map-paint";
-import type { LatticePoint, PlanFrame } from "./site-frame";
+import { EMPTY } from "./panel-state";
+import type { PlanFrame } from "./site-frame";
 import type { SnapSource } from "./snap";
-
-const EMPTY: FeatureCollection = { type: "FeatureCollection", features: [] };
 
 /** What lights up, in lattice units: a stretch of each wall snapped to, and a dot on each corner. */
 export interface SnapMarks {
   walls: LatticeEdge[];
   dots: LatticePoint[];
-}
-
-/** Each source once, in order, without the missing ones, so a wall or corner lights up once. */
-export function distinctSources(sources: readonly (SnapSource | undefined)[]): SnapSource[] {
-  const keys = sources.map((source) => JSON.stringify(source));
-  return sources.filter((source, index): source is SnapSource => source !== undefined && keys.indexOf(keys[index]) === index);
 }
 
 const samePoint = (a: LatticePoint, b: LatticePoint) => a[0] === b[0] && a[1] === b[1];

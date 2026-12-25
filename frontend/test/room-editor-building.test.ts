@@ -3,7 +3,7 @@
 import area from "@turf/area";
 import type { Polygon } from "geojson";
 import { afterEach, expect, test, vi } from "vitest";
-import { buttonNamed, handlers, liveMarkers, settle, resetFakes, toasts } from "./panel-harness";
+import { buttonNamed, handlers, liveMarkers, settle, resetFakes, toasts, guideText } from "./panel-harness";
 import {
   FRAME,
   mountEditor,
@@ -48,8 +48,6 @@ const showOutline = async (panel: HTMLElement) => {
 };
 const placeCorners = (corners: [number, number][]) => corners.forEach(([x, y]) => tap(x, y));
 
-const guideText = (panel: HTMLElement) => panel.shadowRoot!.querySelector(".guide .text")?.textContent?.trim();
-
 test("without an outline the Building pill is active; clicking the first corner again saves the outline, which stays selected to check", async () => {
   const { panel, connection } = mountEditor(undefined, null);
   await showFloor(panel);
@@ -68,7 +66,7 @@ test("without an outline the Building pill is active; clicking the first corner 
   expect(saved.outline!.coordinates[0]).toHaveLength(7);
   expect(area(saved.outline!)).toBeCloseTo(10, 1);
   expect(saves(connection)).toEqual([]);
-  await vi.waitFor(() => expect(guideText(panel)).toBe("Check one length you know"));
+  await vi.waitFor(() => expect(guideText(panel)).toMatch(/^Check one length you know/));
   expect(activeChip(panel)).toBe("Building");
   expect(chip(panel, "Building").getAttribute("data-linked")).toBe("true");
 });

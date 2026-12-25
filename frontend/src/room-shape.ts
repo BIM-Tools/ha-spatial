@@ -18,8 +18,8 @@ import {
   overlapAlong,
   properlyCross,
   withoutSpareCorners,
+  type LatticePoint,
 } from "./lattice";
-import type { LatticePoint } from "./site-frame";
 
 // Booleans leave coordinates a hair off the lattice points they mean.
 export const NOISE = 1e-6;

@@ -35,6 +35,7 @@ import {
   drag,
   saves,
   expectOnGrid,
+  expectCornersNear,
   activateKitchen,
   snapHighlights,
   tapRoom,
@@ -217,4 +218,60 @@ test("a floor change during a drag saves nothing", async () => {
   handlers.mouseup(mouse(140, 30));
   await settle(panel);
   expect(saves(connection)).toEqual([]);
+});
+
+// The first write waits for `answer`, which fails it on request; later writes are answered at once.
+const slowFirstSave = () => {
+  let answer: (fails?: boolean) => void = () => {};
+  let first = true;
+  const mounted = mountEditor(async (message) => {
+    if (message.type !== "spatial/area/update_geometries" || !first) return undefined;
+    first = false;
+    if (await new Promise<boolean | undefined>((resolve) => (answer = resolve))) throw new Error("connection lost");
+    return undefined;
+  });
+  return { ...mounted, answer: (fails?: boolean) => answer(fails) };
+};
+
+test.each<[string, boolean, string]>([
+  ["a save", false, "hall"],
+  ["a failed save", true, "bath"],
+])("a press while %s runs never pans, and becomes the drag once the save ends", async (_name, fails, areaId) => {
+  vi.spyOn(console, "error").mockImplementation(() => {});
+  const { panel, connection, answer } = slowFirstSave();
+  await showFloor(panel);
+  drag([100, 0], [140, 30]);
+  const press = mouse(200, 0);
+  handlers.mousedown(press);
+  expect(press.preventDefault).toHaveBeenCalled();
+  handlers.mousemove(mouse(240, 30));
+  answer(fails);
+  await settle(panel);
+  handlers.mouseup(mouse(240, 30));
+  await vi.waitFor(() => expect(saves(connection)).toHaveLength(2));
+  expect(Object.keys(saves(connection)[1].areas)).toEqual([areaId]);
+  expectCornersNear(saves(connection)[1].areas[areaId], pixelBox(200, 0, 240, 30));
+  vi.restoreAllMocks();
+});
+
+test("a press released before the save ends does nothing", async () => {
+  const { panel, connection, answer } = slowFirstSave();
+  await showFloor(panel);
+  drag([100, 0], [140, 30]);
+  drag([200, 0], [240, 30]);
+  handlers.click(mouse(240, 30));
+  answer();
+  await settle(panel);
+  expect(saves(connection)).toHaveLength(1);
+});
+
+test("a click on a room while a save runs still selects it", async () => {
+  const { panel, answer } = slowFirstSave();
+  await showFloor(panel);
+  drag([100, 0], [140, 30]);
+  await tapRoom(panel, "kitchen");
+  expect(activeChip(panel)).toBe("Kitchen");
+  answer();
+  await settle(panel);
+  expect(activeChip(panel)).toBe("Kitchen");
 });

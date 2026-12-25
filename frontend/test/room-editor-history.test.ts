@@ -107,13 +107,14 @@ test("Remove shape is enabled only while the selected room has a shape", async (
   await vi.waitFor(() => expect(buttonNamed(panel, "Remove shape")!.disabled).toBe(true));
 });
 
+const KITCHEN_PROPERTIES = { floors_up: 1, on_facade_override: true };
+
 test.each<[string, (panel: HTMLElement) => void]>([
   ["Delete", () => key("keydown", "Delete")],
   ["the Remove shape button", (panel) => buttonNamed(panel, "Remove shape")!.click()],
 ])("%s removes the selected shape in one save, undo brings it back with its properties, and redo removes it", async (_name, remove) => {
   const { panel, connection, setFeed } = mountEditor();
-  const properties = { floors_up: 1, on_facade_override: true };
-  setFeed([{ type: "Feature", id: "kitchen", geometry: KITCHEN, properties: { floor_id: "ground", level: 0, ...properties } }]);
+  setFeed([{ type: "Feature", id: "kitchen", geometry: KITCHEN, properties: { floor_id: "ground", level: 0, ...KITCHEN_PROPERTIES } }]);
   await showFloor(panel);
   await tapRoom(panel, "kitchen");
   remove(panel);
@@ -122,7 +123,7 @@ test.each<[string, (panel: HTMLElement) => void]>([
   await vi.waitFor(() => expect(buttonNamed(panel, "Undo")!.disabled).toBe(false));
   buttonNamed(panel, "Undo")!.click();
   await vi.waitFor(() => expect(saves(connection)).toHaveLength(2));
-  expect(saves(connection)[1]).toMatchObject({ areas: { kitchen: KITCHEN }, properties: { kitchen: properties } });
+  expect(saves(connection)[1]).toMatchObject({ areas: { kitchen: KITCHEN }, properties: { kitchen: KITCHEN_PROPERTIES } });
   await vi.waitFor(() => expect(buttonNamed(panel, "Redo")!.disabled).toBe(false));
   buttonNamed(panel, "Redo")!.click();
   await vi.waitFor(() => expect(saves(connection)).toHaveLength(3));
@@ -132,7 +133,6 @@ test.each<[string, (panel: HTMLElement) => void]>([
 const HALL = pixelBox(50, 0, 100, 50);
 const ATTIC = pixelBox(0, 0, 80, 80);
 
-const KITCHEN_PROPERTIES = { floors_up: 1, on_facade_override: true };
 const HALL_PROPERTIES = { floors_up: 0, on_facade_override: false };
 const mountTwoFloors = () => {
   const mounted = mountEditor();
@@ -200,10 +200,9 @@ test("Start over removes every footprint and the site's fields in one save, back
   const origin = [5.0001, 52.0001];
   const site = { ...siteReply({ bearing_deg: SITE_BEARING, outline: OUTLINE, frame: FRAME_DATA }), origin };
   const { panel, connection, setFeed } = mountEditor(async (message) => (message.type === "spatial/site" ? site : undefined));
-  const kitchenProperties = { floors_up: 1, on_facade_override: true };
   const atticProperties = { floors_up: 0, on_facade_override: null };
   setFeed([
-    { type: "Feature", id: "kitchen", geometry: KITCHEN, properties: { floor_id: "ground", level: 0, ...kitchenProperties } },
+    { type: "Feature", id: "kitchen", geometry: KITCHEN, properties: { floor_id: "ground", level: 0, ...KITCHEN_PROPERTIES } },
     { type: "Feature", id: "attic", geometry: ATTIC, properties: { floor_id: "loft", level: 1, ...atticProperties } },
   ]);
   await showFloor(panel);
@@ -223,7 +222,7 @@ test("Start over removes every footprint and the site's fields in one save, back
   expect(saves(connection)[1]).toEqual({
     type: "spatial/area/update_geometries",
     areas: { kitchen: KITCHEN, attic: ATTIC },
-    properties: { kitchen: kitchenProperties, attic: atticProperties },
+    properties: { kitchen: KITCHEN_PROPERTIES, attic: atticProperties },
     site: { bearing_deg: SITE_BEARING, origin, outline: OUTLINE },
   });
 });

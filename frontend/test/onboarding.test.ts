@@ -1,6 +1,6 @@
 // Checks the guide's one step for every state of a plan, with the steps a plan's data skips.
 import { expect, test } from "vitest";
-import { BUILDING } from "../src/area-strip";
+import { BUILDING } from "../src/areas";
 import { type Plan, type PlanFloor, fitsAfter, nextStep } from "../src/onboarding";
 
 const area = (area_id: string, shaped = false) => ({ area_id, name: area_id[0].toUpperCase() + area_id.slice(1), shaped });

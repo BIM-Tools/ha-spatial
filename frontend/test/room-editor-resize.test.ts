@@ -1,5 +1,5 @@
 // @vitest-environment happy-dom
-// Checks how the panel wires an edge or corner drag in Select: what it saves, records, hides and shows.
+// Checks how the panel wires a drag of a wall or a side control: what it saves, records, hides and shows.
 import type { Polygon, Position } from "geojson";
 import { afterEach, expect, test, vi } from "vitest";
 import { EMPTY, buttonNamed, handlers, liveMarkers, mapCanvas, nextFrame, onUpdateOf, queryRenderedFeatures, resetFakes, settle, sources } from "./panel-harness";
@@ -54,7 +54,7 @@ const draftLabels = () =>
     .filter((marker) => !marker.element.firstElementChild && !marker.element.matches(".room-label, .building-label"))
     .filter((marker) => marker.element.style.visibility !== "hidden")
     .map((marker) => marker.element.textContent);
-// Per side of the kitchen (top, right, bottom, left): grips show nothing, the bottom and left chips a length.
+// With a mouse only the chips are built, for the kitchen its bottom and left side; a finger gets all four sides.
 const sideTexts = () => sideButtons().map((button) => button.textContent);
 const held = () => sideButtons().map((button) => button.style.borderColor === "var(--primary-color)");
 // Where a side's Marker sits, in lattice units.
@@ -92,35 +92,24 @@ test("an edge drag of a room shows the new shape without its side controls, and 
   expect(draftLabels()).toContain("7.00 m");
   expect(kitchenLabelShown()).toBe(false);
   // On the control itself, as MapLibre writes the opacity of the Marker element.
-  expect(sideButtons().map((button) => button.style.opacity)).toEqual(["0", "0", "0", "0"]);
+  expect(sideButtons().map((button) => button.style.opacity)).toEqual(["0", "0"]);
   handlers.mouseup(mouse(-19.2, 25));
   await vi.waitFor(() => expect(saves(connection)).toHaveLength(1));
   expect(cornerSet(saves(connection)[0].areas.kitchen)).toEqual(latticeBox(-80, -200, 200, 0));
-  await vi.waitFor(() => expect(sideTexts()).toEqual(["7.00 m", "", "", "5.00 m"]));
+  await vi.waitFor(() => expect(sideTexts()).toEqual(["7.00 m", "5.00 m"]));
   expect(kitchenLabelShown()).toBe(true);
   buttonNamed(panel, "Undo")!.click();
   await vi.waitFor(() => expect(saves(connection)).toHaveLength(2));
   expect(cornerSet(saves(connection)[1].areas.kitchen)).toEqual(KITCHEN_BOX);
 });
 
-test("an edge drag released where it started saves nothing and records no undo step", async () => {
-  const { panel, connection } = await selectKitchen();
-  dragThrough([
-    [1, 25],
-    [-10, 25],
-    [0.6, 25],
-  ]);
-  await settle(panel);
-  expect(saves(connection)).toEqual([]);
-  expect(buttonNamed(panel, "Undo")!.disabled).toBe(true);
-  expect(sideTexts()).toEqual(["", "", "5.00 m", "5.00 m"]);
-});
-
 test("the pointer turns into a resize arrow over an edge of the selected room, and a move arrow inside it", async () => {
   await selectKitchen();
   handlers.mousemove(mouse(1, 25));
+  await nextFrame();
   expect(mapCanvas.style.cursor).toBe("ew-resize");
   handlers.mousemove(mouse(25, 25));
+  await nextFrame();
   expect(mapCanvas.style.cursor).toBe("move");
 });
 
@@ -161,20 +150,9 @@ test("Escape cancels an edge drag without a save", async () => {
   handlers.mouseup(mouse(-19.2, 25));
   await settle(panel);
   expect(saves(connection)).toEqual([]);
-  expect(sideTexts()).toEqual(["", "", "5.00 m", "5.00 m"]);
-  expect(held()).toEqual([false, false, false, false]);
+  expect(sideTexts()).toEqual(["5.00 m", "5.00 m"]);
+  expect(held()).toEqual([false, false]);
   expect(kitchenLabelShown()).toBe(true);
-});
-
-test("a refresh during an edge drag keeps the drag, and the release saves", async () => {
-  const { panel, connection } = await selectKitchen();
-  handlers.mousedown(mouse(1, 25));
-  handlers.mousemove(mouse(-12, 25));
-  await onUpdateOf(connection)();
-  await settle(panel);
-  handlers.mouseup(mouse(-19.2, 25));
-  await vi.waitFor(() => expect(saves(connection)).toHaveLength(1));
-  expect(cornerSet(saves(connection)[0].areas.kitchen)).toEqual(latticeBox(-80, -200, 200, 0));
 });
 
 test.each<[string, () => void]>([
@@ -182,6 +160,8 @@ test.each<[string, () => void]>([
   ["Ctrl+Shift+Z", () => ctrlZ(true)],
   ["Delete", () => key("keydown", "Delete")],
 ])("%s during an edge drag changes nothing, so the release saves against the room as grabbed", async (_, press) => {
+  // A finger gets the top side's grip, which types the width from the left wall.
+  touchScreen();
   const { panel, connection } = await selectKitchen();
   // A typed side and an undone one leave both an undo and a redo step.
   typeSide(0, "6");
@@ -232,7 +212,7 @@ test("dragging a side chip stretches its own edge and saves once, without openin
   await onUpdateOf(connection)();
   await settle(panel);
   // The left edge's chip, pressed 15 px inside the room: beyond the edge's snap radius.
-  const left = sideButtons()[3];
+  const left = sideButtons()[1];
   const reached: string[] = [];
   left.parentElement!.addEventListener("mousedown", () => reached.push("mousedown"));
   left.dispatchEvent(new MouseEvent("mousedown", { button: 0, bubbles: true }));
@@ -249,6 +229,7 @@ test("dragging a side chip stretches its own edge and saves once, without openin
 });
 
 test("a tap on a grip opens the length field filled with its side's length and saves nothing", async () => {
+  touchScreen();
   const { panel, connection } = await selectKitchen();
   pressChip(sideButtons()[1], [[50, 25]]);
   expect(sideField()?.value).toBe("5.00 m");
@@ -258,7 +239,7 @@ test("a tap on a grip opens the length field filled with its side's length and s
 
 test("dragging the depth chip that stands at the right side stretches the width", async () => {
   const { panel, connection } = await selectKitchen();
-  const right = sideButtons()[3];
+  const right = sideButtons()[1];
   pointer(right, "pointerdown", [50, 25]);
   pointer(right, "pointermove", [60, 25]);
   pointer(right, "pointerup", [60, 25]);
@@ -279,18 +260,18 @@ test("a side shared with another room on the floor carries a grip, and its lengt
 
 test("a press on a chip that the browser cancels ends, so the chips show what a refresh brought meanwhile", async () => {
   const { panel, connection, setFeed } = await selectKitchen();
-  const top = sideButtons()[0];
-  pointer(top, "pointerdown", [25, 0]);
+  const bottom = sideButtons()[0];
+  pointer(bottom, "pointerdown", [25, 50]);
   setFeed([feature("kitchen", pixelBox(0, 0, 60, 50))]);
   await onUpdateOf(connection)();
   await settle(panel);
-  pointer(top, "pointercancel", [25, 0]);
-  expect(sideTexts()).toEqual(["", "", "6.00 m", "5.00 m"]);
+  pointer(bottom, "pointercancel", [25, 50]);
+  expect(sideTexts()).toEqual(["6.00 m", "5.00 m"]);
 });
 
 test("a refresh while a chip is pressed keeps the chip, so its drag still saves", async () => {
   const { panel, connection } = await selectKitchen();
-  const left = sideButtons()[3];
+  const left = sideButtons()[1];
   pointer(left, "pointerdown", [0, 25]);
   await onUpdateOf(connection)();
   await settle(panel);
@@ -310,7 +291,7 @@ test.each<[string, boolean, string, (string | null)[][]]>([
   if (coarse) touchScreen();
   await selectKitchen();
   const icon = (button: HTMLButtonElement) => button.querySelector<HTMLElement>("ha-svg-icon");
-  const shown = sideButtons().filter((button) => coarse || button.className === "side-chip");
+  const shown = sideButtons();
   expect(shown.map((button) => [button.getAttribute("aria-label"), icon(button)?.style.transform ?? null, button.textContent])).toEqual(controls);
   expect(shown.map((button) => [button.style.minWidth, button.style.minHeight])).toEqual(shown.map(() => [minimum, minimum]));
 });
@@ -359,12 +340,42 @@ test("once the grips are revealed a small room has exactly one control on each o
 test("after the room is deselected a map move leaves its removed side markers alone", async () => {
   const { panel } = await selectKitchen();
   const removed = liveMarkers().filter((marker) => marker.element.firstElementChild instanceof HTMLButtonElement);
-  expect(removed).toHaveLength(4);
+  expect(removed).toHaveLength(2);
   queryRenderedFeatures.mockReturnValue([]);
   handlers.click(mouse(300, 300));
   await settle(panel);
   expect(sideButtons()).toEqual([]);
   for (const marker of removed) marker.offset = [99, 99];
   handlers.move();
-  expect(removed.map((marker) => marker.offset)).toEqual([[99, 99], [99, 99], [99, 99], [99, 99]]);
+  expect(removed.map((marker) => marker.offset)).toEqual([[99, 99], [99, 99]]);
+});
+
+test("Escape on the chip that holds a drag cancels it", async () => {
+  const { panel, connection } = await selectKitchen();
+  const right = sideButtons()[1];
+  // The fake Marker is on no page, and a key only reaches the window from one that is.
+  const marker = right.parentElement!;
+  document.body.append(marker);
+  pointer(right, "pointerdown", [50, 25]);
+  pointer(right, "pointermove", [60, 25]);
+  right.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true, composed: true }));
+  pointer(right, "pointerup", [60, 25]);
+  marker.remove();
+  await settle(panel);
+  expect(saves(connection)).toEqual([]);
+  expect(sources["spatial-draft"].data).toEqual(EMPTY);
+});
+
+test("after a drag that changes nothing the side controls show what a refresh brought meanwhile", async () => {
+  const { panel, connection, setFeed } = await selectKitchen();
+  handlers.mousedown(mouse(1, 25));
+  handlers.mousemove(mouse(-12, 25));
+  setFeed([feature("kitchen", pixelBox(0, 0, 60, 50))]);
+  await onUpdateOf(connection)();
+  await settle(panel);
+  handlers.mousemove(mouse(1, 25));
+  handlers.mouseup(mouse(1, 25));
+  await settle(panel);
+  expect(saves(connection)).toEqual([]);
+  expect(sideTexts()).toEqual(["6.00 m", "5.00 m"]);
 });

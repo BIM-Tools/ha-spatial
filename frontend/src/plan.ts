@@ -4,8 +4,8 @@ import difference from "@turf/difference";
 import { polygon } from "@turf/helpers";
 import type { Polygon, Position } from "geojson";
 import type { Change } from "./history";
-import { type LatticeEdge, areaOf, boundsOf, doubleArea, isSimpleRing, lengthOf, withoutSpareCorners } from "./lattice";
-import type { LatticePoint, PlanFrame } from "./site-frame";
+import { type LatticeEdge, areaOf, boundsOf, doubleArea, isSimpleRing, lengthOf, withoutSpareCorners, type LatticePoint } from "./lattice";
+import type { PlanFrame } from "./site-frame";
 import { type HassUnits, type Refusal, formatArea, formatLength } from "./units";
 
 type Ring = LatticePoint[];

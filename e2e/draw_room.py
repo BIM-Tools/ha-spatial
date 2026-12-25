@@ -1,4 +1,4 @@
-"""Smoke test: a fresh Home Assistant, the Spatial panel, rooms drawn and their walls moved with the mouse."""
+"""Smoke test: two rooms drawn and their shared wall moved, in a fresh Home Assistant's panel."""
 
 import json
 import os

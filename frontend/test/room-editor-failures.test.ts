@@ -233,3 +233,19 @@ test("an undo that saves after a failed first box clears the failed shape and it
   await vi.waitFor(() => expect(sources["spatial-draft"].data).toEqual(EMPTY));
   expect(toasts.at(-1)).toMatchObject({ message: "", duration: 0 });
 });
+
+test("a failed move whose reload fails too still drops the preview", async () => {
+  let failed = false;
+  const { panel } = mountEditor(async (message) => {
+    if (message.type === "spatial/area/update_geometries") failed = true;
+    if (failed && ["spatial/area/update_geometries", "spatial/geojson"].includes(message.type as string)) throw new Error("connection lost");
+    return undefined;
+  });
+  vi.spyOn(console, "error").mockImplementation(() => {});
+  await showFloor(panel);
+  await tapRoom(panel, "kitchen");
+  drag([25, 25], [45, 25]);
+  await vi.waitFor(() => expect(toastMessages()).toEqual(["Could not save"]));
+  await expectStoredKitchen(panel);
+  vi.restoreAllMocks();
+});

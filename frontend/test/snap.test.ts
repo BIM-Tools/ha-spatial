@@ -2,8 +2,9 @@
 
 import type { Polygon } from "geojson";
 import { expect, test } from "vitest";
-import type { LatticeEdge } from "../src/lattice";
-import { PlanFrame, type LatticePoint } from "../src/site-frame";
+import type { LatticeEdge, LatticePoint } from "../src/lattice";
+import { BUILDING } from "../src/areas";
+import { PlanFrame } from "../src/site-frame";
 import {
   type SnapCandidates,
   type SnapSource,
@@ -21,10 +22,7 @@ const FRAME = PlanFrame.fromSite(siteFrameData([5, 52], 20));
 const OPTIONS = { radius: 3, gridUnits: 4, free: false };
 const FREE = { ...OPTIONS, free: true };
 
-const shapeOf = (...rings: LatticePoint[][]): Polygon => ({
-  type: "Polygon",
-  coordinates: rings.map((ring) => [...ring, ring[0]].map((corner) => FRAME.fromLattice(corner))),
-});
+const shapeOf = (...rings: LatticePoint[][]) => FRAME.polygonOf(rings);
 const boxRing = (left: number, bottom: number, right: number, top: number): LatticePoint[] => [
   [left, bottom],
   [right, bottom],
@@ -136,10 +134,8 @@ test.each<[string, SnapCandidates, number, number, SnapSource[]]>([
 });
 
 // The room's left corners lie at x 4.
-test.each<[string, SnapCandidates, number, SnapSource[]]>([
-  ["closes a gap under one grid step", OFF_GRID, -3, [wall(WALL_AT_1)]],
-])("snapMove %s", (_name, candidates, moved, sources) => {
-  expect(snapMove([boxRing(4, 8, 12, 16)], [0.4, 0], candidates, OPTIONS)).toEqual({ delta: [moved, 0], sources });
+test("snapMove closes a gap under one grid step", () => {
+  expect(snapMove([boxRing(4, 8, 12, 16)], [0.4, 0], OFF_GRID, OPTIONS)).toEqual({ delta: [-3, 0], sources: [wall(WALL_AT_1)] });
 });
 
 test("snapLine off a guide stays on the outline the grid puts it on, past a room wall under a step away", () => {
@@ -170,7 +166,7 @@ test.each<[string, [number, number], LatticePoint, SnapSource[]]>([
   expect(snapMove([boxRing(1, 1, 9, 9)], delta, BESIDE, OPTIONS)).toEqual({ delta: expected, sources });
 });
 
-test("candidatesOf keeps every outline edge, since every one can stop a move", () => {
+test("candidatesOf keeps every outline edge, the slanted ones too", () => {
   const outline = shapeOf([
     [0, 0],
     [30, 10],
@@ -238,7 +234,7 @@ const BUILDING_LEFT: LatticeEdge = [
 ];
 
 test.each<[string, [number, number], LatticePoint, SnapSource[]]>([
-  ["lets a room pass the outline, which the caller stops it at", [0, 20.3], [0, 20], []],
+  ["leaves a room past the outline where it was moved, which the drop clips", [0, 20.3], [0, 20], []],
   ["snaps a room moved near an inner corner into it", [-8.6, 8.7], [-10, 10], [wall(BUILDING_LEFT), wall(BUILDING_TOP)]],
 ])("snapMove at the outline %s", (_name, delta, expected, sources) => {
   expect(snapMove([boxRing(10, 70, 30, 90)], delta, SQUARE_BUILDING, OPTIONS)).toEqual({ delta: expected, sources });
@@ -272,17 +268,17 @@ const FOOTPRINTS = new Map([
   ["kitchen", KITCHEN],
   ["bath", BATH],
   ["attic", ATTIC],
-  ["#outline", HOUSE],
+  [BUILDING, HOUSE],
 ]);
 
 test.each<[string, string | undefined, Polygon[], Polygon | undefined]>([
   ["the floor's rooms and the outline, not rooms on other floors", undefined, [KITCHEN, BATH], HOUSE],
   ["without the moved room", "kitchen", [BATH], HOUSE],
-  ["without the moved outline", "#outline", [KITCHEN, BATH], undefined],
+  ["without the moved outline", BUILDING, [KITCHEN, BATH], undefined],
 ])("snapCandidatesFor takes %s", (_name, exclude, rooms, outline) => {
   // The floor lists an area without a footprint too, which adds nothing.
   const floorAreaIds = ["kitchen", "hall", "bath"];
-  expect(snapCandidatesFor(FRAME, floorAreaIds, FOOTPRINTS, "#outline", exclude)).toEqual(candidatesOf(FRAME, rooms, outline));
+  expect(snapCandidatesFor(FRAME, floorAreaIds, FOOTPRINTS, exclude)).toEqual(candidatesOf(FRAME, rooms, outline));
 });
 
 test("withOpenRing lets a corner snap to the corners and sides placed so far, in the outline's tier", () => {

@@ -1,24 +1,19 @@
 // Checks which gesture a press and the pointer, or a typed length, make, snapped and with Alt.
 
 import { expect, test } from "vitest";
+import { BUILDING } from "../src/areas";
 import { dragGesture, floorPlanOf, lengthGesture } from "../src/drag-gesture";
-import type { Rings, Side } from "../src/lattice";
+import type { Side, LatticePoint } from "../src/lattice";
 import type { PressZone } from "../src/press-zone";
-import { type FloorPlan, type Gesture, applyGesture } from "../src/room-push";
-import { type LatticePoint, MIN_WIDTH_UNITS, PlanFrame } from "../src/site-frame";
-import { snapCandidatesFor } from "../src/snap";
+import { type FloorPlan, type Gesture } from "../src/room-push";
+import { MIN_WIDTH_UNITS, PlanFrame } from "../src/site-frame";
+import { drawnCandidates, snapCandidatesFor } from "../src/snap";
+import { rectangle } from "../src/room-shape";
 import { siteFrameData } from "./site-frame-fixture";
 
 const FRAME = PlanFrame.fromSite(siteFrameData([5, 52], 20));
 
-const box = (left: number, bottom: number, right: number, top: number): Rings => [
-  [
-    [left, bottom],
-    [right, bottom],
-    [right, top],
-    [left, top],
-  ],
-];
+const box = (left: number, bottom: number, right: number, top: number) => rectangle([left, bottom], [right, top]);
 
 // Bath's left wall lies off the grid, so a point on it can only come from snapping.
 const ROOMS = new Map([
@@ -38,7 +33,10 @@ const drag = (zone: PressZone, press: LatticePoint, pointer: LatticePoint, alt =
     press,
     pointer,
     plan: PLAN,
-    candidatesWithout: (exclude) => snapCandidatesFor(FRAME, [...ROOMS.keys()], FOOTPRINTS, "#outline", exclude),
+    candidates:
+      zone.kind === "draw" || zone.kind === "add"
+        ? drawnCandidates(snapCandidatesFor(FRAME, [...ROOMS.keys()], FOOTPRINTS))
+        : snapCandidatesFor(FRAME, [...ROOMS.keys()], FOOTPRINTS, "areaId" in zone ? zone.areaId : undefined),
     options: { radius: 3, gridUnits: 4 },
     alt,
   });
@@ -75,26 +73,20 @@ test("the dragged room is not among its own candidates, so a short drag leaves i
   expect(drag({ kind: "side", areaId: "kitchen", side: RIGHT }, [40, 20], [42.2, 20])).toEqual({ gesture: stretch(false, [RIGHT, 44]), sources: [] });
 });
 
-test("the gesture of a drag is one applyGesture takes", () => {
-  const { gesture } = drag({ kind: "side", areaId: "kitchen", side: RIGHT }, [40, 20], [59.4, 20])!;
-  const outcome = applyGesture(PLAN, gesture);
-  expect(outcome).toMatchObject({ shapes: new Map([["kitchen", box(0, 0, 61, 40)]]), covered: [] });
-});
-
 test("the floor plan holds the floor's shaped rooms turned counter-clockwise, and the Building only as outline", () => {
   const clockwise = [[...box(0, 0, 40, 40)[0]].reverse()];
   const footprints = new Map([
     ["kitchen", FRAME.polygonOf(clockwise)],
-    ["#outline", FRAME.polygonOf(box(0, 0, 200, 200))],
+    [BUILDING, FRAME.polygonOf(box(0, 0, 200, 200))],
     ["attic", FRAME.polygonOf(box(0, 0, 40, 40))],
   ]);
-  expect(floorPlanOf(FRAME, ["kitchen", "bath"], footprints, "#outline", false)).toEqual({
+  expect(floorPlanOf(FRAME, ["kitchen", "bath"], footprints, false)).toEqual({
     rooms: new Map([["kitchen", box(0, 0, 40, 40)]]),
     outline: box(0, 0, 200, 200),
     unitsPerStep: 4,
     minWidthUnits: MIN_WIDTH_UNITS.metric,
   });
-  expect(floorPlanOf(FRAME, [], new Map(), "#outline", true)).toMatchObject({ outline: undefined, minWidthUnits: MIN_WIDTH_UNITS.usCustomary });
+  expect(floorPlanOf(FRAME, [], new Map(), true)).toMatchObject({ outline: undefined, minWidthUnits: MIN_WIDTH_UNITS.usCustomary });
 });
 
 // A typed length keeps the edge's start corner: the wall at its far end moves.

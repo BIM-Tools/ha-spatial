@@ -44,7 +44,7 @@ import { type Control, type Step, fitsAfter, nextStep } from "./onboarding";
 import { EMPTY, PanelState, alignPlace } from "./panel-state";
 import { mapOutline } from "./plan";
 import type { PlanFrame } from "./site-frame";
-import { BUILDING } from "./area-strip";
+import { BUILDING } from "./areas";
 import { RoomEditor, type Toast } from "./room-editor";
 import { type AreaInfo, RoomLabels, roomLabelStyles } from "./room-labels";
 import { type ColourBy, type RoomHass, type RoomValue, roomValues } from "./room-values";
@@ -948,6 +948,7 @@ class SpatialPanel extends LitElement {
       this._showLabels();
       this._offerMapOutline();
       this._showPick();
+      editor?.showPreview();
       return site;
     };
     const editor = this.card
@@ -969,6 +970,7 @@ class SpatialPanel extends LitElement {
           previewRooms: (shapes) => this._previewRooms(shapes),
           activateLabel: (areaId) => this._labels?.activate(areaId),
           labelBoxes: () => this._labels?.boxes() ?? [],
+          showCursor: () => this._showCursor(),
           startedOver: () => this._startedOver(),
         });
     this._editor = editor;
@@ -1295,6 +1297,7 @@ class SpatialPanel extends LitElement {
     });
     this._editor?.addLayers(map, colours);
     this._applyFloor();
+    this._editor?.showPreview();
   }
 
   private _groundColour(): string {

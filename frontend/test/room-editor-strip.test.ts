@@ -58,6 +58,7 @@ test("the panel's floor buttons come from the floor registry in level order, wit
   await vi.waitFor(() => expect(floorButtonNames(panel)).toEqual(["All", "Ground floor", "Loft", "No floor"]));
   for (const name of ["Undo", "Redo"]) expect(buttonNamed(panel, name)).toBeDefined();
 });
+
 test("an update that removes the active area leaves nothing selected and the first area in the order next", async () => {
   const { panel, connection, setRegistry, setFeed } = mountEditor();
   await showFloor(panel);

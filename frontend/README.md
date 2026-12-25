@@ -49,7 +49,7 @@ licence of every bundled package (listed in that workflow) and creates the relea
 | `src/styles.ts` | The floating card, pill buttons and phone bar shared by the controls, from Home Assistant's theme tokens |
 | `src/onboarding.ts` | `nextStep`: the guide line's one step and its lit control, derived from the plan every time |
 | `src/room-editor.ts` | The space editor controller: the area strip, what the guide reads of the plan, the map's outline offered to the Building, undo and redo, saving each action, area creation and rename |
-| `src/side-controls.ts` | A handle on each side of the active axis rectangle, a length chip on one side per axis (`sideHandles` in `plan.ts` picks it) and a grip on the other: dragged, it stretches the side through the edge drag; tapped, it opens the length field. On an outline of another shape a length chip on every side that only drags |
+| `src/side-controls.ts` | A length on the sides of the selected shape: dragged it stretches the side, tapped it opens the length field; on touch also a grip |
 | `src/box-interaction.ts` | Mouse and keys on the map turned into drags of rooms, outline handles and room picks, with the draft preview |
 | `src/pointer-snap.ts` | The pointer in lattice units, what it can snap to, and the marks that show it |
 | `src/corner-ring.ts` | The outline drawn corner by corner |
@@ -60,10 +60,10 @@ licence of every bundled package (listed in that workflow) and creates the relea
 | `src/press-zone.ts` | What a press at the pointer does, with its hint, touch label and cursor, so these cannot disagree |
 | `src/drag-gesture.ts` | Which gesture a press and the pointer make, snapped unless Alt |
 | `src/drop-message.ts` | The words for what a drag did to the other rooms: the toast and the chips |
-| `src/snap-highlight.ts` | The map layer that lights up what a point snaps to, in the theme's accent colour: a dot on a corner, a line on an edge, a line from a far corner it lines up with; and `distinctSources`, which lights each up once |
-| `src/draft-labels.ts` | Where a draft's labels go on screen: each side's length outside its side, the area inside only when it fits |
+| `src/snap-highlight.ts` | The map layer that lights up what a point snaps to, in the theme's accent colour: a dot on a corner, a line on an edge, a line from a far corner it lines up with |
 | `src/edge-drag.ts` | Edge and corner drag of the outline in any shape, pure and in lattice units, and which one a pointer grabs |
-| `src/area-strip.ts` | The strip of pills, Building first: order, next area, new area names, rename field, long press, arrow keys |
+| `src/area-strip.ts` | The strip of pills, Building first: rename field, long press, arrow keys |
+| `src/areas.ts` | Order of the areas, the next one to draw and names for new ones, apart from the strip |
 | `src/history.ts` | Session undo and redo; a change that removes rooms keeps their floors and facade for the undo |
 | `src/spatial-card.ts` | The card: wraps the panel element, without the header and tools; validates `colour_by`, and its editor (`getConfigForm`) offers `colour_by` only; loads the panel bundle when created |
 | `src/map-view.ts` | Pure helpers: map bearing, style URL, map tiles token, floor order, room framing |
@@ -93,9 +93,9 @@ licence of every bundled package (listed in that workflow) and creates the relea
 - Plan geometry (boxes, side lengths, resizing, moving) works on lattice integers in the site frame
   that `spatial/site` publishes, rebuilt on every site load, so a unit system change reaches the
   next gesture; turf finds the wall bearing and joins a box to a footprint.
-- In Select a press on the active axis rectangle, or on the outline in any shape (`isResizable`), is
-  hit-tested on its projected corners, then its edges, within the snap radius, before a move, so it
-  follows the room on a turned map. An outline corner snaps as a drawn corner and to the axis lines
+- A press on the selected outline (`isResizable`) is hit-tested on its projected corners, then its
+  edges, within the snap radius, so it follows the outline on a turned map. A corner of a rectangle
+  takes its two walls along. An outline corner snaps as a drawn corner and to the axis lines
   through the outline's corners that stay; a ring that would cross itself or get a side under one
   grid step shows in the warning colour and is refused on release with `reshapeChange` in
   `plan.ts`, the same ring rules as a ring of clicked corners. Straight corners stay in the write;
@@ -122,8 +122,8 @@ licence of every bundled package (listed in that workflow) and creates the relea
   Change alignment is the one move of stored geometry: confirmed, undoable, the rotation reduced to
   a right angle and then snapped to the grid, in one write.
 - The picked building: one polygon held in the panel, never stored. A click picks it before Align,
-  and again until an outline is stored (in Draw only inside another building, before the first
-  corner); the Align click picks the clicked wall's
+  and again until an outline is stored (once aligned only one that holds the click, clear of the picked
+  one, before the first corner); the Align click picks the clicked wall's
   building. `nearestBuilding` in `outline.ts` takes the building under the click, else the one whose
   edge is nearest within 8 px (mouse) or 22 px (touch). While a building can be picked, the one
   under the pointer is lit, read at most once per animation frame; below zoom 16 nothing is lit and
@@ -136,8 +136,8 @@ licence of every bundled package (listed in that workflow) and creates the relea
   negative buffer (the shape minus a band along every edge and a square on every corner, with
   `@turf/difference`; the largest part stays, parts narrower than 300 mm disappear), corners
   rounded to the lattice, and no offer when nothing is left, an edge falls under one grid step
-  or the ring touches itself. In the length check after Use outline or a closed ring, as always in
-  Select, a shape that is no axis rectangle gets a length chip on every side (`showSideControls` in
+  or the ring touches itself. In the length check after Use outline or a closed ring, as for any selected
+  outline, a shape that is no axis rectangle gets a length chip on every side (`showSideControls` in
   `side-controls.ts`). While the Building pill is active without an outline, the editor shows it
   dashed with the guide line's question; otherwise, until an outline is stored, it shows dotted.
   Either way every gesture snaps to it in the tier after the axis lines, and it never stops a move.

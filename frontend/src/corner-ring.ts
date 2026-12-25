@@ -4,7 +4,8 @@ import type { LineString, Point } from "geojson";
 import type { MapMouseEvent } from "maplibre-gl";
 import { addCorner, closesRing } from "./plan";
 import type { PointerSnap, Snapping } from "./pointer-snap";
-import type { LatticePoint, PlanFrame } from "./site-frame";
+import type { LatticePoint } from "./lattice";
+import type { PlanFrame } from "./site-frame";
 import { withOpenRing } from "./snap";
 
 // The corners placed so far, on the lattice, so a pan or zoom between clicks does not move them.
@@ -13,9 +14,7 @@ interface OpenRing extends Snapping {
 }
 
 export interface CornerRingCallbacks {
-  // A click on the first corner closes the ring; false refuses it and keeps the ring open.
   readonly onRing: (corners: readonly LatticePoint[], frame: PlanFrame) => boolean;
-  // A corner was placed or dropped, so whether Undo drops a corner may have changed.
   readonly onCornersChanged: () => void;
   readonly draw: (draft: LineString | Point | undefined) => void;
 }

@@ -2,8 +2,7 @@
 
 import booleanPointInPolygon from "@turf/boolean-point-in-polygon";
 import { type Pixel, resizeCursor, toSegment } from "./edge-drag";
-import { type Rings, type Side, sidesOf } from "./lattice";
-import type { LatticePoint } from "./site-frame";
+import { type Rings, type Side, sidesOf, type LatticePoint } from "./lattice";
 
 export type PressZone =
   | { kind: "corner"; areaId: string; sides: readonly [Side, Side] } // the first ends where the second starts

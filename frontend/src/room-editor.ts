@@ -4,7 +4,8 @@ import { point } from "@turf/helpers";
 import type { FeatureCollection, Polygon } from "geojson";
 import { html } from "lit";
 import type { GeoJSONSource, Map as MapLibreMap } from "maplibre-gl";
-import { type AreaEntry, BUILDING, firstToDraw, newAreaName, stripOrder } from "./area-strip";
+import "./area-strip";
+import { type AreaEntry, BUILDING, firstToDraw, newAreaName, stripOrder } from "./areas";
 import { type ActiveRoom, BoxInteraction, type EditorSnapshot } from "./box-interaction";
 import { floorPlanOf, lengthGesture } from "./drag-gesture";
 import { dropMessage } from "./drop-message";
@@ -13,11 +14,13 @@ import { type Change, History, type RoomProperties, type SiteFields, clearChange
 import type { LayerColours } from "./map-paint";
 import { byLevel } from "./map-view";
 import type { Plan } from "./onboarding";
+import { EMPTY } from "./panel-state";
 import { type ChangeOrRefusal, isAxisRectangle, overallSize, reshapeChange, ringChange } from "./plan";
 import type { ScreenBox } from "./draft-labels";
-import { type Outcome, applyGesture } from "./room-push";
+import { type Outcome, applyGesture, isRefusal } from "./room-push";
 import { type SideControls, showSideControls } from "./side-controls";
-import type { LatticePoint, PlanFrame } from "./site-frame";
+import type { LatticePoint } from "./lattice";
+import type { PlanFrame } from "./site-frame";
 import { snapCandidatesFor } from "./snap";
 import { type HassUnits, type Refusal, formatSize, isUsCustomary, refusalMessage, saveFailure } from "./units";
 
@@ -60,13 +63,14 @@ export interface EditorHost {
   activateLabel(areaId: string | undefined): void;
   // The screen boxes of the shown labels, which the side controls keep clear of.
   labelBoxes(): readonly ScreenBox[];
+  // The cursor of a hover changed, a frame after the pointer moved.
+  showCursor(): void;
   // The plan was emptied, back to picking the home's building.
   startedOver(): void;
 }
 
 // A later save that succeeds closes the failure toast through this id.
 const SAVE_FAILED_ID = "spatial-save-failed";
-const NOTHING: FeatureCollection = { type: "FeatureCollection", features: [] };
 
 export class RoomEditor {
   floors: FloorEntry[] = [];
@@ -91,7 +95,6 @@ export class RoomEditor {
   private _saveFailedShown = false;
   private _sides?: SideControls;
   private _resizeLive = false;
-
   private _editingSide?: number;
   // The outline a map building offers, from the panel; never stored until Use outline.
   private _mapOutline?: Polygon;
@@ -214,9 +217,15 @@ export class RoomEditor {
       onPickRoom: (areaId) => this._pickRoom(areaId),
       onRing: (corners, frame) => this._closeRing(corners, frame),
       onCornersChanged: () => this._host.requestUpdate(),
+      onCursor: () => this._host.showCursor(),
     });
     window.addEventListener("keydown", this._keys);
     this._showSides();
+  }
+
+  /** Puts a held drag's preview back over the stored shapes a reload has drawn. */
+  showPreview() {
+    this._interaction?.showPreview();
   }
 
   /** The selected room or Building, strongly filled and edged, with round handles on its corners. */
@@ -249,14 +258,14 @@ export class RoomEditor {
       layout: building,
       paint: { ...colours["spatial-active-building"], "line-width": 2.5 },
     });
-    map.addSource("spatial-map-outline", { type: "geojson", data: this._offeredOutline() ?? NOTHING });
+    map.addSource("spatial-map-outline", { type: "geojson", data: this._offeredOutline() ?? EMPTY });
     map.addLayer({
       id: "spatial-map-outline",
       type: "line",
       source: "spatial-map-outline",
       paint: { ...colours["spatial-map-outline"], "line-width": 2, "line-dasharray": [2, 1] },
     });
-    map.addSource("spatial-map-guide", { type: "geojson", data: this._shownGuide() ?? NOTHING });
+    map.addSource("spatial-map-guide", { type: "geojson", data: this._shownGuide() ?? EMPTY });
     map.addLayer({
       id: "spatial-map-guide",
       type: "line",
@@ -350,8 +359,8 @@ export class RoomEditor {
   }
 
   private _showMapOutline() {
-    this._map?.getSource<GeoJSONSource>("spatial-map-outline")?.setData(this._offeredOutline() ?? NOTHING);
-    this._map?.getSource<GeoJSONSource>("spatial-map-guide")?.setData(this._shownGuide() ?? NOTHING);
+    this._map?.getSource<GeoJSONSource>("spatial-map-outline")?.setData(this._offeredOutline() ?? EMPTY);
+    this._map?.getSource<GeoJSONSource>("spatial-map-guide")?.setData(this._shownGuide() ?? EMPTY);
   }
 
   /** One write and one undo step; then the outline is selected, where its side chips take a typed length. */
@@ -602,9 +611,6 @@ export class RoomEditor {
     return clearChange(this._order().map((area) => area.area_id), this._footprints, this._properties);
   }
 
-  // Each side of the selected room, when it is a rectangle on the site axis, gets a control that
-  // drags it: a chip with the length of its axis, or on a touch screen a grip. Each side of an outline
-  // of another shape gets a chip with its own length that only drags it.
   private _showSides() {
     // The controls follow the draft until the resize ends; `_resizing` rebuilds them then. A held
     // control would lose its pointer capture, so nothing is rebuilt from its press on.
@@ -618,7 +624,7 @@ export class RoomEditor {
     const frame = this._host.siteFrame();
     if (!frame || !isResizable(frame, footprint, areaId === BUILDING)) return;
     const floorAreaIds = this._order().map((area) => area.area_id);
-    const roomEdges = snapCandidatesFor(frame, floorAreaIds, this._footprints, BUILDING, areaId).roomEdges;
+    const roomEdges = snapCandidatesFor(frame, floorAreaIds, this._footprints, areaId).roomEdges;
     const room = { areaId, footprint, frame, units: this._host.units(), roomEdges };
     this._sides = showSideControls(map, interaction, room, this._editingSide, {
       open: (edgeIndex) => {
@@ -632,10 +638,7 @@ export class RoomEditor {
   }
 
   private _resize(resized: ChangeOrRefusal) {
-    if ("refusal" in resized) {
-      this._host.toast({ message: refusalMessage(resized.refusal, this._host.units()) });
-      return;
-    }
+    if ("refusal" in resized) return this._refuse(resized.refusal);
     this._editingSide = undefined;
     this._whileSaving(() => this._apply(resized.change));
   }
@@ -648,12 +651,12 @@ export class RoomEditor {
   private _typeLength({ areaId, footprint, frame }: ActiveRoom & { frame: PlanFrame }, edgeIndex: number, metres: number | undefined) {
     const units = Math.round((metres ?? 0) / frame.unitM);
     if (units < frame.unitsPerStep) return this._refuse("too_small");
-    const floor = floorPlanOf(frame, this._order().map((area) => area.area_id), this._footprints, BUILDING, isUsCustomary(this._host.units()));
+    const floor = floorPlanOf(frame, this._order().map((area) => area.area_id), this._footprints, isUsCustomary(this._host.units()));
     const rings = frame.ringsOf(footprint);
     const plan = areaId === BUILDING ? { ...floor, rooms: new Map([[BUILDING, rings]]), outline: undefined } : floor;
     const result = applyGesture(plan, lengthGesture(areaId, rings, edgeIndex, units));
     if (typeof result === "string") {
-      if (result === "too_small" || result === "no_floor" || result === "apart") this._refuse(result);
+      if (isRefusal(result)) this._refuse(result);
       return;
     }
     this._editingSide = undefined;
@@ -665,7 +668,7 @@ export class RoomEditor {
   private _closeRing(corners: readonly LatticePoint[], frame: PlanFrame): boolean {
     const drawn = ringChange(frame, BUILDING, corners);
     if ("refusal" in drawn) {
-      this._host.toast({ message: refusalMessage(drawn.refusal, this._host.units()) });
+      this._refuse(drawn.refusal);
       return false;
     }
     void this._whileSaving(async () => {
@@ -680,12 +683,13 @@ export class RoomEditor {
   private _drop(outcome: Outcome, areaId: string, frame: PlanFrame) {
     const change = dropChange(outcome, frame, this._footprints, this._properties);
     const first = this._footprints.has(areaId) ? undefined : (change.after[areaId] ?? undefined);
-    const floor = this._floor;
+    const [floor, selection] = [this._floor, this._selection];
     const message = dropMessage(outcome, areaId, (id) => this._areas.find((area) => area.area_id === id)?.name ?? id);
     this._host.hideLabels([]);
     return this._whileSaving(async () => {
       await this._apply(change);
-      if (first && this._floor === floor) {
+      // A room picked while the save ran stays selected.
+      if (first && this._floor === floor && this._selection === selection) {
         this._picked = undefined;
         this._clicked = undefined;
         // The keyboard goes back to the plan, as after picking a room.
@@ -696,18 +700,17 @@ export class RoomEditor {
     }, first);
   }
 
-  // While a room is dragged the changed rooms show their new shapes; their labels and the side controls
-  // would stand at the old ones.
+  // Labels and side controls would stand at the old shapes.
   private _previewShapes(shapes: ReadonlyMap<string, Polygon | null> | undefined) {
     this._host.previewRooms(shapes);
     this._host.hideLabels(shapes ? [...shapes.keys()] : []);
     this._sides?.hide(Boolean(shapes));
     this._showHandles(shapes);
+    // A refresh during the drag left them as they were; a drag that saves nothing rebuilds nothing else.
+    if (!shapes) this._showSides();
   }
 
-  // While an edge or corner is dragged the draft shows its area, so the labels under it hide, and the
-  // side controls follow it; a save rebuilds them when it settles. The held control keeps its pointer
-  // capture, as it stays in the page.
+  // Followed, not rebuilt, so a held control keeps its pointer capture; a save rebuilds them.
   private _resizing(resizing: { target: ResizeTarget; draft: Polygon } | undefined): readonly ScreenBox[] {
     if (Boolean(resizing) !== this._resizeLive) {
       this._resizeLive = Boolean(resizing);
@@ -743,7 +746,7 @@ export class RoomEditor {
     // Released before the reload, so a reload that hangs does not block input.
     this._saving = false;
     if (failed) {
-      this._host.previewRooms(undefined);
+      this._previewShapes(undefined);
       if (shape) this._interaction?.keepShape(shape);
       this._saveFailed(error, () => this._whileSaving(action, shape));
     } else {
@@ -753,6 +756,7 @@ export class RoomEditor {
     }
     this._showSides();
     this._host.requestUpdate();
+    this._interaction?.resume();
     if (failed) await this._host.reloadRooms().catch(console.error);
   }
 

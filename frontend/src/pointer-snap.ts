@@ -1,12 +1,11 @@
 // Snaps the pointer on the map to the plan and lights what it snapped to, so drags, handles and clicked corners snap alike.
 
 import type { MapMouseEvent, Map as MapLibreMap } from "maplibre-gl";
-import { BUILDING } from "./area-strip";
 import type { Pixel } from "./edge-drag";
 import type { LayerColours } from "./map-paint";
-import type { Rings } from "./lattice";
-import type { LatticePoint, PlanFrame } from "./site-frame";
-import { type SnapCandidates, type SnapOptions, type SnapSource, snapCandidatesFor, snapPoint, withAxisLinesThrough } from "./snap";
+import type { Rings, LatticePoint } from "./lattice";
+import type { PlanFrame } from "./site-frame";
+import { type SnapCandidates, type SnapOptions, type SnapSource, drawnCandidates, snapCandidatesFor, snapPoint } from "./snap";
 import { SnapHighlight, snapMarks } from "./snap-highlight";
 
 /** A gesture keeps the frame, the snap candidates and the pointer's radius it started with. */
@@ -56,14 +55,12 @@ export class PointerSnap {
   /** The candidates of the current floor, without the shape of `exclude`. */
   snapping(frame: PlanFrame, exclude?: string): Snapping {
     const { floorAreaIds, footprints, mapGuide } = this._plan();
-    return { frame, candidates: snapCandidatesFor(frame, floorAreaIds, footprints, BUILDING, exclude, mapGuide), radiusPx: snapRadiusPx() };
+    return { frame, candidates: snapCandidatesFor(frame, floorAreaIds, footprints, exclude, mapGuide), radiusPx: snapRadiusPx() };
   }
 
-  /** A drawn corner also lines up with the corners of the floor's rooms and the outline, however far along. */
   drawSnapping(frame: PlanFrame, exclude?: string): Snapping {
     const snapping = this.snapping(frame, exclude);
-    const { roomCorners, outlineCorners } = snapping.candidates;
-    return { ...snapping, candidates: withAxisLinesThrough(snapping.candidates, [...roomCorners, ...outlineCorners]) };
+    return { ...snapping, candidates: drawnCandidates(snapping.candidates) };
   }
 
   // The pixel radius in lattice units at the pointer, which differ with zoom; Alt places freely.

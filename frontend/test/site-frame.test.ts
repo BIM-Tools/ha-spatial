@@ -3,7 +3,8 @@
 import { expect, test } from "vitest";
 // @ts-expect-error: a Vite raw import, the file as text
 import constants from "../../custom_components/spatial/const.py?raw";
-import { type LatticePoint, MIN_WIDTH_UNITS, PlanFrame } from "../src/site-frame";
+import type { LatticePoint } from "../src/lattice";
+import { MIN_WIDTH_UNITS, PlanFrame } from "../src/site-frame";
 import { siteFrameData } from "./site-frame-fixture";
 
 const HAND_MADE = PlanFrame.fromSite({

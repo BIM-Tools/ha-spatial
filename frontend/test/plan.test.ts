@@ -18,8 +18,8 @@ import {
   sideHandles,
   sideLabels,
 } from "../src/plan";
-import { type LatticePoint, PlanFrame } from "../src/site-frame";
-import type { LatticeEdge } from "../src/lattice";
+import { PlanFrame } from "../src/site-frame";
+import type { LatticeEdge, LatticePoint } from "../src/lattice";
 import { US_UNIT_M, siteFrameData } from "./site-frame-fixture";
 import { METRIC_UNITS, US_UNITS } from "./units-fixture";
 
@@ -27,10 +27,7 @@ const METRIC = PlanFrame.fromSite(siteFrameData([5, 52], 20));
 const INCHES = PlanFrame.fromSite(siteFrameData([5, 52], 20, US_UNIT_M));
 
 const latticeOf = (frame: PlanFrame, shape: Polygon) => shape.coordinates.map((ring) => ring.map((p) => frame.toLattice(p)));
-const shapeOf = (frame: PlanFrame, ...rings: LatticePoint[][]): Polygon => ({
-  type: "Polygon",
-  coordinates: rings.map((ring) => [...ring, ring[0]].map((corner) => frame.fromLattice(corner))),
-});
+const shapeOf = (frame: PlanFrame, ...rings: LatticePoint[][]) => frame.polygonOf(rings);
 const box = shapeOf(METRIC, [[0, 0], [160, 0], [160, 120], [0, 120]]);
 const rounded = (lengths: number[]) => lengths.map((m) => Math.round(m * 1e6) / 1e6);
 

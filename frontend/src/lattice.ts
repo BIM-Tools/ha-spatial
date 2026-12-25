@@ -1,6 +1,7 @@
 // Keeps the ring arithmetic on lattice points in one place, so drawing, snapping and dragging agree on it.
 
-import type { LatticePoint } from "./site-frame";
+/** A point in whole lattice units. */
+export type LatticePoint = readonly [number, number];
 
 /** The rings of a shape in lattice units, outer ring first. */
 export type Rings = readonly (readonly LatticePoint[])[];

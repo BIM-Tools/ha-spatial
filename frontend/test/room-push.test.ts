@@ -5,13 +5,12 @@ import union from "@turf/union";
 import { polygon } from "@turf/helpers";
 import type { MultiPolygon, Polygon } from "geojson";
 import { describe, expect, test } from "vitest";
-import { type Rings, type Side, sidesOf } from "../src/lattice";
+import { type Rings, type Side, sidesOf, type LatticePoint } from "../src/lattice";
 import { type FloorPlan, type Gesture, type NoChange, type Outcome, applyGesture } from "../src/room-push";
-import type { LatticePoint } from "../src/site-frame";
+import { rectangle } from "../src/room-shape";
 
 const ring = (...points: [number, number][]): Rings => [points];
-const box = (left: number, bottom: number, right: number, top: number): Rings =>
-  ring([left, bottom], [right, bottom], [right, top], [left, top]);
+const box = (left: number, bottom: number, right: number, top: number) => rectangle([left, bottom], [right, top]);
 const signedArea = (corners: readonly LatticePoint[]) =>
   corners.reduce((sum, [x, y], at) => sum + x * corners[(at + 1) % corners.length][1] - corners[(at + 1) % corners.length][0] * y, 0) / 2;
 const areaOf = (rings: Rings) => rings.reduce((sum, corners, at) => sum + (at ? -1 : 1) * Math.abs(signedArea(corners)), 0);

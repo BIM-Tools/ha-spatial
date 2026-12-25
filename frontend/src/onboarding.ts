@@ -1,6 +1,6 @@
 // Derives the one instruction the floor plan shows from the plan itself, so a first visit is led step by step and a later one resumes where the plan stands, with nothing stored about the steps.
 
-import { BUILDING } from "./area-strip";
+import { BUILDING } from "./areas";
 import type { Floor } from "./floor-selector";
 
 export interface PlanArea {

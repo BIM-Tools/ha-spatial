@@ -1,7 +1,8 @@
 // @vitest-environment happy-dom
 // Checks the area strip's ordering helpers and how a user picks, renames and adds areas with its pills.
 import { afterEach, expect, test, vi } from "vitest";
-import { BUILDING, firstToDraw, nextActive, newAreaName, stripOrder, type AreaEntry } from "../src/area-strip";
+import "../src/area-strip";
+import { BUILDING, firstToDraw, nextActive, newAreaName, stripOrder, type AreaEntry } from "../src/areas";
 
 const area = (area_id: string, name: string, floor_id: string | null = "f1"): AreaEntry => ({
   area_id,

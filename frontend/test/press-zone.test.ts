@@ -1,9 +1,8 @@
 // Checks what a press will do for each place of the pointer, and the hint, label and cursor that say so.
 
 import { describe, expect, test } from "vitest";
-import type { Rings } from "../src/lattice";
+import type { Rings, LatticePoint } from "../src/lattice";
 import { type PressZone, touchLabel, zoneAt, zoneCursor, zoneHint } from "../src/press-zone";
-import type { LatticePoint } from "../src/site-frame";
 
 // One lattice unit is one pixel, north up.
 const project = ([x, y]: LatticePoint) => ({ x, y: -y });

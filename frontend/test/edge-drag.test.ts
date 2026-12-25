@@ -3,8 +3,8 @@
 import type { Polygon, Position } from "geojson";
 import { expect, test } from "vitest";
 import { type Pixel, type ResizeTarget, isResizable, resizeCursor, resizePolygon, resizeTargetAt } from "../src/edge-drag";
-import { PlanFrame, type LatticePoint } from "../src/site-frame";
-import type { LatticeEdge } from "../src/lattice";
+import { PlanFrame } from "../src/site-frame";
+import type { LatticeEdge, LatticePoint } from "../src/lattice";
 import type { SnapCandidates, SnapSource } from "../src/snap";
 import { siteFrameData } from "./site-frame-fixture";
 
@@ -13,10 +13,7 @@ const OPTIONS = { radius: 3, gridUnits: 4, free: false };
 const FREE = { ...OPTIONS, free: true };
 const NONE: SnapCandidates = { roomCorners: [], roomEdges: [], outlineCorners: [], outlineEdges: [], lineCorners: [], guideCorners: [], guideEdges: [] };
 
-const shapeOf = (...corners: LatticePoint[]): Polygon => ({
-  type: "Polygon",
-  coordinates: [[...corners, corners[0]].map((corner) => FRAME.fromLattice(corner))],
-});
+const shapeOf = (...corners: LatticePoint[]) => FRAME.polygonOf([corners]);
 const cornersOf = (shape: Polygon) => shape.coordinates[0].slice(0, -1).map((corner) => FRAME.toLattice(corner));
 // Edge 1 runs from [40, 0] to [40, 40], corner 2 is [40, 40].
 const SQUARE = shapeOf([0, 0], [40, 0], [40, 40], [0, 40]);
@@ -112,4 +109,9 @@ test.each<[ResizeTarget, Pixel[], boolean, string]>([
   [{ kind: "corner", index: 1 }, TRIANGLE, true, "move"],
 ])("%o on %j, corners moving freely: %s, shows the %s cursor", (target, corners, cornerMovesFreely, cursor) => {
   expect(resizeCursor(target, corners, cornerMovesFreely)).toBe(cursor);
+});
+
+test("a corner of a rectangle takes its two walls along, so it stays a rectangle", () => {
+  const resized = resizePolygon(FRAME, SQUARE, CORNER_2, [50, 48], NONE, OPTIONS);
+  expect(cornersOf(resized.shape)).toEqual([[0, 0], [52, 0], [52, 48], [0, 48]]);
 });

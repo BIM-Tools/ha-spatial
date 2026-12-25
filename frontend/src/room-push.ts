@@ -17,9 +17,10 @@ import {
   sidesOf,
   spanOf,
   tidy,
+  type LatticePoint,
 } from "./lattice";
 import { NOISE, hasFloor, isStorable, largest, merge, rectangle, sameShape, subtract, toFeature, trimmed } from "./room-shape";
-import type { LatticePoint } from "./site-frame";
+import type { Refusal } from "./units";
 
 export interface FloorPlan {
   rooms: ReadonlyMap<string, Rings>; // the shapes at drag start
@@ -51,6 +52,10 @@ export interface Outcome {
 
 /** Why a gesture gives no outcome; on `unstorable` the last outcome still holds. */
 export type NoChange = "unchanged" | "too_small" | "no_floor" | "apart" | "unstorable";
+
+/** Whether the person is told why nothing changes. */
+export const isRefusal = (result: NoChange): result is Extract<NoChange, Refusal> =>
+  result === "too_small" || result === "no_floor" || result === "apart";
 
 const point = (across: 0 | 1, value: number, other: number): LatticePoint => (across === 0 ? [value, other] : [other, value]);
 
@@ -278,7 +283,7 @@ function pullNeighbours(drag: Drag, neighbours: Map<string, Neighbour>, dragged:
 
 // Undefined when trimming leaves nothing of the dragged room.
 function trimAll(drag: Drag, neighbours: Map<string, Neighbour>, dragged: Rings): Rings | undefined {
-  const { unitsPerStep, minWidthUnits } = drag.plan;
+  const { unitsPerStep } = drag.plan;
   for (const [id, neighbour] of neighbours) {
     if (!neighbour.parts.length) continue;
     const parts = trimmed(neighbour.parts[0], unitsPerStep);

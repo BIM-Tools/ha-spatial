@@ -1,13 +1,12 @@
 // Picks where a drawn or moved point lands, so rooms drawn side by side share their walls exactly.
 
 import type { Polygon } from "geojson";
-import { type LatticeEdge, type Rings, edgesOf } from "./lattice";
-import type { LatticePoint, PlanFrame } from "./site-frame";
-import { distinctSources } from "./snap-highlight";
+import { type LatticeEdge, type Rings, edgesOf, type LatticePoint } from "./lattice";
+import type { PlanFrame } from "./site-frame";
+import { BUILDING } from "./areas";
 
 /**
- * Room and guide edges run along a site axis; outline edges are all of them. The guide is the map's
- * building while no outline is stored.
+ * The guide is the map's building while no outline is stored.
  * `lineCorners` are the corners whose site axis lines snap however far along (`withAxisLinesThrough`).
  */
 export interface SnapCandidates {
@@ -45,7 +44,12 @@ interface Probe {
   along: readonly [number, number];
 }
 
-// Adding 0 turns -0 into 0, so equal points compare equal.
+/** Each source once, in order, without the missing ones, so a wall or corner lights up once. */
+function distinctSources(sources: readonly (SnapSource | undefined)[]): SnapSource[] {
+  const keys = sources.map((source) => JSON.stringify(source));
+  return sources.filter((source, index): source is SnapSource => source !== undefined && keys.indexOf(keys[index]) === index);
+}
+
 const whole = (value: number) => Math.round(value) + 0;
 const toGrid = (value: number, gridUnits: number) => whole(value / gridUnits) * gridUnits + 0;
 const otherAxis = (axis: 0 | 1): 0 | 1 => (axis === 0 ? 1 : 0);
@@ -94,39 +98,31 @@ export function candidatesOf(frame: PlanFrame, rooms: Polygon[], outline: Polygo
   };
 }
 
-/**
- * The candidates of a gesture: the footprints of the floor's areas and the outline, stored under
- * `outlineId`, without the shape `exclude` names, so a moved or resized shape does not snap to itself.
- */
+/** `exclude` leaves out the dragged shape, so it does not snap to itself. */
 export function snapCandidatesFor(
   frame: PlanFrame,
   floorAreaIds: readonly string[],
   footprints: ReadonlyMap<string, Polygon>,
-  outlineId: string,
   exclude?: string,
   guide?: Polygon,
 ): SnapCandidates {
   const rooms = floorAreaIds.filter((areaId) => areaId !== exclude).flatMap((areaId) => footprints.get(areaId) ?? []);
-  if (exclude === outlineId) return candidatesOf(frame, rooms, undefined, guide);
-  return candidatesOf(frame, rooms, footprints.get(outlineId), guide);
+  return candidatesOf(frame, rooms, exclude === BUILDING ? undefined : footprints.get(BUILDING), guide);
 }
 
 /**
- * Custom, like the smart guides of drawing programs. The candidates with the site axis lines through
- * each of `corners`, so a point lines up with a corner however far along the line it lies, and walls
- * drawn by corners far apart come out straight. Known limits: lines run along
- * the site axes only, not along a slanted wall; with many corners nearly every point lies near one of
- * them.
+ * Custom, like the smart guides of drawing programs: a point lines up with a corner however far away.
+ * Known limits: lines run along the site axes only; with many corners nearly every point lies near one.
  */
 export function withAxisLinesThrough(candidates: SnapCandidates, corners: readonly LatticePoint[]): SnapCandidates {
   return { ...candidates, lineCorners: [...candidates.lineCorners, ...corners] };
 }
 
-/**
- * The candidates while the outline is drawn by its corners: the corners placed so far and the sides
- * between them snap in the outline's tier, as the outline is not stored yet, and the axis lines
- * through each corner (`withAxisLinesThrough`), so the walls come out straight and the ring closes square.
- */
+/** A drawn corner also lines up with the corners of the rooms and the outline, however far along. */
+export const drawnCandidates = (candidates: SnapCandidates): SnapCandidates =>
+  withAxisLinesThrough(candidates, [...candidates.roomCorners, ...candidates.outlineCorners]);
+
+/** The outline is not stored yet, so what is placed of it snaps in its tier, and the ring closes square. */
 export function withOpenRing(candidates: SnapCandidates, corners: readonly LatticePoint[]): SnapCandidates {
   const sides = corners.slice(1).map((corner, index): LatticeEdge => [corners[index], corner]);
   return withAxisLinesThrough(
@@ -166,11 +162,9 @@ const guidesAcross = (axis: 0 | 1, candidates: SnapCandidates): Guide[][] => [
 ];
 
 /**
- * Custom. In the first tier that has one, the guide nearest any of `probes` across, within `radius`
- * across and along, then nearest along, so the corner nearest the pointer lights up; a tie keeps the
- * earlier guide and probe. An axis line counts however far along, and ranks by its corner's distance
- * along, so the nearest corner on it lights up. `probe` is the index of the probe it snaps.
- * `acrossLimit` replaces `radius` across.
+ * Custom. In the first tier that has one, the guide nearest any of `probes` across, then along, so the
+ * corner nearest the pointer lights up; a tie keeps the earlier guide and probe. `acrossLimit` replaces
+ * `radius` across.
  */
 function nearestGuide(
   tiers: Guide[][],
@@ -195,10 +189,8 @@ function nearestGuide(
 }
 
 /**
- * Custom. The wall or corner of a room or the outline that lies less than one grid step from a probe
- * already rounded to the grid, so rounding leaves no sliver; none when a probe already lies on a wall or
- * corner of either.
- * Guides are whole lattice units, so "less than a step" is at most a step minus one.
+ * Custom. So rounding to the grid leaves no sliver: the wall or corner under one step from a rounded
+ * probe, none when a probe already lies on one. Guides are whole units, so at most a step minus one.
  */
 function gapGuide(candidates: SnapCandidates, axis: 0 | 1, rounded: readonly Probe[], options: SnapOptions) {
   const walls = wallTiersAcross(axis, candidates);
@@ -207,11 +199,7 @@ function gapGuide(candidates: SnapCandidates, axis: 0 | 1, rounded: readonly Pro
 }
 
 /**
- * Custom, per axis like the smart guides of drawing programs. Where a pointer lands: each coordinate
- * on its own, as `snapLine` puts it, so x may rest on one wall and y on another. `sources` is what
- * lights up: the guide of each axis, once. Near a corner both its walls light up, inside or outside
- * it, since a wall wins a tie with its own end corner; a corner lights up as a dot only for an axis
- * that no wall through it reaches, as at the end of a diagonal wall. Nothing lights up on the grid.
+ * Custom. Where a pointer lands, each coordinate on its own, so x may rest on one wall and y on another.
  * Known limit: `radius` is in lattice units, so the caller converts its pixel radius at the pointer.
  */
 export function snapPoint(
@@ -226,11 +214,8 @@ export function snapPoint(
 }
 
 /**
- * Custom. The delta for a room, given by its rings, moved by `delta`: per axis, the guide nearest
- * any moved corner sets the delta; an axis without one moves by whole grid steps, so the room keeps its
- * offset to the grid, unless that leaves a corner under one step from a wall (`gapGuide`). A room
- * pushed into a corner thus rests against both walls. Nothing stops the move; with `free` nothing snaps.
- * `sources` is what lights up, as in `snapPoint`.
+ * Custom. The delta a moved room takes: per axis the guide nearest any of its corners, else whole grid
+ * steps, so the room keeps its offset to the grid.
  */
 export function snapMove(
   rings: Rings,
@@ -275,11 +260,8 @@ function landOn(
 }
 
 /**
- * Custom. Where a line across `axis` at `value`, spanning `along` on the other axis, lands: on the
- * nearest guide within `radius` (`guidesAcross`); a wall or corner counts only where it comes within
- * `radius` of `along`, an axis line however far along. Else on a grid line, or on a wall or corner less
- * than a step from that line (`gapGuide`); with `free` on the lattice.
- * Walls at other angles never count, their corners do.
+ * Custom. Where a line across `axis` lands, `along` the span it covers on the other axis: a guide in
+ * reach (`guidesAcross`), else the grid. Walls at other angles never count, their corners do.
  */
 export function snapLine(
   value: number,

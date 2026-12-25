@@ -1,5 +1,5 @@
 // @vitest-environment happy-dom
-// Checks Select: selecting rooms, corner handles and typing a side's length.
+// Checks the side controls of a selected room and the lengths typed in them.
 import { afterEach, expect, test, vi } from "vitest";
 import { buttonNamed, chooseFromMenu, toasts, onUpdateOf, settle, SITE, siteReply, resetFakes, liveMarkers } from "./panel-harness";
 import {
@@ -65,7 +65,7 @@ test("a rectangular room shows a button per side, the width and depth once, an L
   setFeed([feature("kitchen", KITCHEN), feature("bath", lShape)]);
   await onUpdateOf(connection)();
   await tapRoom(panel, "kitchen");
-  expect(sideButtons().map((button) => button.textContent)).toEqual(["", "", "5.00 m", "5.00 m"]);
+  expect(sideButtons().map((button) => button.textContent)).toEqual(["5.00 m", "5.00 m"]);
   await tapRoom(panel, "bath");
   expect(sideButtons()).toEqual([]);
 });
@@ -131,7 +131,7 @@ test("in US customary units a side shows feet and inches and reads a typed lengt
   setFeed([feature("kitchen", pixelShape([0, 0], [40, 0], [40, 30], [0, 30]))]);
   await onUpdateOf(connection)();
   await tapRoom(panel, "kitchen");
-  expect(sideButtons().map((button) => button.textContent)).toEqual(["", "", "13′ 1″", "9′ 10″"]);
+  expect(sideButtons().map((button) => button.textContent)).toEqual(["13′ 1″", "9′ 10″"]);
   sideButtons()[0].click();
   const field = sideField()!;
   field.value = `16' 5"`;
@@ -159,7 +159,7 @@ test("leaving the floor or aligning leaves no side markers", async () => {
   await showFloor(panel);
   for (const name of ["Loft", "Change alignment"]) {
     await tapRoom(panel, "kitchen");
-    expect(sideButtons()).toHaveLength(4);
+    expect(sideButtons()).toHaveLength(2);
     if (name === "Change alignment") await chooseFromMenu(panel, name);
     else buttonNamed(panel, name)!.click();
     await settle(panel);

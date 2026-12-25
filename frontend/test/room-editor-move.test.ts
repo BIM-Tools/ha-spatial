@@ -122,3 +122,20 @@ test("an update during a move saves the room as it was grabbed", async () => {
   await vi.waitFor(() => expect(saves(connection)).toHaveLength(1));
   expectCornersNear(saves(connection)[0].areas.kitchen, pixelBox(20, 0, 70, 50));
 });
+
+test.each<[string, (connection: ReturnType<typeof mountEditor>["connection"]) => unknown]>([
+  ["a feed refresh", (connection) => onUpdateOf(connection)()],
+  ["a style reload", () => handlers["style.load"]()],
+])("after %s during a drag the map still shows the running preview", async (_name, redraw) => {
+  const { panel, connection } = mountEditor();
+  await showFloor(panel);
+  await activateKitchen(panel);
+  handlers.mousedown(mouse(25, 25));
+  handlers.mousemove(mouse(45, 25));
+  await nextFrame();
+  await redraw(connection);
+  await settle(panel);
+  expectCornersNear(shownRooms().get("kitchen")!, pixelBox(20, 0, 70, 50));
+  expectCornersNear((sources["spatial-draft"].data as Feature<Polygon>).geometry, pixelBox(20, 0, 70, 50));
+  handlers.mouseup(mouse(45, 25));
+});

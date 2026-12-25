@@ -42,7 +42,7 @@ test.each([
   const { panel } = mountEditor();
   await showFloor(panel);
   await tapRoom(panel, "kitchen");
-  const bottom = liveMarkers().find((marker) => marker.element.firstElementChild === sideButtons()[2])!;
+  const bottom = liveMarkers().find((marker) => marker.element.firstElementChild === sideButtons()[0])!;
   // Adding 0 turns the -0 of a sign flip into 0.
   expect(bottom.offset!.map((value) => value + 0)).toEqual(offset);
 });
