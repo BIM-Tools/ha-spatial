@@ -417,3 +417,46 @@ test("after the first room the guide says once that a length takes a typed size,
   await saved(2);
   expect(guideText(panel)).toMatch(/^Next room: Hall/);
 });
+
+const openKitchen = async () => {
+  const mounted = mountEditor();
+  await showFloor(mounted.panel);
+  await tapRoom(mounted.panel, "kitchen");
+  return mounted;
+};
+
+test("a closed length field passes a finger on to the map and keeps the mouse and the click; the open one keeps all", async () => {
+  await openKitchen();
+  const reached = (control: Element) => {
+    const events: string[] = [];
+    const marker = control.parentElement!;
+    for (const type of ["touchstart", "touchmove", "touchend", "touchcancel", "mousedown", "click"]) {
+      const listen = () => events.push(type);
+      marker.addEventListener(type, listen);
+      if (type !== "click") control.dispatchEvent(new Event(type, { bubbles: true }));
+      marker.removeEventListener(type, listen);
+    }
+    return events;
+  };
+  const button = sideButtons()[0];
+  expect(reached(button)).toEqual(["touchstart", "touchmove", "touchend", "touchcancel"]);
+  const clicks = vi.fn();
+  button.parentElement!.addEventListener("click", clicks);
+  button.click();
+  expect(clicks).not.toHaveBeenCalled();
+  // Only `touchcancel`, which the map takes as the end of a touch it never saw.
+  expect(reached(sideField()!.closest("div")!)).toEqual(["touchcancel"]);
+});
+
+// A touch's events go to the element it began on, and no further once that is off the page.
+test("a length field under a finger stays on the page through a rebuild, until the finger lifts", async () => {
+  const { panel, connection, setFeed } = await openKitchen();
+  const button = sideButtons()[0];
+  button.dispatchEvent(new Event("touchstart", { bubbles: true }));
+  setFeed([feature("kitchen", pixelShape([0, 0], [40, 0], [40, 30], [0, 30]))]);
+  await onUpdateOf(connection)();
+  await settle(panel);
+  expect([button.isConnected, button.style.visibility]).toEqual([true, "hidden"]);
+  button.dispatchEvent(new Event("touchend", { bubbles: true }));
+  expect(button.isConnected).toBe(false);
+});

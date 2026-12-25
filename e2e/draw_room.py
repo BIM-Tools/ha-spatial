@@ -272,10 +272,11 @@ class Fingers:
         self._cdp.send("Input.dispatchTouchEvent", {"type": kind, "touchPoints": touches})
 
 
-def draw_by_touch(websocket, name):
+def draw_by_touch(websocket, name, next_name):
     """On a phone, four times from the same empty spot: a quick drag, a hold that a second finger
     joins, a hold and drag, and after an undo one with a finger resting on the header; returns for
-    each how far the map moved and the features."""
+    each how far the map moved and the features. Then a hold just outside the last one's right
+    wall; returns the features of `next_name`, the next room to place, and of `name` after it."""
     with sync_playwright() as playwright:
         context = playwright.chromium.launch().new_context(
             viewport={"width": 390, "height": 844}, has_touch=True, is_mobile=True
@@ -328,7 +329,18 @@ def draw_by_touch(websocket, name):
             time.sleep(0.5)
         assert not features_named(websocket, name), "Undo left the room"
         go_home()
-        return quick, second, held, gesture(hold_ms=350, resting=True)
+        resting = gesture(hold_ms=350, resting=True)
+        wait_for_still_map(panel)
+        ring = resting[1][0]["geometry"]["coordinates"][0]
+        corners = corners_on_screen(panel, ring)
+        # Within a finger's reach of the wall, which the room's own handle had before.
+        beside = (max(x for x, _ in corners) + 10, sum(y for _, y in corners) / len(corners))
+        fingers.down(beside)
+        page.wait_for_timeout(350)
+        fingers.slide(beside, (beside[0] + 100, beside[1] + 90))
+        fingers.up()
+        drawn = wait_for_features(websocket, next_name)
+        return quick, second, held, resting, (drawn, features_named(websocket, name))
 
 
 def empty_floor(panel, websocket):
@@ -541,7 +553,9 @@ def main():
     # Onboarding creates Living Room.
     living = areas["Living Room"]["area_id"]
     websocket.call("config/area_registry/update", area_id=living, floor_id=floor["floor_id"])
-    quick, second, held, resting = draw_by_touch(websocket, "Living Room")
+    # One more to place, so a room is left after Living Room.
+    websocket.call("config/area_registry/create", name="Study", floor_id=floor["floor_id"])
+    quick, second, held, resting, beside = draw_by_touch(websocket, "Living Room", "Study")
     assert quick[0] > 1e-6 and quick[1] == [], quick
     print("PASS: a quick finger drag moved the map and saved nothing")
     assert second[1] == [], second
@@ -551,6 +565,10 @@ def main():
     print(f"PASS: a finger held and dragged saved one room, {held_m2} m2, the map still")
     assert resting[0] < 1e-9 and len(resting[1]) == 1, resting
     print("PASS: with a finger resting on the header a hold and drag saved one room, the map still")
+    study, living_after = beside
+    assert len(study) == 1, study
+    assert living_after[0]["properties"]["area_m2"] == resting[1][0]["properties"]["area_m2"]
+    print("PASS: a second hold 10 px outside its wall drew the next room, the first as it was")
 
     before, discarded, added, room = add_new_room(websocket)
     assert discarded == before, discarded - before

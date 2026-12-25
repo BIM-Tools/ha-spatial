@@ -79,7 +79,9 @@ export class TouchPress {
     this._afterHold = false;
     const pixel = this._pixel(event);
     const aim = this._target.aim(pixel);
-    if (!aim) return;
+    // A tap on a closed length field opens it, so a touch that begins there never drags at once.
+    const onField = (event.originalEvent.changedTouches[0].target as Element).closest(".side-field");
+    if (!aim || (aim === "at once" && onField)) return;
     this._from = pixel;
     if (aim === "at once") {
       // Keeps MapLibre from panning the map under the drag.

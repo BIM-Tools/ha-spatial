@@ -53,7 +53,8 @@ export interface SideOptions {
 const gripStyle = (across: boolean) =>
   `${planPill}; width: ${across ? 28 : 20}px; height: ${across ? 20 : 28}px; padding: 0; border: 1.5px solid var(--primary-color)`;
 // A control sits on the map, inside a Marker that would block focus; its presses, touches and keys stay
-// its own. Mouse moves and releases still reach the map, so a move dragged across a control goes on.
+// its own, but a closed field's touches, which a hold on it needs. Mouse moves and releases still reach the map,
+// so a move dragged across a control goes on.
 const MAP_EVENTS = ["mousedown", "touchstart", "touchmove", "touchend", "click", "dblclick", "keydown"];
 
 const marker = (map: MapLibreMap, control: HTMLElement, at: readonly number[]) => {
@@ -146,7 +147,13 @@ export function showSideControls({ map, room, editing, actions, avoid }: SideOpt
   const markers = controls.map((control, edgeIndex) => {
     if (!control) return undefined;
     if (!control.style.pointerEvents) {
+      const closed = control instanceof HTMLButtonElement;
+      if (closed) {
+        control.addEventListener("touchstart", () => (control.dataset.touched = ""));
+        for (const type of ["touchend", "touchcancel"]) control.addEventListener(type, () => delete control.dataset.touched);
+      }
       for (const type of MAP_EVENTS) {
+        if (closed && type.startsWith("touch")) continue;
         control.addEventListener(type, (event) => {
           // A middle button drag pans from anywhere.
           if (type === "mousedown" && (event as MouseEvent).button === 1) return;
@@ -270,7 +277,15 @@ export function showSideControls({ map, room, editing, actions, avoid }: SideOpt
       if (field) editing!.selection = [field.input.selectionStart!, field.input.selectionEnd!];
       const focused = sides[controls.findIndex((control) => control instanceof HTMLButtonElement && control.matches(":focus"))]?.typed?.side;
       map.off("move", onMove);
-      for (const each of all) each.remove();
+      for (const each of all) {
+        const control = each.getElement().firstElementChild as HTMLElement;
+        if (!("touched" in control.dataset)) each.remove();
+        else {
+          // A touch's events stop at an element that left the page, and the map would never see the finger lift.
+          control.style.visibility = "hidden";
+          for (const type of ["touchend", "touchcancel"]) control.addEventListener(type, () => each.remove());
+        }
+      }
       return focused;
     },
   };

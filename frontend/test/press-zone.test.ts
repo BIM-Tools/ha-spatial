@@ -63,6 +63,12 @@ describe("touch", () => {
     ["at a corner from outside", [210, 210], "corner 200,0 200,200 0,200"],
     ["11 px inside another room", [489, 100], "draw"],
   ] as const)("%s", (_, point, zone) => expect(at(point, { coarse: true })).toBe(zone));
+
+  test.each([
+    ["10 px outside", [-10, 100], "draw"],
+    ["on the wall", [0, 100], LEFT],
+    ["10 px inside", [10, 100], LEFT],
+  ] as const)("without the add band, %s", (_, point, zone) => expect(at(point, { coarse: true, addBand: false })).toBe(zone));
 });
 
 describe("shapes", () => {

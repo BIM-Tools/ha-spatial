@@ -639,7 +639,7 @@ test.each<[string, () => void]>([
 });
 
 test("a finger on a handle of the selected room drags at once", () => {
-  const { onDrop } = mountInteraction({ selected: "0", neighbours: [NEIGHBOUR] });
+  const { onDrop } = mountInteraction({ selected: "0", addBand: true, neighbours: [NEIGHBOUR] });
   // 15 px outside its right wall: a finger's grip, a mouse's empty floor.
   const press = touch(65, 25);
   handlers.touchstart(press);
@@ -649,6 +649,37 @@ test("a finger on a handle of the selected room drags at once", () => {
   lift(85, 25);
   expect(onDrop).toHaveBeenCalledTimes(1);
   expect(dragPan.isEnabled()).toBe(true);
+});
+
+// A finger that comes down on a closed length field.
+const onField = (x: number, y: number) => {
+  const event = touch(x, y);
+  const field = Object.assign(document.createElement("button"), { className: "side-field" });
+  event.originalEvent.changedTouches[0].target = field;
+  return event;
+};
+
+test("a finger on a length field over a handle drags nothing", () => {
+  vi.useFakeTimers();
+  const { onDrop } = mountInteraction({ selected: "0", addBand: true, neighbours: [NEIGHBOUR] });
+  const press = onField(65, 25);
+  handlers.touchstart(press);
+  vi.advanceTimersByTime(300);
+  expect([press.originalEvent.preventDefault.mock.calls.length, press.preventDefault.mock.calls.length, dragPan.isEnabled()]).toEqual([0, 0, true]);
+  slide(85, 25);
+  expect(lift(85, 25)).not.toHaveBeenCalled();
+  expect(onDrop).not.toHaveBeenCalled();
+});
+
+test("a finger held on a length field draws from there, and its release opens nothing", () => {
+  vi.useFakeTimers();
+  const { onDrop } = mountInteraction({ neighbours: [NEIGHBOUR] });
+  handlers.touchstart(onField(100, 0));
+  vi.advanceTimersByTime(300);
+  slide(140, 40);
+  // Which keeps the browser from clicking the field.
+  expect(lift(140, 40)).toHaveBeenCalled();
+  expect(onDrop).toHaveBeenCalledTimes(1);
 });
 
 test("a finger grabs a corner of the outline 20 px away, at once", () => {

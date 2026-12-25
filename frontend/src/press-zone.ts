@@ -51,9 +51,11 @@ export function zoneAt({ pixel, coarse, rooms, selected, addBand, project }: Zon
   // Read once: the move below asks the same of the selected room.
   const inside = room !== undefined && isInside(room);
   const walls = room && wallsOf(room);
+  // A room just drawn keeps its handles in, so a finger just outside it starts the next one.
+  const outside = addBand ? reach.outside : 0;
   if (selected !== undefined && walls) {
     const [nearest, ...others] = walls
-      .filter(({ side, distance }) => isAlongAxis(side) && distance <= (inside ? reach.inside : reach.outside))
+      .filter(({ side, distance }) => isAlongAxis(side) && distance <= (inside ? reach.inside : outside))
       .sort((one, two) => one.distance - two.distance)
       .map(({ side }) => side);
     if (nearest) {
