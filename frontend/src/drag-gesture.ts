@@ -1,7 +1,7 @@
 // Turns a press and the pointer after it, or a typed length, into one gesture, so what an edit does is decided apart from the map.
 
 import type { Polygon } from "geojson";
-import { type Rings, axisOf, oriented, sidesOf, spanOf, type LatticePoint } from "./lattice";
+import { type Rings, axisOf, nearestOnSegment, oriented, sidesOf, spanOf, type LatticePoint } from "./lattice";
 import { BUILDING } from "./areas";
 import type { PressZone } from "./press-zone";
 import type { FloorPlan, Gesture } from "./room-push";
@@ -27,6 +27,16 @@ export interface DragGesture {
   sources: SnapSource[]; // what lights up
 }
 
+/**
+ * Custom. The point on a shape's walls nearest `point`: where a piece to add starts, as the band
+ * it is pressed in reaches further out than a snap does.
+ */
+export function onNearestWall(point: Point, rings: Rings): [number, number] {
+  const onSides = sidesOf(rings).map(({ from, to }) => nearestOnSegment(point, [from, to]));
+  const away = ([x, y]: [number, number]) => Math.hypot(x - point[0], y - point[1]);
+  return onSides.reduce((nearest, at) => (away(at) < away(nearest) ? at : nearest));
+}
+
 /** Custom. What a drag from the pressed zone does, snapped unless Alt; undefined for a pan, which the map takes. */
 export function dragGesture({ zone, areaId, press, pointer, plan, candidates, options, alt }: DragInput): DragGesture | undefined {
   const snapping: SnapOptions = { ...options, free: alt };
@@ -38,7 +48,9 @@ export function dragGesture({ zone, areaId, press, pointer, plan, candidates, op
       return undefined;
     case "draw":
     case "add": {
-      const start = snapPoint(press, candidates, snapping).point;
+      // With Alt it starts where it was pressed, so it can leave a gap.
+      const from = zone.kind === "add" && !alt ? onNearestWall(press, plan.rooms.get(zone.areaId)!) : press;
+      const start = snapPoint(from, candidates, snapping).point;
       const { point: end, sources } = snapPoint(pointer, candidates, snapping);
       return { gesture: { kind: "box", areaId, start, end, exact: alt }, sources };
     }

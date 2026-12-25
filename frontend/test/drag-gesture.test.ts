@@ -69,6 +69,17 @@ test.each([false, true])("a drag from a pan zone is no gesture, Alt %s", (alt) =
   expect(drag({ kind: "pan", areaId: "bath" }, [80, 20], [90, 20], alt)).toBeUndefined();
 });
 
+// Pressed further out than anything snaps: the piece must still join the room.
+test.each<[string, LatticePoint, LatticePoint]>([
+  ["left of it", [-18, 10.3], [0, 12]],
+  ["beyond its corner", [52, 55], [40, 40]],
+])("an add box pressed %s starts on the selected room's wall", (_name, press, start) => {
+  const zone: PressZone = { kind: "add", areaId: "kitchen" };
+  expect(drag(zone, press, [-30, 70], false, "kitchen")!.gesture).toMatchObject({ start });
+  // With Alt it starts where it was pressed, as Alt leaves a gap.
+  expect(drag(zone, press, [-30, 70], true, "kitchen")!.gesture).toMatchObject({ start: press.map(Math.round) });
+});
+
 test("the dragged room is not among its own candidates, so a short drag leaves its wall", () => {
   expect(drag({ kind: "side", areaId: "kitchen", side: RIGHT }, [40, 20], [42.2, 20])).toEqual({ gesture: stretch(false, [RIGHT, 44]), sources: [] });
 });

@@ -1,6 +1,6 @@
 // Snaps the pointer on the map to the plan and lights what it snapped to, so drags, handles and clicked corners snap alike.
 
-import type { MapMouseEvent, Map as MapLibreMap } from "maplibre-gl";
+import type { Map as MapLibreMap } from "maplibre-gl";
 import type { Pixel } from "./screen";
 import type { LayerColours } from "./map-paint";
 import type { Rings, LatticePoint } from "./lattice";
@@ -33,10 +33,8 @@ export interface SnapPlan {
   readonly selected: string | undefined;
 }
 
-/** Whether the main pointer is a finger, as on a phone or a tablet. */
-export const coarsePointer = () => window.matchMedia("(pointer: coarse)").matches;
 // A finger covers more of the map than a mouse pointer.
-export const snapRadiusPx = () => (coarsePointer() ? 12 : 8);
+export const snapRadiusPx = (coarse: boolean) => (coarse ? 12 : 8);
 // A snapped wall lights this far either side of the snapped point on screen, so a whole wall never reads as a selection.
 const SNAP_MARK_HALF_PX = 24;
 
@@ -63,13 +61,13 @@ export class PointerSnap {
   }
 
   /** The candidates of the current floor, without the shape of `exclude`. */
-  snapping(frame: PlanFrame, exclude?: string): Snapping {
+  snapping(frame: PlanFrame, coarse: boolean, exclude?: string): Snapping {
     const { floorAreaIds, footprints, mapGuide } = this._plan();
-    return { frame, candidates: snapCandidatesFor(frame, floorAreaIds, footprints, exclude, mapGuide), radiusPx: snapRadiusPx() };
+    return { frame, candidates: snapCandidatesFor(frame, floorAreaIds, footprints, exclude, mapGuide), radiusPx: snapRadiusPx(coarse) };
   }
 
-  drawSnapping(frame: PlanFrame, exclude?: string): Snapping {
-    const snapping = this.snapping(frame, exclude);
+  drawSnapping(frame: PlanFrame, coarse: boolean, exclude?: string): Snapping {
+    const snapping = this.snapping(frame, coarse, exclude);
     return { ...snapping, candidates: drawnCandidates(snapping.candidates) };
   }
 
@@ -83,10 +81,13 @@ export class PointerSnap {
     return { radius, gridUnits: frame.unitsPerStep, free };
   }
 
-  /** Where a corner at the pointer lands; `marked` rings it, as before there is a shape. */
-  cornerAt(event: MapMouseEvent, snapping: Snapping, marked = false): LatticePoint {
-    const pointer = snapping.frame.toLatticeUnits([event.lngLat.lng, event.lngLat.lat]);
-    const options = this.options(event.point, event.originalEvent.altKey, snapping);
+  /**
+   * Where a corner at the pointer lands, or at `from` in lattice units where the pointer stands for
+   * another point; `marked` rings it, as before there is a shape.
+   */
+  cornerAt(pixel: Pixel, free: boolean, snapping: Snapping, marked = false, from?: [number, number]): LatticePoint {
+    const pointer = from ?? this.latticeAt(pixel, snapping.frame);
+    const options = this.options(pixel, free, snapping);
     const { point, sources } = snapPoint(pointer, snapping.candidates, options);
     this.show(snapping, { sources, points: [point], pointer, options, marker: marked ? point : undefined });
     return point;

@@ -53,6 +53,14 @@ export const onSegment = (point: Point, [from, to]: LatticeEdge) =>
   point[1] >= Math.min(from[1], to[1]) &&
   point[1] <= Math.max(from[1], to[1]);
 
+/** Custom. The point of a segment, in any one unit, nearest `point`. */
+export const nearestOnSegment = ([x, y]: Point, [from, to]: LatticeEdge): [number, number] => {
+  const [dx, dy] = [to[0] - from[0], to[1] - from[1]];
+  const squared = dx * dx + dy * dy;
+  const share = squared ? Math.min(Math.max(((x - from[0]) * dx + (y - from[1]) * dy) / squared, 0), 1) : 0;
+  return [from[0] + share * dx, from[1] + share * dy];
+};
+
 /** How far `point` lies along `edge`, in units of its squared length. */
 export const along = (point: Point, [from, to]: LatticeEdge) => (point[0] - from[0]) * (to[0] - from[0]) + (point[1] - from[1]) * (to[1] - from[1]);
 

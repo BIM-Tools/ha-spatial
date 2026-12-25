@@ -39,11 +39,12 @@ export class CornerRing {
   hover(event: MapMouseEvent, frame: PlanFrame) {
     const ring = this._ring;
     if (ring) this._draw(ring, this._cornerAt(event, ring, true).point);
-    else this._snap.cornerAt(event, this._snap.drawSnapping(frame), true);
+    else this._snap.cornerAt(event.point, event.originalEvent.altKey, this._snap.drawSnapping(frame, false), true);
   }
 
-  click(event: MapMouseEvent, frame: PlanFrame) {
-    const ring = this._ring ?? { ...this._snap.drawSnapping(frame), corners: [] };
+  /** `coarse` for a finger; the ring keeps the radius of its first click. */
+  click(event: MapMouseEvent, frame: PlanFrame, coarse: boolean) {
+    const ring = this._ring ?? { ...this._snap.drawSnapping(frame, coarse), corners: [] };
     const { point, closes } = this._cornerAt(event, ring);
     if (closes) {
       if (!this._callbacks.onRing(ring.corners, ring.frame)) return;
@@ -76,7 +77,7 @@ export class CornerRing {
     const snapping = { ...ring, candidates: withOpenRing(ring.candidates, ring.corners) };
     const pointer = ring.frame.toLatticeUnits([event.lngLat.lng, event.lngLat.lat]);
     const options = this._snap.options(event.point, event.originalEvent.altKey, snapping);
-    if (!closesRing(ring.corners, pointer, options.radius)) return { point: this._snap.cornerAt(event, snapping, marked), closes: false };
+    if (!closesRing(ring.corners, pointer, options.radius)) return { point: this._snap.cornerAt(event.point, event.originalEvent.altKey, snapping, marked), closes: false };
     const first = ring.corners[0];
     this._snap.show(snapping, { sources: [{ kind: "corner", at: first }], points: [first], pointer, options, marker: marked ? first : undefined });
     return { point: first, closes: true };

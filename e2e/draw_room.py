@@ -1,4 +1,4 @@
-"""Smoke test: two rooms drawn and their shared wall moved, in a fresh Home Assistant's panel."""
+"""Smoke test: rooms drawn by mouse and finger, a shared wall moved, in a fresh Home Assistant."""
 
 import json
 import os
@@ -181,21 +181,118 @@ def move_shared_wall(page, panel, websocket):
     return drawn, pulled, pushed, both()
 
 
+def open_panel(page):
+    """Logs in and opens the panel on the Ground floor."""
+    # Proves the panel draws without map tiles.
+    page.route("**/api/map_tiles/**", lambda route: route.abort())
+    page.goto(f"{BASE_URL}/spatial")
+    page.get_by_role("textbox", name="Username").fill(USERNAME)
+    page.get_by_role("textbox", name="Password").fill(PASSWORD)
+    page.get_by_role("button", name="Log in").click()
+    panel = page.locator("spatial-panel")
+    panel.locator(".maplibregl-canvas").wait_for()
+    panel.get_by_role("button", name="Ground", exact=True).click()
+    return panel
+
+
+class Fingers:
+    """Touch events as a screen sends them; Playwright's own touchscreen only taps."""
+
+    def __init__(self, page):
+        self._page = page
+        self._cdp = page.context.new_cdp_session(page)
+        self._resting = ()
+
+    def rest(self, point):
+        """A finger that stays where it is, down until the next `up`."""
+        self._resting = (point,)
+        self._send("touchStart", self._resting)
+
+    def down(self, *points):
+        self._send("touchStart", (*self._resting, *points))
+
+    def slide(self, start, end, steps=10):
+        for step in range(1, steps + 1):
+            moving = tuple(a + (b - a) * step / steps for a, b in zip(start, end, strict=True))
+            self._send("touchMove", (*self._resting, moving))
+            self._page.wait_for_timeout(16)
+
+    def up(self):
+        self._resting = ()
+        self._send("touchEnd", [])
+
+    def _send(self, kind, points):
+        touches = [{"x": x, "y": y, "id": finger} for finger, (x, y) in enumerate(points)]
+        self._cdp.send("Input.dispatchTouchEvent", {"type": kind, "touchPoints": touches})
+
+
+def draw_by_touch(websocket, name):
+    """On a phone, four times from the same empty spot: a quick drag, a hold that a second finger
+    joins, a hold and drag, and after an undo one with a finger resting on the header; returns for
+    each how far the map moved and the features."""
+    with sync_playwright() as playwright:
+        context = playwright.chromium.launch().new_context(
+            viewport={"width": 390, "height": 844}, has_touch=True, is_mobile=True
+        )
+        page = context.new_page()
+        panel = open_panel(page)
+        panel.get_by_role("button", name=name, exact=True).click()
+        # Until the floor is framed.
+        page.wait_for_timeout(2000)
+        # Out far enough for empty floor beside the rooms.
+        panel.evaluate("(panel) => panel._map.jumpTo({ zoom: panel._map.getZoom() - 1 })")
+        fingers = Fingers(page)
+        box = panel.locator("#map").bounding_box()
+        start = (box["x"] + 60, box["y"] + box["height"] - 260)
+        end = (start[0] + 120, start[1] + 90)
+
+        def centre():
+            return panel.evaluate("(panel) => panel._map.getCenter().toArray()")
+
+        def gesture(hold_ms=0, second_finger=False, resting=False):
+            page.wait_for_timeout(1000)
+            before = centre()
+            if resting:
+                fingers.rest((box["x"] + box["width"] / 2, box["y"] / 2))
+            fingers.down(start)
+            if second_finger:
+                page.wait_for_timeout(100)
+                fingers.down(start, (start[0] + 150, start[1]))
+            page.wait_for_timeout(hold_ms)
+            fingers.slide(start, end)
+            # With the finger still down: a floor's last room makes the panel frame the house again.
+            moved = max(abs(now - then) for now, then in zip(centre(), before, strict=True))
+            fingers.up()
+            page.wait_for_timeout(1000)
+            return moved, features_named(websocket, name)
+
+        home, zoom = centre(), panel.evaluate("(panel) => panel._map.getZoom()")
+
+        def go_home():
+            panel.evaluate(
+                "(panel, [center, zoom]) => panel._map.jumpTo({ center, zoom })", [home, zoom]
+            )
+
+        quick = gesture()
+        # Back where it was, so the next two start on empty floor too.
+        go_home()
+        second, held = gesture(hold_ms=400, second_finger=True), gesture(hold_ms=350)
+        panel.get_by_role("button", name="Undo").click()
+        deadline = time.monotonic() + 10
+        while features_named(websocket, name) and time.monotonic() < deadline:
+            time.sleep(0.5)
+        assert not features_named(websocket, name), "Undo left the room"
+        go_home()
+        return quick, second, held, gesture(hold_ms=350, resting=True)
+
+
 def draw_rooms(websocket, kitchen_id):
     """Draws Kitchen, then Bedroom from 5 px right of Kitchen's top right corner without a click
     between, then moves their shared wall; returns Kitchen, Bedroom, Kitchen's neighbours then,
     and the areas of the wall moves."""
     with sync_playwright() as playwright:
         page = playwright.chromium.launch().new_page(viewport={"width": 1280, "height": 800})
-        # Proves the panel draws without map tiles.
-        page.route("**/api/map_tiles/**", lambda route: route.abort())
-        page.goto(f"{BASE_URL}/spatial")
-        page.get_by_role("textbox", name="Username").fill(USERNAME)
-        page.get_by_role("textbox", name="Password").fill(PASSWORD)
-        page.get_by_role("button", name="Log in").click()
-        panel = page.locator("spatial-panel")
-        panel.locator(".maplibregl-canvas").wait_for()
-        panel.get_by_role("button", name="Ground", exact=True).click()
+        panel = open_panel(page)
         # Without an outline the Building pill comes first.
         panel.get_by_role("button", name="Kitchen", exact=True).click()
         box = panel.locator("#map").bounding_box()
@@ -245,6 +342,20 @@ def main():
     print(f"PASS: shared wall pushed, Bedroom shrank to {pushed[1]} m2")
     assert undone == pulled, (pulled, undone)
     print(f"PASS: one Undo restored both rooms, {undone[0]} and {undone[1]} m2")
+
+    # Onboarding creates Living Room.
+    living = areas["Living Room"]["area_id"]
+    websocket.call("config/area_registry/update", area_id=living, floor_id=floor["floor_id"])
+    quick, second, held, resting = draw_by_touch(websocket, "Living Room")
+    assert quick[0] > 1e-6 and quick[1] == [], quick
+    print("PASS: a quick finger drag moved the map and saved nothing")
+    assert second[1] == [], second
+    print("PASS: a second finger during the hold saved nothing")
+    assert held[0] < 1e-9 and len(held[1]) == 1, held
+    held_m2 = held[1][0]["properties"]["area_m2"]
+    print(f"PASS: a finger held and dragged saved one room, {held_m2} m2, the map still")
+    assert resting[0] < 1e-9 and len(resting[1]) == 1, resting
+    print("PASS: with a finger resting on the header a hold and drag saved one room, the map still")
 
 
 if __name__ == "__main__":

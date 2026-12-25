@@ -109,11 +109,13 @@ test("a box apart from the room it adds to shows in the warning colour and saves
   await showFloor(panel);
   await activateKitchen(panel);
   const draftApart = () => (sources["spatial-draft"].data as Feature).properties?.apart;
-  handlers.mousedown(mouse(62, 20));
-  handlers.mousemove(mouse(90, 40));
+  // With Alt it starts where it was pressed, not on the wall.
+  const withAlt = (x: number, y: number) => ({ ...mouse(x, y), originalEvent: { button: 0, altKey: true } });
+  handlers.mousedown(withAlt(62, 20));
+  handlers.mousemove(withAlt(90, 40));
   await nextFrame();
   expect(draftApart()).toBe(true);
-  handlers.mouseup(mouse(90, 40));
+  handlers.mouseup(withAlt(90, 40));
   await vi.waitFor(() => expect(toasts).toEqual([{ message: "A room is one shape: draw against it" }]));
   expect(saves(connection)).toEqual([]);
   expect(buttonNamed(panel, "Undo")!.disabled).toBe(true);

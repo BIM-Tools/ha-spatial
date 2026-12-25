@@ -1,5 +1,7 @@
 // Screen geometry that handles, press zones and labels share, so none of them depends on another's rules.
 
+import { nearestOnSegment } from "./lattice";
+
 /** A point on the map view, in pixels from its top left. */
 export interface Pixel {
   x: number;
@@ -29,12 +31,10 @@ export interface ResizeTarget {
   index: number;
 }
 
-// Custom. The distance from `pixel` to the segment between `from` and `to`.
+// The distance from `pixel` to the segment between `from` and `to`.
 export const toSegment = (pixel: Pixel, from: Pixel, to: Pixel) => {
-  const [dx, dy] = [to.x - from.x, to.y - from.y];
-  const squared = dx * dx + dy * dy;
-  const along = squared ? Math.min(Math.max(((pixel.x - from.x) * dx + (pixel.y - from.y) * dy) / squared, 0), 1) : 0;
-  return Math.hypot(pixel.x - (from.x + along * dx), pixel.y - (from.y + along * dy));
+  const [x, y] = nearestOnSegment([pixel.x, pixel.y], [[from.x, from.y], [to.x, to.y]]);
+  return Math.hypot(pixel.x - x, pixel.y - y);
 };
 
 // Across an edge that runs along the screen, at 45 degrees down to the right, down the screen, and at 135 degrees.
@@ -74,3 +74,17 @@ export const screenShape = (corners: readonly Pixel[]): { sides: ScreenSide[]; b
     centre: { x: (left + right) / 2, y: (top + bottom) / 2 },
   };
 };
+
+/** Where a mouse or finger event of the page falls on the map. */
+export const pixelOn = (map: { getContainer(): Element }, { clientX, clientY }: { clientX: number; clientY: number }): Pixel => {
+  const box = map.getContainer().getBoundingClientRect();
+  return { x: clientX - box.left, y: clientY - box.top };
+};
+
+/** Whether the main pointer is a finger, as on a phone or a tablet: for what shows before any press. */
+export const coarsePointer = () => window.matchMedia("(pointer: coarse)").matches;
+
+const DRAG_MIN_PX = 5;
+
+/** Whether the pointer has moved far enough from its press to drag, not click. */
+export const leftPress = (press: Pixel, pixel: Pixel) => Math.hypot(pixel.x - press.x, pixel.y - press.y) >= DRAG_MIN_PX;

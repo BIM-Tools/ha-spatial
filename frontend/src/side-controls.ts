@@ -5,9 +5,8 @@ import type { Polygon, Position } from "geojson";
 import { type Map as MapLibreMap, Marker } from "maplibre-gl";
 import type { BoxInteraction } from "./box-interaction";
 import { isSmall, placeLabels } from "./draft-labels";
-import { type Pixel, type ResizeTarget, resizeCursor, type ScreenBox, type Size, screenShape, viewportOf } from "./screen";
+import { type ResizeTarget, coarsePointer, pixelOn, resizeCursor, type ScreenBox, type Size, screenShape, viewportOf } from "./screen";
 import { type SideHandle, axisSides, edgeLengths, isAxisRectangle, sideHandles, sideLabels } from "./plan";
-import { coarsePointer } from "./pointer-snap";
 import type { PlanFrame } from "./site-frame";
 import type { LatticeEdge, LatticePoint } from "./lattice";
 import { planPill, planPillHeld } from "./styles";
@@ -54,12 +53,6 @@ const gripStyle = (across: boolean) => `${planPill}; width: ${across ? 28 : 22}p
 // A control sits on the map, inside a Marker that would block focus; its presses, touches and keys stay
 // its own. Mouse moves and releases still reach the map, so a move dragged across a control goes on.
 const MAP_EVENTS = ["mousedown", "touchstart", "touchmove", "touchend", "click", "dblclick", "keydown"];
-
-// Where a DOM event on a Marker falls on the map.
-const pixelOn = (map: MapLibreMap, event: MouseEvent): Pixel => {
-  const box = map.getContainer().getBoundingClientRect();
-  return { x: event.clientX - box.left, y: event.clientY - box.top };
-};
 
 const latticeCorners = (frame: PlanFrame, rectangle: Polygon): LatticePoint[] => frame.ringsOf(rectangle)[0];
 
@@ -274,7 +267,7 @@ function sideHandle(
   button.addEventListener("pointerdown", (event) => {
     dragged = false;
     reveal();
-    if (event.button === 0 && interaction.pressSide(control.edge, pixelOn(map, event), event.altKey)) button.setPointerCapture?.(event.pointerId);
+    if (event.button === 0 && interaction.pressSide(control.edge, pixelOn(map, event), event.altKey, event.pointerType === "touch")) button.setPointerCapture?.(event.pointerId);
   });
   button.addEventListener("pointermove", (event) => interaction.dragTo(pixelOn(map, event), event.altKey));
   button.addEventListener("pointerup", (event) => {

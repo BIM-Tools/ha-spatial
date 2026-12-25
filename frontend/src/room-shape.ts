@@ -61,11 +61,18 @@ const fromGeometry = (geometry: Polygon | { type: "MultiPolygon"; coordinates: P
     .filter((rings) => areaOf([rings]) > NOISE);
 };
 
-// What is left of each shape once the cuts are taken out.
+const boxesOverlap = (one: Rings, other: Rings) => {
+  const [a, b] = [boundsOf(one[0]), boundsOf(other[0])];
+  return a.left < b.right && b.left < a.right && a.bottom < b.top && b.bottom < a.top;
+};
+
+// Custom. What is left of each shape once the cuts are taken out. Turf walks every cut it is handed, so those
+// whose box stays clear of the shape are left out first.
 export const subtract = (from: readonly Rings[], cuts: readonly Rings[]): Rings[] =>
-  cuts.length
-    ? from.flatMap((rings) => fromGeometry(difference({ type: "FeatureCollection", features: [rings, ...cuts].map(toFeature) })?.geometry))
-    : [...from];
+  from.flatMap((rings) => {
+    const near = cuts.filter((cut) => boxesOverlap(rings, cut));
+    return near.length ? fromGeometry(difference({ type: "FeatureCollection", features: [rings, ...near].map(toFeature) })?.geometry) : [rings];
+  });
 
 export const merge = (shapes: readonly Rings[]): Rings[] =>
   shapes.length > 1 ? fromGeometry(union({ type: "FeatureCollection", features: shapes.map(toFeature) })?.geometry) : [...shapes];

@@ -2,7 +2,7 @@
 
 import type { FeatureCollection } from "geojson";
 import type { GeoJSONSource, Map as MapLibreMap } from "maplibre-gl";
-import { type LatticeEdge, edgesOf, type LatticePoint } from "./lattice";
+import { type LatticeEdge, edgesOf, lengthOf, nearestOnSegment, type LatticePoint } from "./lattice";
 import type { LayerColours } from "./map-paint";
 import { EMPTY } from "./panel-state";
 import type { PlanFrame } from "./site-frame";
@@ -25,12 +25,9 @@ const pointAlong = ([from, to]: LatticeEdge, length: number, distance: number): 
 };
 
 // How far along the wall from its start the point nearest `point` lies, and how far `point` is from it.
-const projectOnto = (edge: LatticeEdge, length: number, point: LatticePoint) => {
-  const [from, to] = edge;
-  const projected = length ? ((point[0] - from[0]) * (to[0] - from[0]) + (point[1] - from[1]) * (to[1] - from[1])) / length : 0;
-  const along = Math.min(Math.max(projected, 0), length);
-  const [x, y] = pointAlong(edge, length, along);
-  return { along, distance: Math.hypot(point[0] - x, point[1] - y) };
+const projectOnto = (edge: LatticeEdge, point: LatticePoint) => {
+  const at = nearestOnSegment(point, edge);
+  return { along: lengthOf([edge[0], at]), distance: lengthOf([at, point]) };
 };
 
 /**
@@ -68,10 +65,10 @@ export function snapMarks(
     }
     const { edge } = source;
     if (ownEdges.some((ownEdge) => sameEdge(ownEdge, edge)) || !points.length) continue;
-    const length = Math.hypot(edge[1][0] - edge[0][0], edge[1][1] - edge[0][1]);
+    const length = lengthOf(edge);
     const toPointer = (point: LatticePoint) => Math.hypot(point[0] - pointer[0], point[1] - pointer[1]);
     const nearest = points
-      .map((point) => ({ point, ...projectOnto(edge, length, point) }))
+      .map((point) => ({ point, ...projectOnto(edge, point) }))
       .reduce((best, next) =>
         next.distance < best.distance || (next.distance === best.distance && toPointer(next.point) < toPointer(best.point)) ? next : best,
       );

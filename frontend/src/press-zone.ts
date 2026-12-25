@@ -48,9 +48,10 @@ export function zoneAt({ pixel, coarse, rooms, selected, addBand, project }: Zon
     });
 
   const room = selected === undefined ? undefined : rooms.get(selected);
-  if (selected !== undefined && room) {
-    const inside = isInside(room);
-    const walls = wallsOf(room);
+  // Read once: the move below asks the same of the selected room.
+  const inside = room !== undefined && isInside(room);
+  const walls = room && wallsOf(room);
+  if (selected !== undefined && walls) {
     const [nearest, ...others] = walls
       .filter(({ side, distance }) => isAlongAxis(side) && distance <= (inside ? reach.inside : reach.outside))
       .sort((one, two) => one.distance - two.distance)
@@ -65,8 +66,10 @@ export function zoneAt({ pixel, coarse, rooms, selected, addBand, project }: Zon
   }
 
   // Stored rooms may overlap; the selected one is then the one to move.
-  const areaId = room && isInside(room) ? selected : [...rooms].find(([, shape]) => isInside(shape))?.[0];
-  if (areaId === undefined || wallsOf(rooms.get(areaId)!).some(({ distance }) => distance <= DRAW_DEPTH)) return { kind: "draw" };
+  const areaId = inside ? selected : [...rooms].find(([id, shape]) => id !== selected && isInside(shape))?.[0];
+  if (areaId === undefined) return { kind: "draw" };
+  const nearby = areaId === selected ? walls! : wallsOf(rooms.get(areaId)!);
+  if (nearby.some(({ distance }) => distance <= DRAW_DEPTH)) return { kind: "draw" };
   return { kind: areaId === selected ? "move" : "pan", areaId };
 }
 

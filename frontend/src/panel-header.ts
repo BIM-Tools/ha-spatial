@@ -4,6 +4,7 @@ import { mdiArrowLeft, mdiArrowRight, mdiClose, mdiDotsVertical, mdiHelpCircleOu
 import { LitElement, css, html, nothing } from "lit";
 import manifest from "../../custom_components/spatial/manifest.json";
 import { shapeFill } from "./styles";
+import { coarsePointer } from "./screen";
 
 /** One entry of the header's overflow menu. */
 export interface MenuItem {
@@ -283,7 +284,7 @@ class SpatialPanelHeader extends LitElement {
         <ul>
           ${KEYS.map(([key, does]) => html`<li><kbd><span>${key}</span></kbd>${does}</li>`)}
         </ul>
-        ${window.matchMedia("(pointer: coarse)").matches ? nothing : html`<p class="hint">Hold Alt to place without snapping</p>`}
+        ${coarsePointer() ? nothing : html`<p class="hint">Hold Alt to place without snapping</p>`}
         <a class="docs" href=${manifest.documentation} target="_blank" rel="noreferrer">Documentation</a>
       </dialog>
     `;

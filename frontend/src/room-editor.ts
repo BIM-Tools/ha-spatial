@@ -6,7 +6,7 @@ import { html } from "lit";
 import type { GeoJSONSource, Map as MapLibreMap } from "maplibre-gl";
 import "./area-strip";
 import { type AreaEntry, BUILDING, firstToDraw, newAreaName, stripOrder } from "./areas";
-import { type ActiveRoom, BoxInteraction, type EditorSnapshot } from "./box-interaction";
+import { BoxInteraction, type EditorSnapshot } from "./box-interaction";
 import { floorPlanOf, lengthGesture } from "./drag-gesture";
 import { dropMessage } from "./drop-message";
 import { isResizable } from "./edge-drag";
@@ -18,7 +18,7 @@ import { EMPTY } from "./panel-state";
 import { type ChangeOrRefusal, isAxisRectangle, overallSize, reshapeChange, ringChange } from "./plan";
 import { type Outcome, applyGesture, isRefusal } from "./room-push";
 import type { ResizeTarget, ScreenBox } from "./screen";
-import { type SideControls, showSideControls } from "./side-controls";
+import { type SideControls, showSideControls, type SideRoom } from "./side-controls";
 import type { LatticePoint } from "./lattice";
 import type { PlanFrame } from "./site-frame";
 import { snapCandidatesFor } from "./snap";
@@ -219,7 +219,7 @@ export class RoomEditor {
         this._previewShapes(outcome && new Map([...outcome.shapes].map(([id, rings]) => [id, rings && frame.polygonOf(rings)]))),
       onStateChanged: () => this._host.requestUpdate(),
       onRefused: (refusal) => this._refuse(refusal),
-      onResize: (room, resized, frame) => this._resize(reshapeChange(frame, room.areaId, room.footprint, resized)),
+      onResize: (outline, resized, frame) => this._resize(reshapeChange(frame, BUILDING, outline, resized)),
       onResizing: (resizing) => this._resizing(resizing),
       onPickRoom: (areaId) => this._pickRoom(areaId),
       onRing: (corners, frame) => this._closeRing(corners, frame),
@@ -664,7 +664,7 @@ export class RoomEditor {
   }
 
   // A typed length is an exact stretch; the outline is no room, so it is stretched alone and pushes nothing.
-  private _typeLength({ areaId, footprint, frame }: ActiveRoom & { frame: PlanFrame }, edgeIndex: number, metres: number | undefined) {
+  private _typeLength({ areaId, footprint, frame }: SideRoom, edgeIndex: number, metres: number | undefined) {
     const units = Math.round((metres ?? 0) / frame.unitM);
     if (units < frame.unitsPerStep) return this._refuse("too_small");
     const floor = floorPlanOf(frame, this._order().map((area) => area.area_id), this._footprints, isUsCustomary(this._host.units()));
@@ -815,8 +815,7 @@ export class RoomEditor {
     }
     this._showHandles();
     this._showMapOutline();
-    // The hint and dot under a resting pointer speak of the plan as it was.
-    this._interaction?.clearHover();
+    this._interaction?.planChanged();
     this._host.showCursor();
   }
 

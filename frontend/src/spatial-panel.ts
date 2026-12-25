@@ -35,7 +35,6 @@ import "./floor-selector";
 import { mapCursor } from "./map-cursor";
 import "./map-stack";
 import { type MapPaint, layerColours, readMapPaint, repaint } from "./map-paint";
-import { coarsePointer } from "./pointer-snap";
 import { type ThemeState, darkModeOf, freeAreaPadding, mapBearing, styleUrl, withMapTilesToken, workerUrl } from "./map-view";
 import { type AlignFields, type TileBuildings, alignFields, nearestBuilding, reachesUnreadTiles, wallAt } from "./outline";
 import "./panel-header";
@@ -45,6 +44,7 @@ import { EMPTY, PanelState, alignPlace } from "./panel-state";
 import { mapOutline } from "./plan";
 import type { PlanFrame } from "./site-frame";
 import { BUILDING } from "./areas";
+import { coarsePointer } from "./screen";
 import { RoomEditor, type Toast } from "./room-editor";
 import { type AreaInfo, RoomLabels, roomLabelStyles } from "./room-labels";
 import { type ColourBy, type RoomHass, type RoomValue, roomValues } from "./room-values";
@@ -205,9 +205,17 @@ class SpatialPanel extends LitElement {
       min-height: 0;
       overflow: hidden;
     }
+    /* A held finger draws on the plan, so it must not select text or open the system's menu. */
     #map {
       position: absolute;
       inset: 0;
+      -webkit-touch-callout: none;
+      -webkit-user-select: none;
+      user-select: none;
+    }
+    #map input {
+      -webkit-user-select: text;
+      user-select: text;
     }
     /* Floors left, tools right; when both do not fit, the tools move to a row below. */
     .top {

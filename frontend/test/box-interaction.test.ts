@@ -4,7 +4,7 @@
 import type { Feature, FeatureCollection, Point, Polygon, Position } from "geojson";
 import type { Map as MapLibreMap } from "maplibre-gl";
 import { afterEach, expect, test, vi } from "vitest";
-import { EMPTY, fakeMapLibre, handlers, layers, liveMarkers, nextFrame, resetFakes, SITE, sources, unprojectPixel } from "./panel-harness";
+import { dragPan, EMPTY, fakeMapLibre, handlers, jumpTo, layers, liveMarkers, nextFrame, resetFakes, SITE, sources, unprojectPixel } from "./panel-harness";
 import { FRAME, pixelBox } from "./room-editor-fixture";
 import { siteFrameData } from "./site-frame-fixture";
 import { METRIC_UNITS } from "./units-fixture";
@@ -31,8 +31,10 @@ const NAMES: Record<string, string> = { "0": "Kitchen", "1": "Living room", hall
 
 // The neighbours are rooms by their index, and snap candidates; "hall" is the next room to draw.
 const mountInteraction = (
-  { neighbours = [] as Polygon[], frame = () => FRAME as PlanFrame | undefined, ...state }: Partial<EditorSnapshot> & {
+  { neighbours = [] as Polygon[], frame = () => FRAME as PlanFrame | undefined, isSaving = () => false, nextUp, ...state }: Partial<EditorSnapshot> & {
     neighbours?: Polygon[];
+    isSaving?: () => boolean;
+    nextUp?: () => string;
     frame?: () => PlanFrame | undefined;
   } = {},
 ) => {
@@ -52,7 +54,7 @@ const mountInteraction = (
     snapshot: () => ({
       aligning: false,
       floorPicked: true,
-      saving: false,
+      saving: isSaving(),
       selected: undefined,
       addBand: false,
       next: "hall",
@@ -65,6 +67,7 @@ const mountInteraction = (
       outlineByCorners: false,
       nameOf: (areaId: string) => NAMES[areaId] ?? areaId,
       ...state,
+      ...(nextUp && { next: nextUp() }),
     }),
     onRing: vi.fn(() => true),
   });
@@ -105,6 +108,40 @@ const hoverAt = async (x: number, y: number, altKey = false) => {
 // A point snapped onto a neighbour's corner lights the two walls that meet there, and the corner.
 const CORNER_SNAP = ["LineString", "LineString", "Point"];
 const boxCorners = (box: Polygon, frame = FRAME) => box.coordinates[0].map((corner) => frame.toLattice(corner));
+// What the browser says made the latest pointer event, as before the mouse events a tap leaves behind.
+const pointerOf = (pointerType: string) => window.dispatchEvent(new PointerEvent("pointermove", { pointerType }));
+const finger = (x: number, y: number, target: Element = document.body) => ({ clientX: x, clientY: y, target });
+// A finger on the header, outside the map.
+const resting = finger(220, -200, document.createElement("header"));
+// A finger's touch event as MapLibre makes it: `others` are the other fingers down on the page, and its point is
+// the mean of them all.
+const touch = (x: number, y: number, others: ReturnType<typeof finger>[] = [], lifted = false) => {
+  const own = finger(x, y);
+  const touches = lifted ? others : [own, ...others];
+  const points = (lifted ? [own] : touches).map(({ clientX, clientY }) => ({ x: clientX, y: clientY }));
+  const mean = (axis: "x" | "y") => points.reduce((sum, point) => sum + point[axis], 0) / points.length;
+  const [lng, lat] = unprojectPixel([mean("x"), mean("y")], 300);
+  return {
+    point: { x: mean("x"), y: mean("y") },
+    points,
+    lngLat: { lng, lat },
+    originalEvent: { altKey: false, touches, changedTouches: [own], preventDefault: vi.fn() },
+    preventDefault: vi.fn(),
+  };
+};
+const slide = (x: number, y: number, others?: ReturnType<typeof finger>[]) => handlers.touchmove(touch(x, y, others));
+const lift = (x: number, y: number, others?: ReturnType<typeof finger>[]) => {
+  const end = touch(x, y, others, true);
+  handlers.touchend(end);
+  return end.originalEvent.preventDefault;
+};
+// A finger down and, held still long enough, what it holds.
+const holdAt = (x: number, y: number) => {
+  handlers.touchstart(touch(x, y));
+  vi.advanceTimersByTime(300);
+};
+const holdLabel = () => document.querySelector<HTMLElement>("[data-hold-label]")?.textContent;
+const holdRing = () => document.querySelector("[data-hold-ring]");
 const pointer = (coarse: boolean) =>
   vi.spyOn(window, "matchMedia").mockImplementation(
     (media: string) =>
@@ -194,14 +231,18 @@ test("the hint goes on the press, with a button held, over a control, for a fing
   await move({ buttons: 1 });
   await shown();
   await move({ target: document.createElement("button") });
-  pointer(true);
+  await shown();
+  // A finger's touch takes the hint off the map, and the mouse events a tap leaves behind bring none back.
+  handlers.mouseout();
+  pointerOf("touch");
   await move({});
-  vi.restoreAllMocks();
+  pointerOf("mouse");
+  await shown();
 });
 
 test.each<[string, boolean, () => void]>([
   ["a press while a save runs", true, () => handlers.mousedown(pointEvent(25, 25))],
-  ["a press on a length chip", false, () => mounted!.pressSide(1, { x: 50, y: 25 }, false)],
+  ["a press on a length chip", false, () => mounted!.pressSide(1, { x: 50, y: 25 }, false, false)],
 ])("the hint goes with %s that falls in the frame of a hover", async (_name, saving, press) => {
   mountInteraction({ neighbours: [NEIGHBOUR], selected: "0", saving });
   await hoverAt(25, 25);
@@ -370,16 +411,15 @@ test("a middle button drag pans the map and draws nothing", () => {
   expect(onDrop).not.toHaveBeenCalled();
 });
 
-test("the radius is 12 px on a coarse pointer and 8 px on a fine one", async () => {
-  const query = pointer(false);
-  mountInteraction({ neighbours: [NEIGHBOUR] });
+test("a mouse on a coarse device keeps mouse zones and the mouse snap radius", async () => {
+  pointer(true);
+  mountInteraction({ selected: "0", neighbours: [NEIGHBOUR], addBand: true });
+  // 15 px right of the wall: past the mouse's add band, inside a finger's grip.
+  await hoverAt(65, 25);
+  expect(mounted!.cursor).toBe("crosshair");
   // 10 px from the neighbour's corner and from the lines through its corners.
   await hoverAt(60, 10);
   expect(highlighted()).toEqual([]);
-  query.mockRestore();
-  pointer(true);
-  await hoverAt(60, 10);
-  expect(highlightedTypes()).toEqual(CORNER_SNAP);
   vi.restoreAllMocks();
 });
 
@@ -513,4 +553,312 @@ test("a window blur lets go of Space, so the next drag draws", () => {
   handlers.mousemove(pointEvent(140, 40));
   handlers.mouseup(pointEvent(140, 40));
   expect(onDrop).toHaveBeenCalledTimes(1);
+});
+
+test("a finger held 300 ms draws: a ring fills, the next room's name stands over it, and the map stays", () => {
+  vi.useFakeTimers();
+  const { onDrop, onPickRoom } = mountInteraction();
+  handlers.touchstart(touch(100, 0));
+  expect(holdRing()).not.toBeNull();
+  expect(startDot()).toHaveLength(1);
+  vi.advanceTimersByTime(299);
+  expect([holdLabel(), dragPan.isEnabled()]).toEqual([undefined, true]);
+  vi.advanceTimersByTime(1);
+  expect([holdLabel(), dragPan.isEnabled()]).toEqual(["Hall", false]);
+  slide(140, 40);
+  expect([holdLabel(), holdRing()]).toEqual([undefined, null]);
+  // The finger's last event leaves no mouse events or click behind.
+  expect(lift(140, 40)).toHaveBeenCalled();
+  handlers.click(pointEvent(140, 40));
+  expect(drawn({ onDrop })).toContainEqual(cornerAt(140, 40));
+  expect(onPickRoom).not.toHaveBeenCalled();
+  expect(dragPan.isEnabled()).toBe(true);
+});
+
+test("a finger held still and lifted draws nothing and picks nothing", () => {
+  vi.useFakeTimers();
+  const { onDrop, onPickRoom } = mountInteraction();
+  holdAt(100, 0);
+  expect(lift(100, 0)).toHaveBeenCalled();
+  handlers.click(pointEvent(100, 0));
+  expect(onDrop).not.toHaveBeenCalled();
+  expect(onPickRoom).not.toHaveBeenCalled();
+  expect([holdLabel(), dragPan.isEnabled()]).toEqual([undefined, true]);
+});
+
+test.each<[string, number, number]>([
+  ["more than 8 px pans the map", 109, 0],
+  ["8 px still holds", 108, 1],
+])("a finger that moves %s before 300 ms", (_name, x, drops) => {
+  vi.useFakeTimers();
+  const { onDrop } = mountInteraction();
+  handlers.touchstart(touch(100, 0));
+  slide(x, 0);
+  vi.advanceTimersByTime(300);
+  expect([dragPan.isEnabled(), holdRing() === null]).toEqual(drops ? [false, false] : [true, true]);
+  slide(160, 50);
+  lift(160, 50);
+  expect(onDrop).toHaveBeenCalledTimes(drops);
+});
+
+test("a tap draws nothing, leaves the map its finger and keeps its click", () => {
+  vi.useFakeTimers();
+  const { onDrop, onPickRoom } = mountInteraction();
+  handlers.touchstart(touch(100, 0));
+  vi.advanceTimersByTime(50);
+  expect(lift(100, 0)).not.toHaveBeenCalled();
+  vi.advanceTimersByTime(300);
+  expect([dragPan.isEnabled(), holdRing(), startDot()]).toEqual([true, null, []]);
+  expect(onDrop).not.toHaveBeenCalled();
+  handlers.click(pointEvent(100, 0));
+  expect(onPickRoom).toHaveBeenCalledTimes(1);
+});
+
+test("a second finger during the hold draws nothing and leaves the map its fingers", () => {
+  vi.useFakeTimers();
+  const { onDrop } = mountInteraction();
+  handlers.touchstart(touch(100, 0));
+  handlers.touchstart(touch(120, 0, [finger(100, 0)]));
+  vi.advanceTimersByTime(300);
+  lift(120, 0, [finger(100, 0)]);
+  expect(lift(100, 0)).not.toHaveBeenCalled();
+  expect([dragPan.isEnabled(), holdRing(), startDot()]).toEqual([true, null, []]);
+  expect(onDrop).not.toHaveBeenCalled();
+});
+
+test.each<[string, () => void]>([
+  ["a second finger", () => handlers.touchstart(touch(120, 0, [finger(100, 0)]))],
+  ["a cancelled touch", () => handlers.touchcancel(touch(140, 40))],
+  ["a window blur", () => window.dispatchEvent(new Event("blur"))],
+  ["Escape", () => window.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape" }))],
+  ["a floor change", () => mounted!.modeChanged()],
+  // A side control keeps its touches from the map, so only its press tells.
+  ["a second finger on a side control", () => mounted!.pressSide(1, { x: 50, y: 25 }, false, true)],
+])("%s during a finger's drag shows the stored shapes and saves nothing", (name, cancel) => {
+  vi.useFakeTimers();
+  const { onDrop, onPreview } = mountInteraction({ selected: "0", neighbours: [NEIGHBOUR] });
+  holdAt(100, 0);
+  slide(140, 40);
+  vi.advanceTimersByTime(20);
+  cancel();
+  expect(onPreview).toHaveBeenLastCalledWith(undefined, FRAME);
+  // The finger is still down: the map takes it only once it has lifted.
+  expect(dragPan.isEnabled()).toBe(name === "a cancelled touch");
+  slide(150, 50);
+  lift(150, 50);
+  expect(onDrop).not.toHaveBeenCalled();
+  expect(dragPan.isEnabled()).toBe(true);
+});
+
+test("a finger on a handle of the selected room drags at once", () => {
+  const { onDrop } = mountInteraction({ selected: "0", neighbours: [NEIGHBOUR] });
+  // 15 px outside its right wall: a finger's grip, a mouse's empty floor.
+  const press = touch(65, 25);
+  handlers.touchstart(press);
+  expect(press.preventDefault).toHaveBeenCalled();
+  expect(dragPan.isEnabled()).toBe(false);
+  slide(85, 25);
+  lift(85, 25);
+  expect(onDrop).toHaveBeenCalledTimes(1);
+  expect(dragPan.isEnabled()).toBe(true);
+});
+
+test("a finger grabs a corner of the outline 20 px away, at once", () => {
+  const { onResize } = mountInteraction({ selected: BUILDING, footprints: new Map([[BUILDING, NEIGHBOUR]]) });
+  const press = touch(70, 0);
+  handlers.touchstart(press);
+  expect(press.preventDefault).toHaveBeenCalled();
+  slide(90, -20);
+  lift(90, -20);
+  expect(onResize).toHaveBeenCalledTimes(1);
+});
+
+test("a finger inside a room that is not selected holds nothing, so it pans and a tap selects", () => {
+  vi.useFakeTimers();
+  mountInteraction({ neighbours: [NEIGHBOUR] });
+  holdAt(25, 25);
+  expect([dragPan.isEnabled(), holdRing()]).toEqual([true, null]);
+});
+
+test("a hold during a save waits, then drags from where it was held", () => {
+  vi.useFakeTimers();
+  let saving = true;
+  const { onDrop } = mountInteraction({ isSaving: () => saving });
+  holdAt(100, 0);
+  expect([holdLabel(), dragPan.isEnabled()]).toEqual([undefined, false]);
+  slide(140, 40);
+  saving = false;
+  mounted!.resume();
+  lift(140, 40);
+  expect(drawn({ onDrop })).toContainEqual(cornerAt(100, 0));
+});
+
+test.each<[string, number]>([
+  ["while the hold runs", 100],
+  ["after the hold", 300],
+])("a save that ends %s leaves the finger its ring and dot, and the drag its label", (_name, after) => {
+  vi.useFakeTimers();
+  let saving = true;
+  let next = "1";
+  const { onDrop } = mountInteraction({ isSaving: () => saving, nextUp: () => next });
+  handlers.touchstart(touch(100, 0));
+  vi.advanceTimersByTime(after);
+  // What the save does as it ends: the next room has moved on, and the hint of the old plan goes.
+  [saving, next] = [false, "hall"];
+  mounted!.planChanged();
+  mounted!.resume();
+  expect([holdRing() === null, startDot()]).toEqual([false, [cornerAt(100, 0)]]);
+  vi.advanceTimersByTime(300);
+  expect([holdLabel(), holdRing() === null, startDot()]).toEqual(["Hall", false, [cornerAt(100, 0)]]);
+  slide(140, 40);
+  lift(140, 40);
+  expect(drawn({ onDrop })).toContainEqual(cornerAt(100, 0));
+});
+
+test("a box starts at the dot, also when the finger crept during the hold", () => {
+  vi.useFakeTimers();
+  const { onDrop } = mountInteraction();
+  handlers.touchstart(touch(100, 0));
+  slide(107, 0);
+  vi.advanceTimersByTime(300);
+  expect(startDot()).toEqual([cornerAt(100, 0)]);
+  slide(140, 40);
+  lift(140, 40);
+  expect(drawn({ onDrop })).toContainEqual(cornerAt(100, 0));
+});
+
+test("a room removed while a finger is held on it starts nothing and gives the map its pan", () => {
+  vi.useFakeTimers();
+  const footprints = new Map([["0", NEIGHBOUR]]);
+  const { onDrop, onPreview } = mountInteraction({ selected: "0", floorAreaIds: ["0"], footprints });
+  handlers.touchstart(touch(25, 25));
+  footprints.delete("0");
+  vi.advanceTimersByTime(300);
+  slide(60, 60);
+  lift(60, 60);
+  expect([mounted!.holding, holdRing(), dragPan.isEnabled()]).toEqual([false, null, true]);
+  expect(onPreview).not.toHaveBeenCalled();
+  expect(onDrop).not.toHaveBeenCalled();
+});
+
+test("lifting a finger that edited leaves the camera alone", () => {
+  vi.useFakeTimers();
+  mountInteraction();
+  holdAt(100, 0);
+  jumpTo.mockClear();
+  lift(100, 0);
+  expect(jumpTo).not.toHaveBeenCalled();
+});
+
+test("lifting the drawing finger drops it, also with another finger resting off the map", () => {
+  vi.useFakeTimers();
+  const { onDrop } = mountInteraction();
+  holdAt(100, 0);
+  slide(140, 40);
+  lift(140, 40, [resting]);
+  expect(onDrop).toHaveBeenCalledTimes(1);
+  expect(dragPan.isEnabled()).toBe(true);
+});
+
+test("a finger on the header stops no hold, moves no drag and keeps no pan off", () => {
+  vi.useFakeTimers();
+  const { onDrop } = mountInteraction();
+  handlers.touchstart(touch(100, 0, [resting]));
+  vi.advanceTimersByTime(300);
+  expect([holdLabel(), dragPan.isEnabled()]).toEqual(["Hall", false]);
+  slide(140, 40, [resting]);
+  lift(140, 40, [resting]);
+  expect(drawn({ onDrop })).toContainEqual(cornerAt(100, 0));
+  expect(drawn({ onDrop })).toContainEqual(cornerAt(140, 40));
+  holdAt(100, 0);
+  window.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape" }));
+  lift(100, 0, [resting]);
+  expect(dragPan.isEnabled()).toBe(true);
+});
+
+test("a second finger anywhere on the map makes it a pinch", () => {
+  vi.useFakeTimers();
+  mountInteraction();
+  handlers.touchstart(touch(100, 0));
+  const label = document.body.appendChild(document.createElement("div"));
+  handlers.touchstart(touch(120, 0, [finger(100, 0, label)]));
+  vi.advanceTimersByTime(300);
+  expect([dragPan.isEnabled(), holdRing()]).toEqual([true, null]);
+  label.remove();
+});
+
+test("a second finger on a side control while the hold runs cancels it and starts nothing", () => {
+  vi.useFakeTimers();
+  const { onDrop } = mountInteraction({ selected: "0", neighbours: [NEIGHBOUR] });
+  handlers.touchstart(touch(25, 25));
+  expect(mounted!.pressSide(1, { x: 50, y: 25 }, false, true)).toBe(false);
+  vi.advanceTimersByTime(300);
+  expect([mounted!.holding, holdRing(), dragPan.isEnabled()]).toEqual([false, null, true]);
+  slide(60, 25);
+  lift(60, 25);
+  expect(onDrop).not.toHaveBeenCalled();
+});
+
+test("a pen is a mouse on the map", () => {
+  const { onDrop } = mountInteraction();
+  pointerOf("pen");
+  handlers.mousedown(pointEvent(100, 0));
+  handlers.mousemove(pointEvent(140, 40));
+  handlers.mouseup(pointEvent(140, 40));
+  expect(onDrop).toHaveBeenCalledTimes(1);
+});
+
+test.each<[string, () => void]>([
+  [
+    "on the map",
+    () => {
+      holdAt(50, 25);
+      slide(70, 25);
+    },
+  ],
+  [
+    "on a side control",
+    () => {
+      mounted!.pressSide(1, { x: 50, y: 25 }, false, true);
+      mounted!.dragTo({ x: 72, y: 25 }, false);
+    },
+  ],
+])("a mouse moved while a finger drags %s does not take the drag over", (_name, dragByFinger) => {
+  vi.useFakeTimers();
+  const { onDrop } = mountInteraction({ selected: "0", neighbours: [NEIGHBOUR] });
+  dragByFinger();
+  pointerOf("mouse");
+  handlers.mousedown(pointEvent(200, 200));
+  handlers.mousemove(pointEvent(300, 25));
+  handlers.mouseup(pointEvent(300, 25));
+  window.dispatchEvent(new MouseEvent("mouseup", { button: 0 }));
+  expect(onDrop).not.toHaveBeenCalled();
+  expect(mounted!.holding).toBe(true);
+  mounted!.release({ x: 72, y: 25 }, false);
+  expect(boxCorners(FRAME.polygonOf(onDrop.mock.calls[0][0].shapes.get("0")!))).toContainEqual(cornerAt(72, 0));
+});
+
+test("an add box starts on its room's wall, and the dot shows that before the press; Alt leaves a gap", async () => {
+  const { onDrop, onRefused } = mountInteraction({ selected: "0", neighbours: [NEIGHBOUR], addBand: true });
+  // 11 px right of the wall: in the add band, past the snap radius.
+  await hoverAt(61, 25);
+  expect(startDot()).toEqual([cornerAt(50, 25)]);
+  await hoverAt(61, 25, true);
+  expect(startDot()).toEqual([cornerAt(61, 25)]);
+  handlers.mousedown(pointEvent(61, 25));
+  handlers.mousemove(pointEvent(90, 40));
+  handlers.mouseup(pointEvent(90, 40));
+  expect(onDrop).toHaveBeenCalledTimes(1);
+  handlers.mousedown(pointEvent(61, 25, 0, true));
+  handlers.mousemove(pointEvent(90, 40, 0, true));
+  handlers.mouseup(pointEvent(90, 40, 0, true));
+  expect(onRefused).toHaveBeenCalledWith("apart");
+});
+
+test("a finger snaps from 12 px, further than a mouse", () => {
+  vi.useFakeTimers();
+  mountInteraction({ neighbours: [NEIGHBOUR] });
+  // 11 px from the neighbour's top right corner, and from the line through its top side.
+  holdAt(61, 0);
+  expect(startDot()).toEqual([cornerAt(50, 0)]);
 });

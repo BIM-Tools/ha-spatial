@@ -191,7 +191,6 @@ const gapsOf = (neighbours: readonly Rings[], vacated: readonly MovedSide[]): Ou
 
 // Custom. The neighbour gets the vacated strip along the stretch of wall it shares with the side.
 function pulled(plan: FloorPlan, rings: Rings, was: Rings, dragged: Rings, vacated: readonly MovedSide[]): Rings[] {
-  const inside = isInside(rings, plan.outline);
   const gains = vacated.flatMap(({ side, to }) => {
     const others = vacated.filter((other) => other.side !== side).map((other) => stripOf(other.side, other.to, ...spanOf(other.side)));
     return sharedSpans(rings, side).flatMap(([start, end]) =>
@@ -199,9 +198,11 @@ function pulled(plan: FloorPlan, rings: Rings, was: Rings, dragged: Rings, vacat
       subtract([stripOf(side, to, start, end)], others),
     );
   });
+  // Before the outline is asked about, which most rooms need not be.
+  if (!gains.length) return [];
   // A strip can reach past a slanted wall of the dragged room; only floor that room had is vacated.
   const hadFloor = subtract(gains, subtract(gains, [was]));
-  return subtract(clip(hadFloor, plan.outline, inside), [dragged]);
+  return subtract(clip(hadFloor, plan.outline, isInside(rings, plan.outline)), [dragged]);
 }
 
 // Custom. The nearest lattice point, on the given side of the outline.

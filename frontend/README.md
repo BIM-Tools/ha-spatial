@@ -50,9 +50,11 @@ licence of every bundled package (listed in that workflow) and creates the relea
 | `src/onboarding.ts` | `nextStep`: the guide line's one step and its lit control, derived from the plan every time |
 | `src/room-editor.ts` | The space editor controller: the area strip, what the guide reads of the plan, the map's outline offered to the Building, undo and redo, saving each action, area creation and rename |
 | `src/side-controls.ts` | A length on the sides of the selected shape: dragged it stretches the side, tapped it opens the length field; on touch also a grip |
-| `src/box-interaction.ts` | Mouse and keys on the map turned into drags of rooms, outline handles and room picks |
+| `src/box-interaction.ts` | Mouse, fingers and keys on the map turned into drags of rooms and room picks |
+| `src/touch-press.ts` | Which finger pans or pinches the map and which one edits |
+| `src/outline-resize.ts` | The drag of a corner or edge of the outline |
 | `src/drag-preview.ts` | What a drag or a ring of corners shows before it is saved: the shape, what it changes beside it, lengths and chips |
-| `src/pointer-hint.ts` | The hint beside the pointer |
+| `src/pointer-hint.ts` | The hint beside a mouse, and the ring and label of a held finger |
 | `src/screen.ts` | Screen geometry shared by handles, press zones and labels |
 | `src/pointer-snap.ts` | The pointer in lattice units, what it can snap to, and the marks that show it |
 | `src/corner-ring.ts` | The outline drawn corner by corner |
@@ -96,8 +98,12 @@ licence of every bundled package (listed in that workflow) and creates the relea
 - Plan geometry (boxes, side lengths, resizing, moving) works on lattice integers in the site frame
   that `spatial/site` publishes, rebuilt on every site load, so a unit system change reaches the
   next gesture; turf finds the wall bearing and joins a box to a footprint.
+- A finger pans, except on a handle, where it drags at once, and after a hold of 300 ms, which
+  draws, moves or adds. More than 8 px of movement before that is a pan; a second finger on the map
+  takes the drag back. MapLibre's touch points count every finger on the page, so `touch-press.ts`
+  reads the browser's own.
 - A press on the selected outline (`isResizable`) is hit-tested on its projected corners, then its
-  edges, within the snap radius, so it follows the outline on a turned map. A corner of a rectangle
+  edges, within the snap radius or 22 px of a finger, so it follows the outline on a turned map. A corner of a rectangle
   takes its two walls along. An outline corner snaps as a drawn corner and to the axis lines
   through the outline's corners that stay; a ring that would cross itself or get a side under one
   grid step shows in the warning colour and is refused on release with `reshapeChange` in
