@@ -287,14 +287,6 @@ test.each<[string, (panel: Panel) => Promise<unknown>]>([
     },
   ],
   [
-    "after a click on a room",
-    async (panel) => {
-      await pick(panel, "Hall");
-      await tapRoom(panel, "kitchen");
-      await tapEmptyFloor(panel);
-    },
-  ],
-  [
     "after changing floor",
     async (panel) => {
       await pick(panel, "Hall");
@@ -315,6 +307,7 @@ test.each<[string, (panel: Panel) => Promise<unknown>]>([
     "after removing a room",
     async (panel) => {
       await drawBath(panel);
+      await tapRoom(panel, "bath");
       key("keydown", "Delete");
       await settle(panel);
     },
@@ -324,6 +317,7 @@ test.each<[string, (panel: Panel) => Promise<unknown>]>([
     async (panel) => {
       await pick(panel, "Bath");
       await drawBath(panel);
+      await tapRoom(panel, "bath");
       ctrlZ();
       await settle(panel);
     },

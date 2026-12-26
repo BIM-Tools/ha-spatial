@@ -559,6 +559,7 @@ export class RoomEditor {
       this._checkingLength = false;
       this._host.startedOver();
       this._pickedNext = undefined;
+      this._clickedRoom = undefined;
       this._select(undefined);
       this._toastWithUndo("Started over", change);
     });
