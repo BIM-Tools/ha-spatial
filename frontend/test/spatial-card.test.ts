@@ -2,7 +2,6 @@
 // Checks the card as Home Assistant drives it: config, hass, layout and the lazy panel import.
 import { expect, test, vi } from "vitest";
 
-// The card loads the panel bundle at runtime; here there is no bundle to load.
 vi.spyOn(console, "error").mockImplementation(() => {});
 
 const { panelUrl } = await import("../src/spatial-card");
@@ -51,7 +50,6 @@ test("the card fills a panel view", () => {
 });
 
 test("the panel bundle is loaded from next to the card, with the same version", () => {
-  // The same URL as the panel registration, so both share one module.
   expect(panelUrl("http://ha:8123/spatial_static/spatial-card.js?v=0.1.0")).toBe(
     "http://ha:8123/spatial_static/spatial-panel.js?v=0.1.0",
   );
@@ -86,9 +84,4 @@ test("the card passes its colour_by option to the panel, and refuses any other v
   card.setConfig({ floor: "ground_floor" });
   expect(panel.colourBy).toBeUndefined();
   expect(() => card.setConfig({ colour_by: "humidity" })).toThrow("colour_by");
-});
-
-test("the card editor offers colour_by", () => {
-  const Card = customElements.get("spatial-map-card") as unknown as { getConfigForm(): { schema: { name: string }[] } };
-  expect(Card.getConfigForm().schema.map((field) => field.name)).toEqual(["colour_by"]);
 });

@@ -8,17 +8,14 @@ from custom_components.spatial.const import METRIC_GRID
 from custom_components.spatial.coordinator import change_refusal, floors_above, occupied_floor_ids
 from custom_components.spatial.geometry import Ring
 
-# Metres to units of the metric lattice (2.5 cm).
-UNITS_PER_M = 40
+LATTICE_UNITS_PER_M = 40
 
 
 def ring(*corners: tuple[float, float]) -> Ring:
-    """Return the corners of a ring given in metres, in metric lattice units."""
-    return [(round(x * UNITS_PER_M), round(y * UNITS_PER_M)) for x, y in corners]
+    return [(round(x * LATTICE_UNITS_PER_M), round(y * LATTICE_UNITS_PER_M)) for x, y in corners]
 
 
 def box(x0: float, y0: float, x1: float, y1: float) -> list[Ring]:
-    """Return a rectangle given in metres as a polygon on the metric lattice."""
     return [ring((x0, y0), (x1, y0), (x1, y1), (x0, y1))]
 
 
@@ -27,7 +24,6 @@ SPIKE = [ring((1, 1), (5, 1), (1, 4.9))]
 
 
 def problem(**change: Any) -> tuple[str, str] | None:
-    """Return change_refusal for a change, with nothing stored, written or overridden by default."""
     arguments: dict[str, Any] = {
         "stored": {},
         "written": {},
@@ -59,7 +55,6 @@ def problem(**change: Any) -> tuple[str, str] | None:
     ],
 )
 def test_invalid_rings_are_named(change: dict[str, Any], expected: str) -> None:
-    """Test a footprint or outline written that fails on the lattice is named in the message."""
     assert problem(**change) == (
         "invalid_format",
         f"A corner must be between 45 and 315 degrees ({expected})",
@@ -76,7 +71,6 @@ def test_invalid_rings_are_named(change: dict[str, Any], expected: str) -> None:
     ids=["stored_room", "outline_not_written", "removal"],
 )
 def test_only_rings_written_are_validated(change: dict[str, Any]) -> None:
-    """Test stored footprints, an outline left as it is and removals are not validated again."""
     assert problem(**change) is None
 
 
@@ -102,7 +96,6 @@ def test_only_rings_written_are_validated(change: dict[str, Any]) -> None:
     ],
 )
 def test_rooms_may_not_cross_the_outline(room: list[Ring], accepted: bool) -> None:
-    """Test a room lies inside or outside the outline, touching allowed, never across it."""
     result = problem(written={"garden": room, "hall": box(0, 5, 2, 7)}, outline=OUTLINE)
     assert result == (
         None if accepted else ("outside_outline", "Beyond the building outline: garden")
@@ -139,7 +132,6 @@ CUT_HALL = {
 def test_outline_and_frame_changes_check_every_room(
     change: dict[str, Any], beyond: str | None
 ) -> None:
-    """Test all rooms are checked when the outline or frame changes, else only the rooms written."""
     expected = ("outside_outline", f"Beyond the building outline: {beyond}") if beyond else None
     assert problem(**change) == expected
 
@@ -163,13 +155,11 @@ def test_outline_and_frame_changes_check_every_room(
     ids=["two_half_walls", "wider", "facade_walls", "marked_off_the_facade", "sorted"],
 )
 def test_rooms_written_keep_a_net_area(change: dict[str, Any], empty: str | None) -> None:
-    """Test a room written no wider than its half walls is refused, insets per its facade."""
     expected = ("invalid_format", f"No net area: {empty}") if empty else None
     assert problem(**change) == expected
 
 
 def test_crossing_is_reported_before_net_area() -> None:
-    """Test a change both across the outline and without net area names the crossing."""
     written = {"garden": box(8, 0, 14, 3), "hall": box(0, 0, 4, 0.1)}
     assert problem(written=written, outline=OUTLINE) == (
         "outside_outline",
@@ -199,7 +189,6 @@ LEVELS: dict[str, int | None] = {
     ids=["by_level_then_id", "higher_only", "top", "without_level", "unknown", "no_floor"],
 )
 def test_floors_above(floor_id: str | None, above: list[str]) -> None:
-    """Test only floors with a higher level are above, lowest first, never a level-less one."""
     assert floors_above(floor_id, LEVELS) == above
 
 
@@ -215,5 +204,4 @@ def test_floors_above(floor_id: str | None, above: list[str]) -> None:
     ids=["own_floor", "floors_up", "beyond_the_remaining_floors", "without_level", "site_level"],
 )
 def test_occupied_floor_ids(floor_id: str | None, floors_up: int, floor_ids: list[str]) -> None:
-    """Test a room occupies its own floor and floors_up above it, as far as floors remain."""
     assert occupied_floor_ids(floor_id, floors_up, LEVELS) == floor_ids

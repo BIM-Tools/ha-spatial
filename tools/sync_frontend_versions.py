@@ -21,7 +21,6 @@ SECTIONS = ("dependencies", "devDependencies")
 
 
 def ha_version(requirements_test: str) -> str:
-    """Return X from the 'homeassistant==X' comment on the pytest-homeassistant line."""
     match = re.search(r"#\s*homeassistant==(\S+)", requirements_test)
     if match is None:
         raise ValueError("no 'homeassistant==X' comment in requirements_test.txt")
@@ -29,7 +28,6 @@ def ha_version(requirements_test: str) -> str:
 
 
 def frontend_release(core_manifest: dict[str, Any]) -> str:
-    """Return X from the 'home-assistant-frontend==X' requirement."""
     for requirement in core_manifest["requirements"]:
         if requirement.startswith("home-assistant-frontend=="):
             return str(requirement.split("==", 1)[1])
@@ -37,7 +35,6 @@ def frontend_release(core_manifest: dict[str, Any]) -> str:
 
 
 def set_frontend_pin(requirements_test: str, release: str) -> str:
-    """Return the text with its one home-assistant-frontend== version set to release."""
     text, count = re.subn(
         r"^(home-assistant-frontend==)\S+", rf"\g<1>{release}", requirements_test, flags=re.M
     )
@@ -47,7 +44,6 @@ def set_frontend_pin(requirements_test: str, release: str) -> str:
 
 
 def sync(ours: dict[str, Any], theirs: dict[str, Any]) -> dict[str, Any]:
-    """Return ours with shared packages set to their exact version (range prefix stripped)."""
     result: dict[str, Any] = copy.deepcopy(ours)
     shipped = {**theirs.get("dependencies", {}), **theirs.get("devDependencies", {})}
     for section in SECTIONS:

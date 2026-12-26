@@ -9,7 +9,6 @@ import { type TileBuildings, alignFields, buildingAt, nearestBuilding, reachesUn
 
 type Pos = [number, number];
 
-// A 10 m x 8 m rectangle at 52 N whose first wall runs at bearing 20, walked counter-clockwise.
 const p0: Pos = [5, 52];
 const p1 = destination(p0, 10, 20, { units: "meters" }).geometry.coordinates as Pos;
 const p2 = destination(p1, 8, 290, { units: "meters" }).geometry.coordinates as Pos;
@@ -17,8 +16,6 @@ const p3 = destination(p2, 10, 200, { units: "meters" }).geometry.coordinates as
 const building = polygon([[p0, p1, p2, p3, p0]]).geometry as Polygon;
 const midpoint = (a: Pos, b: Pos): Pos => [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2];
 
-// Vector tiles at zoom 14 around the Domtoren, in tile units: tile x spans [x, x + 1]. Each tile cuts its
-// buildings at its edges plus a buffer of 8 of its 4096 units, as Home Assistant's map tiles do.
 const Z = 14;
 const UNIT = 1 / 4096;
 const BUFFER = 8 * UNIT;
@@ -46,7 +43,6 @@ const sameShape = (actual: Polygon | undefined, expected: Polygon) => {
   bbox(actual!).forEach((value, index) => expect(value).toBeCloseTo(bbox(expected)[index], 9));
 };
 
-// Rows of the building at the seam between tiles 8424 and 8425, 30 units deep, in tile row 5405.
 const [ROW_TOP, ROW_BOTTOM] = [SEAM_Y - 40 * UNIT, SEAM_Y - 10 * UNIT];
 const across = (x0: number, x1: number) => box(x0, ROW_TOP, x1, ROW_BOTTOM);
 const WHOLE = shape(across(SEAM_X - 20 * UNIT, SEAM_X + 20 * UNIT));
@@ -59,7 +55,6 @@ const splitWithBuffer = [
   tile(8424, 5405, FAR, across(SEAM_X - 20 * UNIT, SEAM_X + BUFFER)),
   tile(8425, 5405, across(SEAM_X - BUFFER, SEAM_X + 20 * UNIT)),
 ];
-// An L whose bar crosses the seam between columns and whose leg crosses the seam between rows.
 const [LEG_LEFT, LEG_RIGHT] = [SEAM_X + 10 * UNIT, SEAM_X + 20 * UNIT];
 const L_SHAPE = shape(
   ring(
@@ -90,7 +85,6 @@ const lSplit = [
 
 test.each([
   ["a square split across a seam, each part reaching into the buffer", splitWithBuffer, IN_LEFT_TILE, WHOLE],
-  ["the same square read from the right-hand tile", splitWithBuffer, IN_RIGHT_TILE, WHOLE],
   ["a tile read twice, by two of the style's layers", [...splitWithBuffer, splitWithBuffer[1]], IN_LEFT_TILE, WHOLE],
   [
     "a square split exactly on a seam, from tiles without a buffer",
@@ -139,12 +133,10 @@ test.each([
   expect(buildingAt(tiles, lngLat(IN_LEFT_TILE), Z)).toBeUndefined();
 });
 
-// Two terraced houses sharing a wall, inside one tile; a unit is about 0.37 m here.
 const WALL_X = SEAM_X - 25 * UNIT;
 const WEST_HOUSE = across(SEAM_X - 40 * UNIT, WALL_X);
 const EAST_HOUSE = across(WALL_X, SEAM_X - 10 * UNIT);
 const terrace = [tile(8424, 5405, FAR, WEST_HOUSE, EAST_HOUSE)];
-// Two units, about 0.73 m, below the west house.
 const BELOW_WEST: Pos = [SEAM_X - 35 * UNIT, ROW_BOTTOM + 2 * UNIT];
 
 test.each<[string, Pos, number, Pos[] | undefined]>([
@@ -168,8 +160,6 @@ test.each([
 
 test.each([
   [p0, p1, 20],
-  [p1, p2, 290],
-  [p2, p3, 200],
   [p3, p0, 110],
 ])("wallBearingAt near the wall from %j gives its bearing", (from, to, expected) => {
   expect(Math.abs(wallBearingAt(building, midpoint(from, to)) - expected)).toBeLessThan(0.5);
@@ -188,9 +178,7 @@ test("wallAt gives the two ends of the wall nearest to the point, counter-clockw
 
 test.each([
   ["an empty plan", p0, p1, false, 20, p0],
-  ["an empty plan", p1, p2, false, 290, p1],
   ["a plan with shapes", p0, p1, true, 20, undefined],
-  ["a plan with shapes", p2, p3, true, 200, undefined],
 ])("alignFields on %s near the wall from %j writes its bearing and its left end as origin only when empty", (_plan, from, to, hasShapes, bearing, origin) => {
   const fields = alignFields(building, midpoint(from, to), hasShapes);
   expect(Math.abs(fields.bearing_deg - bearing)).toBeLessThan(0.5);

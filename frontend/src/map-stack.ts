@@ -7,12 +7,9 @@ import { floatingSurface, selectedFill } from "./styles";
 class SpatialMapStack extends LitElement {
   static properties = {
     mapShown: { attribute: false },
-    // Align needs the map's buildings, so the map stays on.
     mapForced: { attribute: false },
     bearing: { attribute: false },
-    // Whether Align has set a site direction; without one the compass faces north.
     aligned: { attribute: false },
-    // A phone pinches to zoom and turn, so it gets only a round address search and map toggle.
     round: { type: Boolean, reflect: true },
   };
 
@@ -53,7 +50,6 @@ class SpatialMapStack extends LitElement {
     ha-svg-icon {
       --mdc-icon-size: 20px;
     }
-    /* Touch screens get 44 px targets; a mouse keeps the compact 40 px. */
     @media (pointer: coarse) {
       button {
         width: 44px;
@@ -67,7 +63,6 @@ class SpatialMapStack extends LitElement {
       width: 44px;
       height: 44px;
     }
-    /* Opaque, as it floats straight on the map. */
     :host([round]) button[aria-pressed="true"] {
       background: color-mix(in srgb, var(--primary-color) 14%, var(--card-background-color));
     }

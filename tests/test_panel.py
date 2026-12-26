@@ -18,7 +18,6 @@ from .common import call, setup_entry
 async def panels_for_user(
     hass: HomeAssistant, hass_ws_client: WebSocketGenerator
 ) -> dict[str, Any]:
-    """Return the panels Home Assistant's frontend gets for the current user."""
     msg = await call(await hass_ws_client(hass), type="get_panels")
     assert msg["success"], msg
     panels: dict[str, Any] = msg["result"]
@@ -28,7 +27,6 @@ async def panels_for_user(
 async def test_panel_for_admins_in_the_sidebar(
     hass: HomeAssistant, hass_ws_client: WebSocketGenerator
 ) -> None:
-    """The sidebar shows the panel as Floor plan; Configure opens the options form instead."""
     await setup_entry(hass)
 
     panel = (await panels_for_user(hass, hass_ws_client))[PANEL_URL_PATH]
@@ -41,7 +39,6 @@ async def test_panel_for_admins_in_the_sidebar(
 async def test_panel_hidden_from_non_admins(
     hass: HomeAssistant, hass_ws_client: WebSocketGenerator, hass_admin_user: MockUser
 ) -> None:
-    """A user without admin rights does not get the panel."""
     await setup_entry(hass)
     hass_admin_user.groups = []
 
@@ -49,7 +46,6 @@ async def test_panel_hidden_from_non_admins(
 
 
 async def test_panel_removed_on_unload_and_back_on_setup(hass: HomeAssistant) -> None:
-    """Unloading removes the panel and setting up again brings it back."""
     entry = await setup_entry(hass)
 
     assert await hass.config_entries.async_unload(entry.entry_id)
@@ -62,11 +58,6 @@ async def test_panel_removed_on_unload_and_back_on_setup(hass: HomeAssistant) ->
 
 
 async def test_static_path_registered(hass: HomeAssistant) -> None:
-    """The bundle folder is served under the static URL, built or not.
-
-    Without the folder Home Assistant registers a single-file route instead, so the
-    committed `.gitkeep` keeps it in place until the first build.
-    """
     await setup_entry(hass)
 
     prefixes = {resource.get_info().get("prefix") for resource in hass.http.app.router.resources()}
@@ -74,7 +65,6 @@ async def test_static_path_registered(hass: HomeAssistant) -> None:
 
 
 async def test_card_module_added_while_set_up(hass: HomeAssistant) -> None:
-    """Every frontend page loads the small card module while the entry is set up."""
     entry = await setup_entry(hass)
 
     def card_urls() -> list[str]:
@@ -92,22 +82,21 @@ async def test_card_module_added_while_set_up(hass: HomeAssistant) -> None:
 
 
 @pytest.fixture
-def frontend_folder(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> Path:
-    """Serve the bundles from an empty folder, so tests never touch a real build."""
+def empty_frontend_folder(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> Path:
     monkeypatch.setattr(custom_components.spatial, "FRONTEND_PATH", tmp_path)
     return tmp_path
 
 
 def module_urls(hass: HomeAssistant) -> list[str]:
-    """Return the frontend's extra module URLs of the integration."""
     return [url for url in hass.data[DATA_EXTRA_MODULE_URL].urls if url.startswith(STATIC_URL)]
 
 
-async def test_module_url_follows_every_bundle(hass: HomeAssistant, frontend_folder: Path) -> None:
-    """Rebuilding the card, the panel or the worker gives a new URL, so no browser keeps it."""
-    (frontend_folder / "spatial-card.js").write_text("card")
-    (frontend_folder / "spatial-panel.js").write_text("panel")
-    (frontend_folder / "maplibre-gl-worker.js").write_text("worker")
+async def test_module_url_follows_every_bundle(
+    hass: HomeAssistant, empty_frontend_folder: Path
+) -> None:
+    (empty_frontend_folder / "spatial-card.js").write_text("card")
+    (empty_frontend_folder / "spatial-panel.js").write_text("panel")
+    (empty_frontend_folder / "maplibre-gl-worker.js").write_text("worker")
     entry = await setup_entry(hass)
     (url,) = module_urls(hass)
     seen = {url}
@@ -115,7 +104,7 @@ async def test_module_url_follows_every_bundle(hass: HomeAssistant, frontend_fol
     for bundle in ("spatial-panel.js", "spatial-card.js", "maplibre-gl-worker.js"):
         assert await hass.config_entries.async_unload(entry.entry_id)
         await hass.async_block_till_done()
-        (frontend_folder / bundle).write_text("rebuilt")
+        (empty_frontend_folder / bundle).write_text("rebuilt")
         assert await hass.config_entries.async_setup(entry.entry_id)
         await hass.async_block_till_done()
         (url,) = module_urls(hass)
@@ -124,13 +113,12 @@ async def test_module_url_follows_every_bundle(hass: HomeAssistant, frontend_fol
 
 
 async def test_card_url_removed_after_bundle_rebuilt_while_loaded(
-    hass: HomeAssistant, frontend_folder: Path
+    hass: HomeAssistant, empty_frontend_folder: Path
 ) -> None:
-    """Unloading removes the card URL that setup registered, even after a rebuild."""
-    (frontend_folder / "spatial-card.js").write_text("first build")
+    (empty_frontend_folder / "spatial-card.js").write_text("first build")
     entry = await setup_entry(hass)
 
-    (frontend_folder / "spatial-card.js").write_text("second build")
+    (empty_frontend_folder / "spatial-card.js").write_text("second build")
     assert await hass.config_entries.async_unload(entry.entry_id)
     await hass.async_block_till_done()
 

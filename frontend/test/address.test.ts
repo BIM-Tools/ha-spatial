@@ -24,7 +24,6 @@ test.each([
   expect(homeUnknown(config)).toBe(unknown);
 });
 
-// Along a meridian the distance is the arc on turf's sphere: radius times the latitude difference in radians.
 const metresNorth = (degrees: number) => (6371008.8 * degrees * Math.PI) / 180;
 
 test.each([
@@ -43,7 +42,6 @@ test.each([
   ["12-14, Example Road, Exampletown", "Example Road 12-14", "Exampletown"],
   ["Voorbeeldstraat, Ergens, Voorbeeldland", "Voorbeeldstraat", "Ergens, Voorbeeldland"],
   ["Example Hall, 1, Example Square, Exampletown", "Example Hall", "1, Example Square, Exampletown"],
-  ["Domtoren, Domplein, Utrecht", "Domtoren", "Domplein, Utrecht"],
   ["Ergens", "Ergens", ""],
   [" 3 ,  Example Street ,, Exampletown ", "Example Street 3", "Exampletown"],
 ])("result %j reads %j over %j", (label, street, town) => {

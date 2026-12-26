@@ -15,24 +15,16 @@ import aiohttp
 
 
 def normalize_name(name: str) -> str:
-    """Normalize a name by removing whitespace and case folding.
-
-    Literal copy of homeassistant.helpers.normalized_name_base_registry.normalize_name,
-    so names match the way Home Assistant's area and floor registries match them.
-    """
+    """Copy of homeassistant.helpers.normalized_name_base_registry.normalize_name."""
     return name.casefold().replace(" ", "")
 
 
 class Client:
-    """Minimal Home Assistant websocket client."""
-
     def __init__(self, ws: aiohttp.ClientWebSocketResponse) -> None:
-        """Wrap an authenticated websocket."""
         self._ws = ws
         self._ids = itertools.count(1)
 
     async def call(self, type_: str, **data: Any) -> Any:
-        """Send a command and return its result, raising on error."""
         await self._ws.send_json({"id": next(self._ids), "type": type_, **data})
         msg = await self._ws.receive_json()
         if not msg["success"]:
@@ -41,7 +33,6 @@ class Client:
 
 
 async def import_file(path: str, url: str, token: str) -> None:
-    """Import a GeoJSON file into Home Assistant."""
     with open(path, encoding="utf-8") as file:
         collection = json.load(file)
 
@@ -49,7 +40,7 @@ async def import_file(path: str, url: str, token: str) -> None:
         aiohttp.ClientSession() as session,
         session.ws_connect(f"{url.rstrip('/')}/api/websocket") as ws,
     ):
-        await ws.receive_json()  # auth_required
+        _auth_required = await ws.receive_json()
         await ws.send_json({"type": "auth", "access_token": token})
         if (await ws.receive_json())["type"] != "auth_ok":
             raise RuntimeError("Authentication failed")
@@ -86,31 +77,25 @@ async def import_file(path: str, url: str, token: str) -> None:
                 {"icon": feature["properties"]["icon"]} if "icon" in feature["properties"] else {}
             )
             if key not in areas:
-                # Create takes no null floor_id; update does, and detaches the area.
-                floor = {"floor_id": floor_id} if floor_id else {}
+                floor_only_if_set = {"floor_id": floor_id} if floor_id else {}
                 created = await client.call(
-                    "config/area_registry/create", name=name, **floor, **icon
+                    "config/area_registry/create", name=name, **floor_only_if_set, **icon
                 )
                 areas[key] = created["area_id"]
             else:
-                # Existing areas (e.g. created during onboarding) move to the given floor.
                 await client.call(
                     "config/area_registry/update", area_id=areas[key], floor_id=floor_id, **icon
                 )
-            # A feature without geometry creates the area only, to be drawn later.
             if feature["geometry"] is not None:
                 footprints[areas[key]] = feature["geometry"]
             names[areas[key]] = name
 
-        # The site goes in the same change, as footprints need its origin and bearing.
-        # Older files also carry lon and lat; the centre is derived now.
         site_block = collection.get("site") or {}
         site = {
             key: site_block[key]
             for key in ("bearing_deg", "origin", "outline")
             if key in site_block
         }
-        # A file may only set floors; the batch command needs areas or a site.
         if footprints or site:
             result = await client.call(
                 "spatial/area/update_geometries",
@@ -122,7 +107,6 @@ async def import_file(path: str, url: str, token: str) -> None:
 
 
 def main() -> None:
-    """Parse arguments and run the import."""
     parser = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     parser.add_argument("path")
     parser.add_argument("--url", default="http://localhost:8123")
