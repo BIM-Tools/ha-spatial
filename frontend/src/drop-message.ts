@@ -13,7 +13,7 @@ export function dropMessage({ areaId, covered, split, lost, gained }: Outcome, n
   if (covered.length) return `${subject(covered)} ${covered.length > 1 ? "are" : "is"} back in the rooms to place`;
   if (split.length) return `${subject(split)} kept ${split.length > 1 ? "their" : "its"} largest piece`;
   if (lost.size) return `${subject([...lost.keys()])} made room for ${name(areaId)}`;
-  if (gained.size) return `${subject([...gained.keys()])} grew with ${name(areaId)}`;
+  if (gained.size) return `${subject([...gained.keys()])} grew`;
   return undefined;
 }
 
@@ -42,7 +42,7 @@ export function dragChips(
   });
   const followers = [...gained.keys()].filter((id) => !gaveWay.includes(id));
   if (followers.length) {
-    chips.push({ areaId, kind: "follow", text: `${listed(followers.map(name))} ${followers.length > 1 ? "follow" : "follows"}` });
+    chips.push({ areaId, kind: "follow", text: `${listed(followers.map(name))} ${followers.length > 1 ? "grow" : "grows"}` });
   }
   if (gaps.length) {
     chips.push({ areaId, kind: "alt", text: "Alt: leave a gap" });

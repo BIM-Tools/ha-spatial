@@ -306,6 +306,64 @@ describe("applyGesture", () => {
     expect(areas(outcome)).toEqual({ living: 68000, kitchen: 100 * 340 });
   });
 
+  const holed = box(100, 100, 200, 200);
+  const storage = holed;
+  const around: Rings = [...box(0, 0, 400, 340), ...holed];
+  const inHole = floor({ living: around, storage });
+  const whole = 400 * 340;
+  // prettier-ignore
+  const holeAsDrawn: Rings = [...box(0, 0, 400, 340), [[200, 150], [200, 200], [100, 200], [100, 100], [200, 100]]];
+  const nook = box(130, 130, 170, 170);
+  const notched = ring([0, 0], [400, 0], [400, 100], [300, 100], [300, 200], [400, 200], [400, 340], [0, 340]);
+  test.each<[string, FloorPlan, LatticePoint, Record<string, number>, string[], string[]]>([
+    ["out to empty floor gives it back", inHole, [400, 0], { living: whole, storage: 10000 }, [], ["living"]],
+    ["within takes the hole along", inHole, [105, 0], { living: whole - 10000, storage: 10000 }, ["living"], ["living"]],
+    [
+      "into another room gives it back",
+      floor({ living: around, storage, kitchen: box(400, 0, 600, 340) }),
+      [350, 0],
+      { kitchen: 68000 - 10000, living: whole, storage: 10000 },
+      ["kitchen"],
+      ["living"],
+    ],
+    ["whose ring is written differently gives it back", floor({ living: holeAsDrawn, storage }), [400, 0], { living: whole, storage: 10000 }, [], ["living"]],
+    [
+      "with a room inside it leaves that room's floor out",
+      floor({ living: around, storage: [...storage, ...nook], nook }),
+      [400, 0],
+      { living: whole - 1600, storage: 10000 - 1600 },
+      [],
+      ["living"],
+    ],
+    [
+      "out of a hole it shares leaves the hole",
+      floor({ living: [...box(0, 0, 400, 340), ...box(100, 100, 300, 200)], storage, toilet: box(200, 100, 300, 200) }),
+      [400, 0],
+      { storage: 10000 },
+      [],
+      [],
+    ],
+    ["out of a notch at an outer wall leaves it", floor({ living: notched, storage: box(300, 100, 400, 200) }), [200, 0], { storage: 10000 }, [], []],
+    [
+      "in a courtyard is not filled by the room around it",
+      floor({ living: around, storage }, around),
+      [400, 0],
+      { storage: 10000 },
+      [],
+      [],
+    ],
+  ])("a room moved %s", (_, of, delta, expected, lost, gained) => {
+    const outcome = done(of, { kind: "move", areaId: "storage", delta, exact: false });
+    expectValid(of, outcome);
+    expect(areas(outcome)).toEqual(expected);
+    expect([[...outcome.lost.keys()], [...outcome.gained.keys()], outcome.split]).toEqual([lost, gained, []]);
+  });
+
+  test("an exact move out of a hole keeps it, and a move by nothing changes nothing", () => {
+    expect(areas(done(inHole, { kind: "move", areaId: "storage", delta: [400, 0], exact: true }))).toEqual({ storage: 10000 });
+    expect(applyGesture(inHole, { kind: "move", areaId: "storage", delta: [0, 0], exact: false })).toBe("unchanged");
+  });
+
   test("500 seeded drags inside a slanted outline leave a floor that can be stored", () => {
     let seed = 1;
     const random = (low: number, high: number) => low + ((seed = (seed * 48271) % 2147483647) % (high - low + 1));

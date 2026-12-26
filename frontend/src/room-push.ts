@@ -220,6 +220,19 @@ interface Drag {
   gesture: Gesture;
   inside: boolean;
   originals: ReadonlyMap<string, Rings>;
+  surrounding: string | undefined;
+}
+
+function holeLeft(plan: FloorPlan, gesture: Gesture, originals: ReadonlyMap<string, Rings>): [string, Rings] | undefined {
+  if (gesture.kind !== "move" || gesture.exact) return undefined;
+  const room = plan.rooms.get(gesture.areaId)!;
+  const outer = tidy([room[0]]);
+  for (const [id, rings] of originals) {
+    if (!rings.slice(1).some((hole) => sameShape(oriented(tidy([hole])), outer))) continue;
+    const floor = clip([room], plan.outline, isInside(rings, plan.outline));
+    return [id, largest(merge([rings, ...floor]))!];
+  }
+  return undefined;
 }
 
 const floorWidth = (plan: FloorPlan, areaId: string) => {
@@ -239,8 +252,9 @@ function pushNeighbours(drag: Drag, dragged: Rings): Map<string, Neighbour> {
   const neighbours = new Map<string, Neighbour>();
   for (const [id, rings] of drag.originals) {
     const left = subtract([rings], [dragged]);
-    if (Math.abs(areaOf(left) - areaOf([rings])) < NOISE) continue;
-    neighbours.set(id, keep(drag.plan, left, untouched(drag, id, [])));
+    const followed = id === drag.surrounding;
+    if (!followed && Math.abs(areaOf(left) - areaOf([rings])) < NOISE) continue;
+    neighbours.set(id, keep(drag.plan, left, { ...untouched(drag, id, []), followed }));
   }
   return neighbours;
 }
@@ -325,7 +339,7 @@ function outcomeOf(
     shapes.set(id, result ?? null);
     const neighbour = neighbours.get(id);
     if (!neighbour) continue;
-    const before = [originals.get(id)!];
+    const before = [current!];
     const now = result ? [result] : [];
     const gone = subtract(before, now);
     const won = neighbour.followed ? subtract(now, before) : [];
@@ -357,7 +371,9 @@ export function applyGesture(given: FloorPlan, gesture: Gesture): Outcome | NoCh
   if (!clipped) return "unstorable";
   const ids = [...plan.rooms.keys()].filter((id) => id !== gesture.areaId).sort();
   const originals = new Map(ids.map((id) => [id, plan.rooms.get(id)!]));
-  const drag: Drag = { plan, gesture, inside, originals };
+  const filled = holeLeft(plan, gesture, originals);
+  if (filled) originals.set(...filled);
+  const drag: Drag = { plan, gesture, inside, originals, surrounding: filled?.[0] };
 
   const neighbours = pushNeighbours(drag, clipped);
   pullNeighbours(drag, neighbours, clipped, moved.vacated);
