@@ -129,7 +129,7 @@ In this order:
    (see `normalize_name` in `tools/import_geojson.py`).
 4. Only then custom code; the file header says why no library does it.
 
-State known limits in the file header, for example "a point exactly on an edge may fall either
+State known limits in the file header, or in one line at the only function they concern, for example "a point exactly on an edge may fall either
 way".
 
 ## Single implementations
