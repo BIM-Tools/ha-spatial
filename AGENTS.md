@@ -218,9 +218,9 @@ The panel and the card should look as if they were always part of Home Assistant
 - The comment at the top of a code file is its documentation: why it exists, its constraints and
   known limits, in 1 to 8 lines, never what it contains. The module docstring in Python, `//` in
   TypeScript and JavaScript, `#` in YAML, Dockerfiles and shell scripts. JSON is exempt.
-- Any other comment is an exception: one line, for a why the code cannot show (a workaround, a
-  platform quirk, a non-obvious constraint). A comment that says what something is asks for a
-  better name.
+- Any other comment is deleted, in tests and CSS too, unless removing it would bring back a
+  specific bug that no name or test can prevent (a browser quirk, a race, a source link). Then it
+  is one line. Rename or extract first.
 - Docs hold only what a reader acts on or would get wrong without it, as list items and table
   rows; fragments are fine. Prose only in the user guide and the introduction of a README.
   Never a summary of what a file, function or change contains.
