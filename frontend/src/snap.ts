@@ -15,6 +15,7 @@ export interface SnapCandidates {
   lineCorners: LatticePoint[];
   guideCorners: LatticePoint[];
   guideEdges: LatticeEdge[];
+  reshapedRoomCornersByAxis?: readonly [readonly LatticePoint[], readonly LatticePoint[]];
 }
 
 export type SnapSource = { kind: "corner"; at: LatticePoint } | { kind: "edge"; edge: LatticeEdge } | { kind: "aligned"; edge: LatticeEdge };
@@ -118,6 +119,7 @@ const wallTiersAcross = (axis: 0 | 1, candidates: SnapCandidates): Guide[][] => 
 ];
 
 const guidesAcross = (axis: 0 | 1, candidates: SnapCandidates): Guide[][] => [
+  (candidates.reshapedRoomCornersByAxis?.[axis] ?? []).map((through): Guide => ({ value: through[axis], through })),
   ...wallTiersAcross(axis, candidates),
   candidates.lineCorners.map((through): Guide => ({ value: through[axis], through })),
   guidesOf(axis, candidates.guideEdges, candidates.guideCorners),

@@ -64,7 +64,7 @@ export const stripOf = (side: Side, to: number, start: number, end: number): Rin
   return rectangle(point(across, side.from[across], start), point(across, to, end));
 };
 
-function stopBeforeOpposite(rings: Rings, side: Side, to: number, step: number): number {
+export function stopBeforeOpposite(rings: Rings, side: Side, to: number, step: number): number {
   const { across, inward } = axisOf(side);
   const [start, end] = spanOf(side);
   const depths = sidesOf(rings)
