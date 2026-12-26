@@ -146,6 +146,7 @@ test("the panel opens on the floor with work left and shows only its step, one l
   await showFloor(panel);
   expect(buttonNamed(panel, "Ground floor")!.getAttribute("aria-pressed")).toBe("true");
   expect(panel.shadowRoot!.querySelectorAll(".guide")).toHaveLength(1);
+  expect(panel.shadowRoot!.querySelector(".bottom .guide")).not.toBeNull();
   expect(guideText(panel)).toBe("Next room: Bath 2 of 3 on the Ground floor");
   drag([100, 0], [140, 30]);
   await vi.waitFor(() => expect(saves(connection)).toHaveLength(1));

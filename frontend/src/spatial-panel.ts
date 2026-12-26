@@ -39,7 +39,7 @@ import { type ThemeState, darkModeOf, freeAreaPadding, mapBearing, styleUrl, wit
 import { type AlignFields, type TileBuildings, alignFields, nearestBuilding, reachesUnreadTiles, wallAt } from "./outline";
 import "./panel-header";
 import type { MenuItem } from "./panel-header";
-import { type Control, type Step, fitsAfter, nextStep } from "./onboarding";
+import { type Control, type Step, aboutRoomList, fitsAfter, nextStep } from "./onboarding";
 import { EMPTY, PanelState, type Site, alignPlace } from "./panel-state";
 import { mapOutline } from "./plan";
 import type { PlanFrame } from "./site-frame";
@@ -106,6 +106,7 @@ type HomeLocation = { latitude: number; longitude: number };
 
 const MAP_TILES_TOKEN_REFRESH_MS = 20 * 60 * 1000;
 const TOAST_CLEARANCE_PX = 64;
+const MAP_ATTRIBUTION_LINE_PX = 32;
 const HA_DEFAULT_TOAST_MS = 3000;
 const UNTIL_ANSWERED = -1;
 
@@ -227,13 +228,42 @@ class SpatialPanel extends LitElement {
     }
     .guide-row {
       display: flex;
-      flex-basis: 100%;
       justify-content: center;
-      margin-top: 14px;
       pointer-events: none;
+    }
+    .top .guide-row {
+      flex-basis: 100%;
+      margin-top: 14px;
     }
     .top.phone .guide-row {
       margin-top: 0;
+    }
+    /* Out of the flow, not hidden: a screen reader only announces into a live region that already exists. */
+    .guide-row:empty {
+      position: absolute;
+      margin: 0;
+      padding: 0;
+    }
+    .bottom {
+      position: absolute;
+      right: var(--ha-space-4);
+      bottom: var(--ha-space-4);
+      left: var(--ha-space-4);
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: ${MAP_ATTRIBUTION_LINE_PX}px;
+      pointer-events: none;
+      transition: transform 200ms ease;
+    }
+    .stage:not(.with-strip) .bottom {
+      bottom: 40px;
+    }
+    .bottom .guide-row {
+      align-self: stretch;
+    }
+    .with-strip .bottom .guide-row {
+      padding: 0 48px;
     }
     .guide {
       display: flex;
@@ -309,20 +339,15 @@ class SpatialPanel extends LitElement {
       margin: 0 var(--ha-space-4) var(--ha-space-1) 0;
     }
     .strip {
-      transition: transform 200ms ease;
       ${floatingSurface}
-      position: absolute;
-      right: var(--ha-space-4);
-      bottom: var(--ha-space-4);
-      left: var(--ha-space-4);
       display: flex;
       box-sizing: border-box;
       width: fit-content;
-      max-width: min(1352px, calc(100% - 32px));
-      margin-inline: auto;
+      max-width: min(1352px, 100%);
       border-radius: 26px;
+      pointer-events: auto;
     }
-    :host([toasting]) .strip,
+    :host([toasting]) .bottom,
     :host([toasting]) .strip-bar,
     :host([toasting]) spatial-editor-toolbar[bar] {
       transform: translateY(-${TOAST_CLEARANCE_PX}px);
@@ -437,7 +462,7 @@ class SpatialPanel extends LitElement {
         <div class="top ${phone ? "phone" : ""}">
           ${phone ? nothing : this._floorSelector(false)}
           ${editor && !phone ? this._toolbar(editor, false) : nothing}
-          ${searching && !phone ? html`<div class="guide-row">${this._searchCard(false)}</div>` : this._guide(step)}
+          ${searching && !phone ? html`<div class="guide-row">${this._searchCard(false)}</div>` : this._guideRow(step, false)}
         </div>
         ${editor
           ? html`<spatial-map-stack
@@ -454,7 +479,10 @@ class SpatialPanel extends LitElement {
               @address-search=${() => (this._searchOpen = true)}
             ></spatial-map-stack>`
           : nothing}
-        ${editor && !phone ? html`<div class="strip" @area-hover=${this._hoverFromStrip}>${editor.render(this._hovered)}</div>` : nothing}
+        <div class="bottom">
+          ${searching && !phone ? nothing : this._guideRow(step, true)}
+          ${editor && !phone ? html`<div class="strip" @area-hover=${this._hoverFromStrip}>${editor.render(this._hovered)}</div>` : nothing}
+        </div>
         ${searching && phone ? this._searchCard(true) : nothing}
       </div>
       ${editor && phone ? html`<div class="strip-bar" @area-hover=${this._hoverFromStrip}>${editor.render(this._hovered)}</div>` : nothing}
@@ -527,29 +555,31 @@ class SpatialPanel extends LitElement {
     });
   }
 
-  private _guide(step: Step | undefined) {
+  private _guideRow(step: Step | undefined, atBottom: boolean) {
+    return html`<div class="guide-row" role="status">${this._guide(step, atBottom)}</div>`;
+  }
+
+  private _guide(step: Step | undefined, atBottom: boolean) {
     const noRooms = this.card && this._state.hasNoRooms(this.floor);
     const line: Step | undefined = this._failed
       ? { kind: "done", text: "Map could not load" }
       : noRooms
         ? { kind: "done", text: "No rooms yet" }
         : step;
-    if (!line?.text || this._editor?.dragging) return nothing;
+    if (!line?.text || this._editor?.dragging || atBottom !== (!this.card && !this._failed && aboutRoomList(line.kind))) return nothing;
     const buttons = line.buttons ?? [];
-    return html`<div class="guide-row">
-      <div class="guide ${line.detail || buttons.length ? "two-lines" : ""}" role="status">
-        <span class="lines"
-          ><span class="text">${line.text}</span>${line.detail ? html`<span class="detail">${line.detail}</span>` : nothing}</span
-        >
-        ${buttons.length
-          ? html`<span class="actions">
-              ${buttons.map(
-                ({ control, label }) =>
-                  html`<button class=${control === line.lit ? "lit" : ""} @click=${() => this._press(control, line)}>${label}</button>`,
-              )}
-            </span>`
-          : nothing}
-      </div>
+    return html`<div class="guide ${line.detail || buttons.length ? "two-lines" : ""}">
+      <span class="lines"
+        ><span class="text">${line.text}</span>${line.detail ? html`<span class="detail">${line.detail}</span>` : nothing}</span
+      >
+      ${buttons.length
+        ? html`<span class="actions">
+            ${buttons.map(
+              ({ control, label }) =>
+                html`<button class=${control === line.lit ? "lit" : ""} @click=${() => this._press(control, line)}>${label}</button>`,
+            )}
+          </span>`
+        : nothing}
     </div>`;
   }
 
@@ -1087,17 +1117,17 @@ class SpatialPanel extends LitElement {
 
   private _coveredByControls() {
     const stage = this.renderRoot.querySelector(".stage")?.getBoundingClientRect();
-    const stripEl = this.renderRoot.querySelector<HTMLElement>(".strip");
+    const bottomEl = this.renderRoot.querySelector<HTMLElement>(".bottom");
     const covers = (selector: string) => this.renderRoot.querySelector(selector)?.getBoundingClientRect();
     if (!stage) return { top: 0, right: 0, bottom: 0, left: 0 };
     const top = covers(".top");
-    const strip = covers(".strip");
+    const bottom = covers(".bottom");
     const controls = covers(".map-stack:not([round])");
     const labels = this._floorLabels?.width ?? 0;
     return {
       top: top && top.height ? top.bottom - stage.top : 0,
       right: labels + (controls && controls.width ? stage.right - controls.left : 0),
-      bottom: strip && strip.height && stripEl ? stage.height - stripEl.offsetTop : 0,
+      bottom: bottom && bottom.height && bottomEl ? stage.height - bottomEl.offsetTop : 0,
       left: 0,
     };
   }

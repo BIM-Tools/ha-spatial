@@ -619,9 +619,9 @@ test("entering the align step frames the picked building above the strip's own p
   const root = panel.shadowRoot!;
   const rect = (top: number, height: number) => ({ top, bottom: top + height, height }) as DOMRect;
   root.querySelector(".stage")!.getBoundingClientRect = () => rect(0, 800);
-  const strip = root.querySelector<HTMLElement>(".strip")!;
-  strip.getBoundingClientRect = () => rect(648, 72);
-  Object.defineProperty(strip, "offsetTop", { value: 712 });
+  const bottom = root.querySelector<HTMLElement>(".bottom")!;
+  bottom.getBoundingClientRect = () => rect(648, 72);
+  Object.defineProperty(bottom, "offsetTop", { value: 712 });
   jumpTo.mockClear();
   easeTo.mockClear();
   click();

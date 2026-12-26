@@ -102,7 +102,7 @@ test("with every area placed a drop writes nothing and asks, with the push on th
   const mounted = await allPlaced();
   await draw(mounted, true);
   expect(asks(mounted)).toBe(true);
-  expect(mounted.panel.shadowRoot!.querySelector(".guide")!.getAttribute("role")).toBe("status");
+  expect(mounted.panel.shadowRoot!.querySelector(".guide")!.parentElement!.getAttribute("role")).toBe("status");
   expect(buttonNamed(mounted.panel, "Add room")!.classList.contains("lit")).toBe(true);
   expectDraft();
   expect(writes(mounted)).toEqual([]);
