@@ -6,7 +6,7 @@ You need Spatial [installed](../README.md#install), an administrator account, an
 
 ## Draw your home
 
-Open **Floor plan** in the sidebar. The line at the top says what to do next; finished steps are skipped.
+Open **Floor plan** in the sidebar. One line says what to do next: at the top during setup, above the bottom row once you draw rooms. Finished steps are skipped.
 
 1. **Find your home** (only if the map shows no building there). Type your address, press **Search**, pick a result. **No address found**: add the town. Search unavailable: **Retry**, or pan the map.
 2. **Click your home** on the map (phone: tap). **No building here**: click on the building itself.
@@ -17,9 +17,9 @@ Open **Floor plan** in the sidebar. The line at the top says what to do next; fi
 4. **Home location.** If asked, press **Move** or **Use as home** to set Home Assistant's home here, or close the message. **Undo** takes it back.
 5. **Outline.** Press **Use outline**, or **Draw it myself**: click each outer corner (middle of the wall), then the first again. **Esc** takes back a corner. Wrong building: click another.
 6. **Check one length you know**: click it, type the real length, press **Enter**, then **Looks right**. Nothing to click: drag a wall instead.
-7. **Rooms.** Drag a box for the room named at the top (phone: hold first), to the middle of each wall.
+7. **Rooms.** Drag a box for the room named above the bottom row (phone: hold first), to the middle of each wall.
 
-   ![The line at the top names the next room](images/draw.png)
+   ![The line names the next room](images/draw.png)
 
 8. Press **Next floor** and repeat. **All** shows your floors stacked.
 
@@ -85,7 +85,7 @@ For an L-shaped room:
 1. Click the room.
 2. Drag a box starting just outside a wall and touching the room. Sides: at least 10 cm (4 in).
 
-Once every room on the floor is drawn, the room you just drew takes a piece without step 1. The line at the top says when a drag adds.
+Once every room on the floor is drawn, the room you just drew takes a piece without step 1. The line above the bottom row says when a drag adds.
 
 ## Change the outline
 

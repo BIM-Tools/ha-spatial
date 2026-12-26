@@ -73,6 +73,8 @@ export const fitsAfter = (last: Step["kind"] | undefined, kind: Step["kind"]) =>
   return last === "room" && kind === "floor-done";
 };
 
+export const aboutRoomList = (kind: Step["kind"]) => ["room", "floor-done", "done", "new-room"].includes(kind);
+
 const CHOOSE_FLOOR = "Choose a floor to edit its rooms";
 const ZOOM_IN = "Zoom in to your house.";
 

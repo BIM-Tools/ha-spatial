@@ -1,7 +1,7 @@
 // Checks the guide's one step for every state of a plan, with the steps a plan's data skips.
 import { expect, test } from "vitest";
 import { BUILDING } from "../src/areas";
-import { type Plan, type PlanFloor, fitsAfter, nextStep } from "../src/onboarding";
+import { type Plan, type PlanFloor, aboutRoomList, fitsAfter, nextStep } from "../src/onboarding";
 
 const area = (area_id: string, shaped = false) => ({ area_id, name: area_id[0].toUpperCase() + area_id.slice(1), shaped });
 const GROUND: PlanFloor = { floor: "ground", name: "Ground floor", areas: [area("kitchen", true), area("hall"), area("bath")] };
@@ -154,4 +154,16 @@ test.each([
   ["room", "room", false],
 ] as const)("fitsAfter(%s, %s) is %s", (last, kind, fits) => {
   expect(fitsAfter(last, kind)).toBe(fits);
+});
+
+test.each([
+  ["room", true],
+  ["floor-done", true],
+  ["done", true],
+  ["new-room", true],
+  ["pick", false],
+  ["check-length", false],
+  ["choose-floor", false],
+] as const)("aboutRoomList(%s) is %s", (kind, about) => {
+  expect(aboutRoomList(kind)).toBe(about);
 });
