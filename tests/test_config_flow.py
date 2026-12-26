@@ -14,7 +14,6 @@ SERVER = "address_search_server"
 
 
 async def test_step_user_show_form(hass: HomeAssistant) -> None:
-    """Test initial form is shown when user starts setup."""
     result = await hass.config_entries.flow.async_init(
         DOMAIN, context={"source": config_entries.SOURCE_USER}
     )
@@ -23,7 +22,6 @@ async def test_step_user_show_form(hass: HomeAssistant) -> None:
 
 
 async def test_step_user_create_entry(hass: HomeAssistant) -> None:
-    """Test entry creation when user confirms setup."""
     result = await hass.config_entries.flow.async_init(
         DOMAIN, context={"source": config_entries.SOURCE_USER}
     )
@@ -40,7 +38,6 @@ async def test_step_user_create_entry(hass: HomeAssistant) -> None:
 
 
 async def test_step_user_already_configured(hass: HomeAssistant) -> None:
-    """Test flow aborts if Spatial is already configured."""
     MockConfigEntry(domain=DOMAIN, title="Spatial").add_to_hass(hass)
 
     result = await hass.config_entries.flow.async_init(
@@ -51,7 +48,6 @@ async def test_step_user_already_configured(hass: HomeAssistant) -> None:
 
 
 async def test_options_link_the_editor_and_offer_the_public_server(hass: HomeAssistant) -> None:
-    """Test Configure links to the editor and shows the public server when none is set."""
     entry = MockConfigEntry(domain=DOMAIN, title="Spatial")
     entry.add_to_hass(hass)
 
@@ -72,7 +68,6 @@ async def test_options_link_the_editor_and_offer_the_public_server(hass: HomeAss
     ],
 )
 async def test_options_save_an_allowed_server(hass: HomeAssistant, typed: str, stored: str) -> None:
-    """Test https anywhere and http on the local network are saved, trimmed, and shown again."""
     entry = MockConfigEntry(domain=DOMAIN, title="Spatial")
     entry.add_to_hass(hass)
     result = await hass.config_entries.options.async_init(entry.entry_id)
@@ -93,7 +88,6 @@ async def test_options_save_an_allowed_server(hass: HomeAssistant, typed: str, s
     ],
 )
 async def test_options_refuse_a_server_that_is_not_allowed(hass: HomeAssistant, typed: str) -> None:
-    """Test http to a public host and text without a scheme keep the form with the error."""
     entry = MockConfigEntry(domain=DOMAIN, title="Spatial")
     entry.add_to_hass(hass)
     result = await hass.config_entries.options.async_init(entry.entry_id)

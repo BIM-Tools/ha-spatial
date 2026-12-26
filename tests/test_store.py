@@ -18,7 +18,6 @@ from .common import call, lonlat, rect, set_frame, setup_entry
 async def setup_integration(
     hass: HomeAssistant, hass_ws_client: WebSocketGenerator
 ) -> MockConfigEntry:
-    """Set up Spatial with one floor and two areas, aligned to the test frame."""
     ground = fr.async_get(hass).async_create("Ground floor", level=0)
     areas = ar.async_get(hass)
     areas.async_create("Kitchen", floor_id=ground.floor_id)
@@ -28,13 +27,9 @@ async def setup_integration(
     return entry
 
 
-async def _reload_with(
+async def _unload_then_reload_with(
     hass: HomeAssistant, hass_storage: dict[str, Any], entry: MockConfigEntry, stored: Any
 ) -> None:
-    """Reload the entry with the given file content in `.storage/spatial`.
-
-    Unloads first, as unloading writes pending changes over the file.
-    """
     assert await hass.config_entries.async_unload(entry.entry_id)
     await hass.async_block_till_done()
     hass_storage[DOMAIN] = stored
@@ -43,14 +38,12 @@ async def _reload_with(
 
 
 async def _revs(client: Any) -> tuple[dict[str, str], str]:
-    """Return the rev of every footprint and the rev of the site."""
     features = (await call(client, type="spatial/geojson"))["result"]["features"]
     site = (await call(client, type="spatial/site"))["result"]
     return {f["id"]: f["properties"]["rev"] for f in features}, site["rev"]
 
 
 async def _snapshot(client: Any) -> tuple[list[dict[str, Any]], dict[str, Any]]:
-    """Return everything a client can read, to show that nothing changed."""
     features = (await call(client, type="spatial/geojson"))["result"]["features"]
     site = (await call(client, type="spatial/site"))["result"]
     return features, site
@@ -61,8 +54,7 @@ async def test_release_1_1_data_is_migrated(
     hass_storage: dict[str, Any],
     setup_integration: MockConfigEntry,
 ) -> None:
-    """Test 1.1 data with legacy fields and missing keys is saved complete as 1.3."""
-    await _reload_with(
+    await _unload_then_reload_with(
         hass,
         hass_storage,
         setup_integration,
@@ -101,8 +93,7 @@ async def test_release_1_1_data_without_content_is_migrated(
     setup_integration: MockConfigEntry,
     data: dict[str, Any],
 ) -> None:
-    """Test a 1.1 file without areas, floors or site loads as an unaligned plan, origin at home."""
-    await _reload_with(
+    await _unload_then_reload_with(
         hass, hass_storage, setup_integration, {"version": 1, "key": DOMAIN, "data": data}
     )
 
@@ -142,8 +133,7 @@ async def test_release_1_2_site_gets_an_origin(
     areas: dict[str, dict[str, Any]],
     origin: list[float] | None,
 ) -> None:
-    """Test a 1.2 site without an origin gets one, so its plans are measured again."""
-    await _reload_with(
+    await _unload_then_reload_with(
         hass,
         hass_storage,
         setup_integration,
@@ -181,7 +171,6 @@ async def test_new_writes_are_saved_complete(
     hass_storage: dict[str, Any],
     setup_integration: MockConfigEntry,
 ) -> None:
-    """Test a fresh install saves every key of the current version."""
     client = await hass_ws_client(hass)
     msg = await call(
         client, type="spatial/area/update_geometries", areas={"kitchen": rect(0, 0, 4, 3)}
@@ -205,7 +194,6 @@ async def test_new_writes_are_saved_complete(
 async def test_rev_follows_content(
     hass: HomeAssistant, hass_ws_client: WebSocketGenerator, setup_integration: MockConfigEntry
 ) -> None:
-    """Test a rev changes with its own content only, and survives a reload."""
     client = await hass_ws_client(hass)
     await call(
         client,
@@ -238,7 +226,6 @@ async def test_rev_follows_content(
 async def test_write_with_matching_revs_returns_new_revs(
     hass: HomeAssistant, hass_ws_client: WebSocketGenerator
 ) -> None:
-    """Test a write based on current revs succeeds and returns the revs a client reads next."""
     client = await hass_ws_client(hass)
     await call(client, type="spatial/area/update_geometries", areas={"kitchen": rect(0, 0, 4, 3)})
     area_revs, site_rev = await _revs(client)
@@ -275,7 +262,6 @@ async def test_write_with_matching_revs_returns_new_revs(
 async def test_write_with_stale_revs_changes_nothing(
     hass: HomeAssistant, hass_ws_client: WebSocketGenerator, expectation: dict[str, Any]
 ) -> None:
-    """Test a write based on old revs returns conflict, writes nothing and fires no event."""
     client = await hass_ws_client(hass)
     await call(client, type="spatial/area/update_geometries", areas={"kitchen": rect(0, 0, 4, 3)})
     before = await _snapshot(client)
@@ -309,7 +295,6 @@ async def test_write_with_stale_revs_changes_nothing(
 async def test_unknown_area_rejects_the_site_change_too(
     hass: HomeAssistant, hass_ws_client: WebSocketGenerator, references: dict[str, Any]
 ) -> None:
-    """Test an unknown area anywhere in a write returns not_found and writes nothing."""
     client = await hass_ws_client(hass)
     before = await _snapshot(client)
 
@@ -323,7 +308,6 @@ async def test_unknown_area_rejects_the_site_change_too(
 
 
 async def test_site_only_write(hass: HomeAssistant, hass_ws_client: WebSocketGenerator) -> None:
-    """Test a write with only a site change sets origin, outline and bearing, once."""
     client = await hass_ws_client(hass)
     events = async_capture_events(hass, EVENT_SPATIAL_UPDATED)
     origin = lonlat(0, 0)
@@ -380,7 +364,6 @@ async def test_site_only_write(hass: HomeAssistant, hass_ws_client: WebSocketGen
 async def test_update_geometries_validates_site_and_revs(
     hass: HomeAssistant, hass_ws_client: WebSocketGenerator, command: dict[str, Any]
 ) -> None:
-    """Test bad site fields and revs are rejected as invalid_format."""
     client = await hass_ws_client(hass)
     msg = await call(client, type="spatial/area/update_geometries", **command)
     assert msg["error"]["code"] == "invalid_format"
@@ -389,7 +372,6 @@ async def test_update_geometries_validates_site_and_revs(
 async def test_floor_update_keeps_omitted_fields(
     hass: HomeAssistant, hass_ws_client: WebSocketGenerator
 ) -> None:
-    """Test a floor update changes only the given fields; null clears one."""
     client = await hass_ws_client(hass)
     await call(client, type="spatial/area/update_geometries", areas={"kitchen": rect(0, 0, 4, 3)})
 

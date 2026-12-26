@@ -21,7 +21,6 @@ ROOM_PROPERTY_KEYS = ("floors_up", "floor_ids", "on_facade_override", "on_facade
 async def setup_integration(
     hass: HomeAssistant, hass_ws_client: WebSocketGenerator
 ) -> MockConfigEntry:
-    """Set up Spatial with three floors out of level order and five areas, on the test frame."""
     floors = fr.async_get(hass)
     ground = floors.async_create("Ground floor", level=0)
     second = floors.async_create("Second floor", level=2)
@@ -38,7 +37,6 @@ async def setup_integration(
 
 
 async def _write(client: Any, **command: Any) -> dict[str, Any]:
-    """Send an update_geometries command, assert success and return its result."""
     msg = await call(client, type="spatial/area/update_geometries", **command)
     assert msg["success"], msg
     result: dict[str, Any] = msg["result"]
@@ -46,14 +44,12 @@ async def _write(client: Any, **command: Any) -> dict[str, Any]:
 
 
 async def _properties(client: Any, floor_id: str | None = None) -> dict[str, dict[str, Any]]:
-    """Return the feature properties of the GeoJSON feed by area_id."""
     command = {"floor_id": floor_id} if floor_id else {}
     msg = await call(client, type="spatial/geojson", **command)
     return {f["id"]: f["properties"] for f in msg["result"]["features"]}
 
 
 async def _adjacent(client: Any, area_id: str) -> list[str]:
-    """Return the areas adjacent to an area."""
     msg = await call(client, type="spatial/area/adjacent", area_id=area_id)
     area_ids: list[str] = msg["result"]["area_ids"]
     return area_ids
@@ -62,7 +58,6 @@ async def _adjacent(client: Any, area_id: str) -> list[str]:
 async def test_defaults_without_properties(
     hass: HomeAssistant, hass_ws_client: WebSocketGenerator
 ) -> None:
-    """Test a new footprint is on its own floor, indoors and off the facade without an outline."""
     client = await hass_ws_client(hass)
     await _write(client, areas={"hall": rect(0, 0, 4, 3), "garden": rect(20, 0, 30, 10)})
 
@@ -81,7 +76,6 @@ async def test_defaults_without_properties(
 async def test_set_and_clear_properties_keeps_the_polygon(
     hass: HomeAssistant, hass_ws_client: WebSocketGenerator
 ) -> None:
-    """Test properties are set and cleared in place, with one event and a new rev each time."""
     client = await hass_ws_client(hass)
     first = await _write(client, areas={"hall": rect(0, 0, 4, 3)})
     events = async_capture_events(hass, EVENT_SPATIAL_UPDATED)
@@ -110,7 +104,6 @@ async def test_set_and_clear_properties_keeps_the_polygon(
 async def test_one_property_keeps_the_other(
     hass: HomeAssistant, hass_ws_client: WebSocketGenerator
 ) -> None:
-    """Test a property left out of a write keeps its value, also when the polygon changes."""
     client = await hass_ws_client(hass)
     await _write(client, areas={"hall": rect(0, 0, 4, 3)}, properties={"hall": {"floors_up": 1}})
     await _write(client, properties={"hall": {"on_facade_override": False}})
@@ -155,7 +148,6 @@ async def test_one_property_keeps_the_other(
 async def test_invalid_properties_change_nothing(
     hass: HomeAssistant, hass_ws_client: WebSocketGenerator, properties: dict[str, Any]
 ) -> None:
-    """Test bad values, floors that do not exist and areas without a footprint are rejected."""
     client = await hass_ws_client(hass)
     await _write(client, areas={"hall": rect(0, 0, 4, 3), "garden": rect(20, 0, 30, 10)})
     events = async_capture_events(hass, EVENT_SPATIAL_UPDATED)
@@ -171,7 +163,6 @@ async def test_invalid_properties_change_nothing(
 async def test_properties_with_a_new_footprint(
     hass: HomeAssistant, hass_ws_client: WebSocketGenerator
 ) -> None:
-    """Test properties may come with the first footprint, not with its removal."""
     client = await hass_ws_client(hass)
     result = await _write(
         client, areas={"kitchen": rect(0, 0, 4, 3)}, properties={"kitchen": {"floors_up": 1}}
@@ -191,7 +182,6 @@ async def test_properties_with_a_new_footprint(
 async def test_properties_of_an_unknown_area(
     hass: HomeAssistant, hass_ws_client: WebSocketGenerator
 ) -> None:
-    """Test properties of an area that is not in the registry return not_found."""
     client = await hass_ws_client(hass)
     msg = await call(
         client, type="spatial/area/update_geometries", properties={"nowhere": {"floors_up": 0}}
@@ -200,7 +190,6 @@ async def test_properties_of_an_unknown_area(
 
 
 async def test_stale_rev_conflicts(hass: HomeAssistant, hass_ws_client: WebSocketGenerator) -> None:
-    """Test a property write based on an old rev changes nothing; the current rev writes."""
     client = await hass_ws_client(hass)
     old = await _write(client, areas={"hall": rect(0, 0, 4, 3)})
     current = await _write(client, properties={"hall": {"floors_up": 1}})
@@ -223,7 +212,6 @@ async def test_stale_rev_conflicts(hass: HomeAssistant, hass_ws_client: WebSocke
 async def test_room_reaching_up_is_adjacent_on_the_floors_it_occupies(
     hass: HomeAssistant, hass_ws_client: WebSocketGenerator
 ) -> None:
-    """Test a stairwell on two floors meets the landing beside it, not the study higher up."""
     client = await hass_ws_client(hass)
     await _write(
         client,
@@ -248,7 +236,6 @@ async def test_room_reaching_up_is_adjacent_on_the_floors_it_occupies(
 async def test_room_reaching_up_appears_on_the_floors_it_occupies(
     hass: HomeAssistant, hass_ws_client: WebSocketGenerator
 ) -> None:
-    """Test floor filters and the extrusion height follow the occupied floors."""
     client = await hass_ws_client(hass)
     await _write(
         client,
@@ -286,7 +273,6 @@ async def test_is_external_means_outside_the_outline(
     outline: dict[str, Any] | None,
     is_external: bool,
 ) -> None:
-    """Test a room is outdoor when it lies outside the building outline, touching or not."""
     client = await hass_ws_client(hass)
     await _write(client, areas={"garden": room}, site={"outline": outline})
 
@@ -322,7 +308,6 @@ async def test_on_facade_is_derived_unless_overridden(
     override: bool | None,
     on_facade: bool,
 ) -> None:
-    """Test a room is on the facade when an edge lies on the outline, or when overridden."""
     client = await hass_ws_client(hass)
     await _write(
         client,
@@ -335,7 +320,6 @@ async def test_on_facade_is_derived_unless_overridden(
 
 
 async def test_floor_changes_are_announced(hass: HomeAssistant) -> None:
-    """Test every floor change is announced, as it can change the floors rooms occupy."""
     events = async_capture_events(hass, EVENT_SPATIAL_UPDATED)
     floors = fr.async_get(hass)
 
@@ -348,7 +332,6 @@ async def test_floor_changes_are_announced(hass: HomeAssistant) -> None:
 
 
 async def test_area_changes_are_announced(hass: HomeAssistant) -> None:
-    """Test every area change is announced, as a room reads its name and floor from the registry."""
     events = async_capture_events(hass, EVENT_SPATIAL_UPDATED)
     areas = ar.async_get(hass)
 

@@ -12,44 +12,32 @@ from .const import SAVE_DELAY_S, STORAGE_KEY, STORAGE_MINOR_VERSION, STORAGE_VER
 
 
 class AreaSpatial(TypedDict):
-    """Footprint of an area and how it relates to the floors and the facade."""
-
     polygon: dict[str, Any]
     floors_up: int
     on_facade_override: bool | None
 
 
 class FloorSpatial(TypedDict):
-    """Vertical position of a floor."""
-
     elevation_m: float | None
     height_m: float | None
 
 
 class Site(TypedDict):
-    """Orientation, grid origin and building outline shared by all views and editors."""
-
     bearing_deg: float | None
     origin: list[float] | None
     outline: dict[str, Any] | None
 
 
 class HomePin(TypedDict):
-    """The answer given when the home location was checked against the building."""
-
     answer: Literal["moved", "kept"]
     distance_m: float
 
 
 class Onboarding(TypedDict):
-    """Answers given while setting up, kept apart from the site so its rev stays geometric."""
-
     home_pin: HomePin | None
 
 
 class SpatialData(TypedDict):
-    """Everything in `.storage/spatial`."""
-
     site: Site
     floors: dict[str, FloorSpatial]
     areas: dict[str, AreaSpatial]
@@ -59,12 +47,6 @@ class SpatialData(TypedDict):
 def default_origin(
     hass: HomeAssistant, site: Mapping[str, Any], areas: Mapping[str, Any]
 ) -> list[float]:
-    """Return the origin for a site that has none yet.
-
-    The first corner of the outline, else of the first footprint, else Home
-    Assistant's home location: a point at or near the plan, so the lattice is read
-    near where it is drawn. Only the frame is set; no stored geometry moves.
-    """
     if site["outline"]:
         return list(site["outline"]["coordinates"][0][0][:2])
     for area in areas.values():
@@ -73,24 +55,15 @@ def default_origin(
 
 
 def new_area(polygon: dict[str, Any]) -> AreaSpatial:
-    """Return the entry of an area that gets its first footprint."""
     return {"polygon": polygon, "floors_up": 0, "on_facade_override": None}
 
 
 class _VersionedStore(Store[SpatialData]):
-    """Brings data saved by older releases to the current shape."""
-
     async def _async_migrate_func(
         self, old_major_version: int, old_minor_version: int, old_data: dict[str, Any]
     ) -> dict[str, Any]:
-        """Return old_data with every key of the current minor version.
-
-        A newer minor version, saved by a later release, passes through unchanged.
-        """
         data = dict(old_data)
         if old_major_version == 1 and old_minor_version < 2:
-            # 1.1 kept a gross area_m2 per area and lon/lat in the site (both derived
-            # now), and could hold a null site or miss keys.
             site = data.get("site") or {}
             data["site"] = {
                 "bearing_deg": site.get("bearing_deg"),
@@ -110,8 +83,6 @@ class _VersionedStore(Store[SpatialData]):
             }
             data["onboarding"] = {"home_pin": None}
         if old_major_version == 1 and old_minor_version < 3:
-            # 1.3 reads footprints in a frame from the site origin, so a site
-            # without one gets the default.
             site = data["site"]
             if site["origin"] is None:
                 data["site"] = {**site, "origin": default_origin(self.hass, site, data["areas"])}
@@ -119,10 +90,7 @@ class _VersionedStore(Store[SpatialData]):
 
 
 class SpatialStore:
-    """Stores spatial data keyed by area_id and floor_id, plus the site and onboarding."""
-
     def __init__(self, hass: HomeAssistant) -> None:
-        """Initialize the store."""
         self._store = _VersionedStore(
             hass,
             STORAGE_VERSION,
@@ -137,7 +105,6 @@ class SpatialStore:
         self._dirty = False
 
     async def async_load(self) -> None:
-        """Load data from disk; a new install keeps the empty defaults."""
         if (data := await self._store.async_load()) is None:
             return
         self.areas = data["areas"]
@@ -145,12 +112,7 @@ class SpatialStore:
         self.site = data["site"]
         self.onboarding = data["onboarding"]
 
-    def _data(self) -> SpatialData:
-        """Return the data to persist.
-
-        Called by the delayed save at write time, so what it returns is no longer
-        pending; a change made after this sets the flag again.
-        """
+    def _take_pending_data(self) -> SpatialData:
         self._dirty = False
         return {
             "site": self.site,
@@ -161,14 +123,9 @@ class SpatialStore:
 
     @callback
     def async_schedule_save(self) -> None:
-        """Save soon, so edits that follow each other are written once.
-
-        Home Assistant also writes pending data at shutdown (Store final write).
-        """
         self._dirty = True
-        self._store.async_delay_save(self._data, SAVE_DELAY_S)
+        self._store.async_delay_save(self._take_pending_data, SAVE_DELAY_S)
 
     async def async_flush(self) -> None:
-        """Write pending changes now, for example before the entry unloads."""
         if self._dirty:
-            await self._store.async_save(self._data())
+            await self._store.async_save(self._take_pending_data())

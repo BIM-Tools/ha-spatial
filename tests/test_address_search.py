@@ -31,8 +31,7 @@ TOWER = {
 }
 
 
-def _logged_outside_the_websocket(caplog: pytest.LogCaptureFixture) -> str:
-    """Return the log, without Home Assistant's websocket debug log of every message."""
+def _logged_except_websocket_debug(caplog: pytest.LogCaptureFixture) -> str:
     return "\n".join(
         record.getMessage()
         for record in caplog.records
@@ -43,7 +42,6 @@ def _logged_outside_the_websocket(caplog: pytest.LogCaptureFixture) -> str:
 
 @pytest.fixture(autouse=True)
 async def setup_integration(hass: HomeAssistant) -> None:
-    """Set up Spatial with its home near the test places."""
     hass.config.longitude, hass.config.latitude = 5.04, 52.03
     await setup_entry(hass)
 
@@ -72,12 +70,10 @@ async def setup_integration(hass: HomeAssistant) -> None:
     ids=["with box", "without box", "without position", "nothing found"],
 )
 def test_parse_results(payload: Any, places: list[dict[str, Any]]) -> None:
-    """Test a Nominatim answer becomes places with numbers and a west, south, east, north box."""
     assert parse_results(payload) == places
 
 
 def test_parse_results_refuses_a_non_list() -> None:
-    """Test an answer that is not a list of places is an error, not an empty result."""
     with pytest.raises(AddressSearchError):
         parse_results({"error": "busy"})
 
@@ -109,7 +105,6 @@ def test_parse_results_refuses_a_non_list() -> None:
     ],
 )
 def test_is_allowed_search_server(url: str, allowed: bool) -> None:
-    """Test https is allowed anywhere, plain http only for a host on the local network."""
     assert is_allowed_search_server(url) is allowed
 
 
@@ -119,7 +114,6 @@ async def test_search_returns_places_and_identifies_itself(
     aioclient_mock: AiohttpClientMocker,
     caplog: pytest.LogCaptureFixture,
 ) -> None:
-    """Test a search sends the identifying agent, language and home bias, and logs nothing of it."""
     caplog.set_level(logging.DEBUG)
     aioclient_mock.get(SEARCH_URL, json=[TOWER])
     msg = await call(await hass_ws_client(hass), type="spatial/address/search", query=f" {QUERY} ")
@@ -135,8 +129,8 @@ async def test_search_returns_places_and_identifies_itself(
         "accept-language": "en",
         "viewbox": "4.75,52.25,5.25,51.75",
     }
-    assert QUERY not in _logged_outside_the_websocket(caplog)
-    assert "Tower" not in _logged_outside_the_websocket(caplog)
+    assert QUERY not in _logged_except_websocket_debug(caplog)
+    assert "Tower" not in _logged_except_websocket_debug(caplog)
 
 
 @pytest.mark.parametrize("query", ["Zq", "   Zq   ", "Zq" * 101, 123])
@@ -147,12 +141,11 @@ async def test_search_refuses_a_bad_query(
     caplog: pytest.LogCaptureFixture,
     query: Any,
 ) -> None:
-    """Test a query is text of 3 to 200 characters trimmed, else nothing is sent or logged."""
     caplog.set_level(logging.DEBUG)
     msg = await call(await hass_ws_client(hass), type="spatial/address/search", query=query)
     assert msg["error"]["code"] == "invalid_format"
     assert aioclient_mock.call_count == 0
-    assert "Zq" not in _logged_outside_the_websocket(caplog)
+    assert "Zq" not in _logged_except_websocket_debug(caplog)
 
 
 async def test_search_requires_admin(
@@ -161,7 +154,6 @@ async def test_search_requires_admin(
     hass_admin_user: MockUser,
     aioclient_mock: AiohttpClientMocker,
 ) -> None:
-    """Test non-admin users cannot send searches to the outside world."""
     hass_admin_user.groups = []
     msg = await call(await hass_ws_client(hass), type="spatial/address/search", query=QUERY)
     assert msg["error"]["code"] == "unauthorized"
@@ -187,7 +179,6 @@ async def test_search_failure_is_an_error_without_the_query(
     caplog: pytest.LogCaptureFixture,
     answer: dict[str, Any],
 ) -> None:
-    """Test an upstream failure returns search_failed with a reason, and nowhere the query."""
     caplog.set_level(logging.DEBUG)
     aioclient_mock.get(SEARCH_URL, **answer)
     msg = await call(await hass_ws_client(hass), type="spatial/address/search", query=QUERY)
@@ -195,13 +186,12 @@ async def test_search_failure_is_an_error_without_the_query(
     assert msg["error"]["code"] == "search_failed"
     assert msg["error"]["message"].startswith("The search server")
     assert QUERY not in msg["error"]["message"]
-    assert QUERY not in _logged_outside_the_websocket(caplog)
+    assert QUERY not in _logged_except_websocket_debug(caplog)
 
 
 async def test_searches_are_one_second_apart(
     hass: HomeAssistant, hass_ws_client: WebSocketGenerator, aioclient_mock: AiohttpClientMocker
 ) -> None:
-    """Test a search right after another waits out the second Nominatim asks for, failed or not."""
     aioclient_mock.get(SEARCH_URL, status=503)
     client = await hass_ws_client(hass)
     with (
@@ -220,7 +210,6 @@ async def test_searches_are_one_second_apart(
 async def test_search_uses_the_configured_server(
     hass: HomeAssistant, hass_ws_client: WebSocketGenerator, aioclient_mock: AiohttpClientMocker
 ) -> None:
-    """Test a server set under Configure is asked, with no restart, instead of the public one."""
     [entry] = hass.config_entries.async_entries(DOMAIN)
     hass.config_entries.async_update_entry(
         entry, options={"address_search_server": "http://192.168.1.20:8080"}

@@ -40,7 +40,6 @@ WRITE_COMMANDS: list[dict[str, Any]] = [
 async def setup_integration(
     hass: HomeAssistant, hass_ws_client: WebSocketGenerator
 ) -> MockConfigEntry:
-    """Set up Spatial with two floors and three areas, aligned to the test frame."""
     floors = fr.async_get(hass)
     ground = floors.async_create("Ground floor", level=0)
     first = floors.async_create("First floor", level=1)
@@ -54,7 +53,6 @@ async def setup_integration(
 
 
 async def _set_geometry(client: Any, area_id: str, polygon: dict[str, Any]) -> None:
-    """Attach a polygon to an area and assert success."""
     msg = await call(client, type="spatial/area/update_geometries", areas={area_id: polygon})
     assert msg["success"], msg
 
@@ -62,7 +60,6 @@ async def _set_geometry(client: Any, area_id: str, polygon: dict[str, Any]) -> N
 async def test_geojson_declares_json_fg_and_bot_types(
     hass: HomeAssistant, hass_ws_client: WebSocketGenerator
 ) -> None:
-    """Test the feed declares JSON-FG conformance and types each feature as a BOT space."""
     client = await hass_ws_client(hass)
     msg = await call(client, type="spatial/geojson")
     assert msg["result"]["conformsTo"] == [JSONFG_CORE, JSONFG_TYPES_SCHEMAS]
@@ -76,7 +73,6 @@ async def test_geojson_declares_json_fg_and_bot_types(
 async def test_set_geometry_and_geojson(
     hass: HomeAssistant, hass_ws_client: WebSocketGenerator
 ) -> None:
-    """Test area footprints appear in the GeoJSON feed, ready for extrusion."""
     client = await hass_ws_client(hass)
     msg = await call(
         client, type="spatial/area/update_geometries", areas={"kitchen": rect(0, 0, 4, 3)}
@@ -118,7 +114,6 @@ async def test_set_geometry_and_geojson(
 async def test_floor_defaults_stack_by_level(
     hass: HomeAssistant, hass_ws_client: WebSocketGenerator
 ) -> None:
-    """Test floors without spatial data stack 3 m per level."""
     client = await hass_ws_client(hass)
     await _set_geometry(client, "bedroom", rect(0, 0, 4, 3))
 
@@ -129,7 +124,6 @@ async def test_floor_defaults_stack_by_level(
 
 
 async def test_query_point(hass: HomeAssistant, hass_ws_client: WebSocketGenerator) -> None:
-    """Test point lookup, filtered by floor where floors overlap in plan."""
     client = await hass_ws_client(hass)
     await _set_geometry(client, "kitchen", rect(0, 0, 4, 3))
     await _set_geometry(client, "bedroom", rect(0, 0, 4, 3))
@@ -149,7 +143,6 @@ async def test_query_point(hass: HomeAssistant, hass_ws_client: WebSocketGenerat
 async def test_query_point_prefers_smallest_area(
     hass: HomeAssistant, hass_ws_client: WebSocketGenerator
 ) -> None:
-    """Test overlapping areas on a floor resolve to the smallest one."""
     client = await hass_ws_client(hass)
     await _set_geometry(client, "hallway", rect(0, 0, 10, 10))
     await _set_geometry(client, "kitchen", rect(1, 1, 3, 3))
@@ -161,11 +154,9 @@ async def test_query_point_prefers_smallest_area(
 async def test_adjacent_areas_from_shared_edges(
     hass: HomeAssistant, hass_ws_client: WebSocketGenerator
 ) -> None:
-    """Test adjacency is derived from shared wall axes on the same floor."""
     client = await hass_ws_client(hass)
     await _set_geometry(client, "kitchen", rect(0, 0, 4, 3))
     await _set_geometry(client, "hallway", rect(4, 0, 6, 3))
-    # Same footprint as the hallway's neighbour, but on another floor.
     await _set_geometry(client, "bedroom", rect(-4, 0, 0, 3))
 
     msg = await call(client, type="spatial/area/adjacent", area_id="kitchen")
@@ -178,7 +169,6 @@ async def test_adjacent_areas_from_shared_edges(
 async def test_adjacent_unknown_area(
     hass: HomeAssistant, hass_ws_client: WebSocketGenerator
 ) -> None:
-    """Test adjacency of an area without geometry is empty, and unknown areas fail."""
     client = await hass_ws_client(hass)
     msg = await call(client, type="spatial/area/adjacent", area_id="kitchen")
     assert msg["result"] == {"area_ids": []}
@@ -188,7 +178,6 @@ async def test_adjacent_unknown_area(
 
 
 async def test_remove_geometry(hass: HomeAssistant, hass_ws_client: WebSocketGenerator) -> None:
-    """Test removing a footprint."""
     client = await hass_ws_client(hass)
     await _set_geometry(client, "kitchen", rect(0, 0, 4, 3))
 
@@ -202,7 +191,6 @@ async def test_remove_geometry(hass: HomeAssistant, hass_ws_client: WebSocketGen
 async def test_update_geometries_applies_a_batch_with_one_event(
     hass: HomeAssistant, hass_ws_client: WebSocketGenerator
 ) -> None:
-    """Test several areas change together: set, replace and remove, one event."""
     client = await hass_ws_client(hass)
     await _set_geometry(client, "hallway", rect(4, 0, 6, 3))
     events = async_capture_events(hass, EVENT_SPATIAL_UPDATED)
@@ -238,7 +226,6 @@ async def test_update_geometries_applies_a_batch_with_one_event(
 async def test_update_geometries_is_atomic(
     hass: HomeAssistant, hass_ws_client: WebSocketGenerator, areas: dict[str, Any], code: str
 ) -> None:
-    """Test an invalid entry rejects the whole batch and changes nothing."""
     client = await hass_ws_client(hass)
     await _set_geometry(client, "hallway", rect(4, 0, 6, 3))
     events = async_capture_events(hass, EVENT_SPATIAL_UPDATED)
@@ -258,7 +245,6 @@ async def test_update_geometries_is_atomic(
 async def test_registry_removal_drops_spatial_data(
     hass: HomeAssistant, hass_ws_client: WebSocketGenerator
 ) -> None:
-    """Test deleting an area or floor in Home Assistant removes its spatial data."""
     client = await hass_ws_client(hass)
     await _set_geometry(client, "kitchen", rect(0, 0, 4, 3))
     await call(client, type="spatial/floor/update", floor_id="first_floor", elevation_m=9)
@@ -270,8 +256,6 @@ async def test_registry_removal_drops_spatial_data(
     msg = await call(client, type="spatial/geojson")
     assert msg["result"]["features"] == []
 
-    # Re-creating the floor starts from defaults again. Deleting the floor
-    # detached the bedroom from it, so attach it to the new floor.
     floor = fr.async_get(hass).async_create("First floor", level=1)
     ar.async_get(hass).async_update("bedroom", floor_id=floor.floor_id)
     await _set_geometry(client, "bedroom", rect(0, 0, 4, 3))
@@ -280,13 +264,11 @@ async def test_registry_removal_drops_spatial_data(
     assert feature["properties"]["base_m"] == 3.0
 
 
-async def test_neighbours_survive_a_unit_system_switch(
+async def test_neighbours_of_off_inch_rooms_survive_a_unit_switch(
     hass: HomeAssistant, hass_ws_client: WebSocketGenerator
 ) -> None:
-    """Test rooms along the site axes keep their neighbours when the lattice goes to inches."""
     ar.async_get(hass).async_create("Study", floor_id="ground_floor")
     client = await hass_ws_client(hass)
-    # None of these sizes is a whole number of inches.
     await _set_geometry(client, "kitchen", rect(0, 0, 4.1, 7.3))
     await _set_geometry(client, "hallway", rect(4.1, 0, 8.3, 3.7))
     await _set_geometry(client, "study", rect(4.1, 3.7, 8.3, 7.3))
@@ -316,12 +298,10 @@ async def test_neighbours_survive_a_unit_system_switch(
 async def test_rooms_sharing_corners_on_a_slanted_wall_are_neighbours(
     hass: HomeAssistant, hass_ws_client: WebSocketGenerator
 ) -> None:
-    """Test a corner in both rooms where they meet keeps the neighbours on either lattice."""
     client = await hass_ws_client(hass)
-    # Off both lattices, all on the line y = x / 4.
-    wall = [(2.012, 0.503), (4.028, 1.007)]
-    big = [(0, 0), *wall, (6.004, 1.501), (6.004, 5), (0, 5)]
-    small = [*wall, (4.028, -3), (2.012, -3)]
+    off_lattice_wall = [(2.012, 0.503), (4.028, 1.007)]
+    big = [(0, 0), *off_lattice_wall, (6.004, 1.501), (6.004, 5), (0, 5)]
+    small = [*off_lattice_wall, (4.028, -3), (2.012, -3)]
     for area_id, points in (("kitchen", big), ("hallway", small)):
         ring = [lonlat(x, y) for x, y in [*points, points[0]]]
         await _set_geometry(client, area_id, {"type": "Polygon", "coordinates": [ring]})
@@ -345,7 +325,6 @@ async def test_removal_while_not_loaded_drops_spatial_data_at_the_next_start(
     hass_storage: dict[str, Any],
     setup_integration: MockConfigEntry,
 ) -> None:
-    """Test an area or floor deleted while Spatial is not loaded loses its data at setup."""
     client = await hass_ws_client(hass)
     await _set_geometry(client, "kitchen", rect(0, 0, 4, 3))
     await _set_geometry(client, "hallway", rect(4, 0, 6, 3))
@@ -377,7 +356,6 @@ async def test_a_rebuilt_registry_drops_no_spatial_data(
     hass_storage: dict[str, Any],
     setup_integration: MockConfigEntry,
 ) -> None:
-    """Test a registry that knows none of the stored ids, as after a lost file, keeps the plan."""
     client = await hass_ws_client(hass)
     await _set_geometry(client, "kitchen", rect(0, 0, 4, 3))
     await call(client, type="spatial/floor/update", floor_id="first_floor", elevation_m=9)
@@ -403,7 +381,6 @@ async def test_a_rebuilt_registry_drops_no_spatial_data(
 async def test_data_survives_reload(
     hass: HomeAssistant, hass_ws_client: WebSocketGenerator, setup_integration: MockConfigEntry
 ) -> None:
-    """Test spatial data is persisted and loaded again after a reload."""
     client = await hass_ws_client(hass)
     await _set_geometry(client, "kitchen", rect(0, 0, 4, 3))
 
@@ -414,18 +391,18 @@ async def test_data_survives_reload(
     assert [feature["id"] for feature in msg["result"]["features"]] == ["kitchen"]
 
 
+async def _let_the_pending_save_run(hass: HomeAssistant) -> None:
+    async_fire_time_changed(hass, dt_util.utcnow() + timedelta(seconds=SAVE_DELAY_S + 1))
+    await hass.async_block_till_done()
+
+
 async def test_unload_after_the_delayed_save_does_not_write_again(
     hass: HomeAssistant, hass_ws_client: WebSocketGenerator, setup_integration: MockConfigEntry
 ) -> None:
-    """Test a save that already happened is not repeated on unload."""
-    # Let the frame's own delayed save happen first: a second save within the
-    # delay moves the timer out, which a faked time change cannot follow.
-    async_fire_time_changed(hass, dt_util.utcnow() + timedelta(seconds=SAVE_DELAY_S + 1))
-    await hass.async_block_till_done()
+    await _let_the_pending_save_run(hass)
     client = await hass_ws_client(hass)
     await _set_geometry(client, "kitchen", rect(0, 0, 4, 3))
-    async_fire_time_changed(hass, dt_util.utcnow() + timedelta(seconds=SAVE_DELAY_S + 1))
-    await hass.async_block_till_done()
+    await _let_the_pending_save_run(hass)
 
     with patch("homeassistant.helpers.storage.Store.async_save") as save:
         assert await hass.config_entries.async_unload(setup_integration.entry_id)
@@ -440,7 +417,6 @@ async def test_unload_right_after_a_write_persists_it(
     hass_storage: dict[str, Any],
     setup_integration: MockConfigEntry,
 ) -> None:
-    """Test the delayed save is flushed when the entry unloads."""
     client = await hass_ws_client(hass)
     await _set_geometry(client, "kitchen", rect(0, 0, 4, 3))
     assert DOMAIN not in hass_storage
@@ -454,7 +430,6 @@ async def test_unload_right_after_a_write_persists_it(
 async def test_commands_error_when_unloaded_and_work_after_reload(
     hass: HomeAssistant, hass_ws_client: WebSocketGenerator, setup_integration: MockConfigEntry
 ) -> None:
-    """Test commands return an error while unloaded and work after setup."""
     client = await hass_ws_client(hass)
     assert await hass.config_entries.async_unload(setup_integration.entry_id)
     await hass.async_block_till_done()
@@ -475,7 +450,6 @@ async def test_write_commands_require_admin(
     hass_admin_user: MockUser,
     command: dict[str, Any],
 ) -> None:
-    """Test non-admin users cannot modify spatial data."""
     hass_admin_user.groups = []
     client = await hass_ws_client(hass)
     msg = await call(client, **command)
@@ -497,7 +471,6 @@ async def test_read_commands_allowed_for_non_admin(
     hass_admin_user: MockUser,
     command: dict[str, Any],
 ) -> None:
-    """Test non-admin users can read spatial data."""
     hass_admin_user.groups = []
     client = await hass_ws_client(hass)
     msg = await call(client, **command)
@@ -507,7 +480,6 @@ async def test_read_commands_allowed_for_non_admin(
 async def test_subscribe_notifies_non_admin_until_unsubscribed(
     hass: HomeAssistant, hass_ws_client: WebSocketGenerator, hass_admin_user: MockUser
 ) -> None:
-    """Test a non-admin user gets an event per change until unsubscribing."""
     client = await hass_ws_client(hass)
     await _set_geometry(client, "kitchen", rect(0, 0, 4, 3))
     await _set_geometry(client, "hallway", rect(4, 0, 6, 3))
@@ -541,26 +513,22 @@ async def test_subscribe_notifies_non_admin_until_unsubscribed(
 async def test_invalid_writes(
     hass: HomeAssistant, hass_ws_client: WebSocketGenerator, command: dict[str, Any], code: str
 ) -> None:
-    """Test writes are validated against the registries and the schema."""
     client = await hass_ws_client(hass)
     msg = await call(client, **command)
     assert msg["error"]["code"] == code
 
 
 def _with_hole(shell: dict[str, Any], hole: dict[str, Any]) -> dict[str, Any]:
-    """Return the shell polygon with the outer ring of hole added as an inner ring."""
     return {"type": "Polygon", "coordinates": shell["coordinates"] + hole["coordinates"]}
 
 
 async def test_footprint_with_a_hole(
     hass: HomeAssistant, hass_ws_client: WebSocketGenerator
 ) -> None:
-    """Test a hole is stored, excluded from the area, from points and shared as a wall."""
     client = await hass_ws_client(hass)
     hallway = _with_hole(rect(0, 0, 10, 10), rect(3, 4, 7, 6))
     msg = await call(client, type="spatial/area/update_geometries", areas={"hallway": hallway})
     assert msg["success"], msg
-    # Shrunk by hand: a 9.9 m square minus the hole grown to 4.1 m x 2.1 m.
     assert msg["result"]["area_m2"] == {"hallway": pytest.approx(9.9 * 9.9 - 4.1 * 2.1, abs=0.01)}
 
     msg = await call(client, type="spatial/geojson")
@@ -587,7 +555,6 @@ async def test_footprint_with_a_hole(
 async def test_update_geometries_explains_bad_rings(
     hass: HomeAssistant, hass_ws_client: WebSocketGenerator
 ) -> None:
-    """Test a bad ring returns invalid_format with a message a frontend can map."""
     client = await hass_ws_client(hass)
     hole_outside = _with_hole(rect(0, 0, 10, 10), rect(12, 2, 14, 4))
     msg = await call(client, type="spatial/area/update_geometries", areas={"kitchen": hole_outside})

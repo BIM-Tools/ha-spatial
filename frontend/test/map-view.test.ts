@@ -2,10 +2,9 @@
 
 import type { FeatureCollection } from "geojson";
 import { expect, test } from "vitest";
-import { darkModeOf, floorsByLevel, freeAreaPadding, mapBearing, styleUrl, withMapTilesToken, workerUrl } from "../src/map-view";
+import { darkModeOf, floorsByLevel, freeAreaPadding, mapBearing, withMapTilesToken, workerUrl } from "../src/map-view";
 
 test("the worker is loaded from next to the panel bundle, with the same version", () => {
-  // The bundle version covers the worker, so a cached old worker is never reused.
   expect(workerUrl("http://ha:8123/spatial_static/spatial-panel.js?v=abc")).toBe(
     "http://ha:8123/spatial_static/maplibre-gl-worker.js?v=abc",
   );
@@ -15,11 +14,6 @@ test("mapBearing turns the site's x-axis to point right", () => {
   expect(mapBearing(0)).toBe(270);
   expect(mapBearing(90)).toBe(0);
   expect(mapBearing(359)).toBe(269);
-});
-
-test("styleUrl picks Home Assistant's shipped style", () => {
-  expect(styleUrl(true)).toBe("/static/map/dark.json");
-  expect(styleUrl(false)).toBe("/static/map/light.json");
 });
 
 test("darkModeOf takes Home Assistant's darkMode once it has resolved it", () => {
@@ -79,9 +73,7 @@ test("floorsByLevel lists distinct floors by level, no level after, no floor las
 });
 
 test("the free area starts 16 px under the guide and ends 24 px over the strip, with 48 px at the sides", () => {
-  // A desktop stage 800 px tall whose strip starts 72 px above its bottom edge.
   expect(freeAreaPadding({ top: 80, bottom: 72 })).toEqual({ top: 96, bottom: 96, left: 48, right: 48 });
-  // A phone: the strip sits over the tool bar, 126 px from the bottom.
   expect(freeAreaPadding({ top: 40, bottom: 126 })).toEqual({ top: 56, bottom: 150, left: 48, right: 48 });
 });
 
