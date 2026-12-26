@@ -21,6 +21,7 @@ export interface ZoneInput {
   rooms: ReadonlyMap<string, Rings>;
   selected: string | undefined;
   addBand: boolean;
+  drawInsideRooms: boolean;
   project: Project;
 }
 
@@ -35,7 +36,7 @@ const DRAW_BAND_PX = 12;
 
 const isAlongAxis = ({ from, to }: Side) => from[0] === to[0] || from[1] === to[1];
 
-export function zoneAt({ pixel, coarse, rooms, selected, addBand, project }: ZoneInput): PressZone {
+export function zoneAt({ pixel, coarse, rooms, selected, addBand, drawInsideRooms, project }: ZoneInput): PressZone {
   const reach = coarse ? TOUCH_REACH_PX : MOUSE_REACH_PX;
   const wallsOf = (rings: Rings) =>
     sidesOf(rings).map((side) => ({ side, distance: distanceToSegment(pixel, project(side.from), project(side.to)) }));
@@ -69,7 +70,8 @@ export function zoneAt({ pixel, coarse, rooms, selected, addBand, project }: Zon
   if (areaId === undefined) return { kind: "draw" };
   const nearby = areaId === selected ? walls! : wallsOf(rooms.get(areaId)!);
   if (nearby.some(({ distance }) => distance <= DRAW_BAND_PX)) return { kind: "draw" };
-  return { kind: areaId === selected ? "move" : "pan", areaId };
+  if (areaId === selected) return { kind: "move", areaId };
+  return drawInsideRooms ? { kind: "draw" } : { kind: "pan", areaId };
 }
 
 export function zoneHint(zone: PressZone, { room, next }: Names): string {

@@ -187,6 +187,10 @@ export class RoomEditor {
     return this._clickedRoom === areaId || this._order().every((area) => this._footprints.has(area.area_id));
   }
 
+  private get _drawInsideRooms() {
+    return this._selection === undefined && this._clickedRoom !== undefined && this._clickedRoom === this._nextToDraw();
+  }
+
   attach(map: MapLibreMap) {
     this._map = map;
     this._interaction = new BoxInteraction(map, {
@@ -419,6 +423,7 @@ export class RoomEditor {
       saving: this._saving,
       selected: this._selected,
       addBand: this._addBand,
+      drawInsideRooms: this._drawInsideRooms,
       next: this._nextToDraw() ?? NEW_ROOM,
       siteBearing: this._host.siteBearing(),
       siteFrame: this._host.siteFrame(),
@@ -480,12 +485,16 @@ export class RoomEditor {
     this._interaction?.cancel();
     if (this._footprints.has(areaId)) return this._pickRoom(areaId);
     this._pickedNext = areaId;
+    this._clickedRoom = areaId;
     this._select(undefined);
   }
 
   private _startRename(areaId: string) {
     if (areaId !== this._pressedPill()) this._choose(areaId);
-    else if (this._selected === areaId) this._clickedRoom = areaId;
+    else {
+      if (this._selected === undefined) this._selection = undefined;
+      this._clickedRoom = areaId;
+    }
     this._renaming = areaId;
     this._host.requestUpdate();
   }
@@ -550,6 +559,7 @@ export class RoomEditor {
       this._checkingLength = false;
       this._host.startedOver();
       this._pickedNext = undefined;
+      this._clickedRoom = undefined;
       this._select(undefined);
       this._toastWithUndo("Started over", change);
     });

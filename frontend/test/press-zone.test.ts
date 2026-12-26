@@ -14,8 +14,8 @@ const ROOMS = new Map([
   ["kitchen", box(300, 0, 500, 200)],
 ]);
 
-function at([x, y]: LatticePoint, options: { coarse?: boolean; rooms?: ReadonlyMap<string, Rings>; selected?: string; addBand?: boolean } = {}) {
-  const input = { coarse: false, rooms: ROOMS, selected: "living", addBand: true, ...options };
+function at([x, y]: LatticePoint, options: { coarse?: boolean; rooms?: ReadonlyMap<string, Rings>; selected?: string; addBand?: boolean; drawInsideRooms?: boolean } = {}) {
+  const input = { coarse: false, rooms: ROOMS, selected: "living", addBand: true, drawInsideRooms: false, ...options };
   const zone = zoneAt({ pixel: project([x, y]), project, ...input });
   if (zone.kind === "draw") return "draw";
   if (zone.kind === "side") return `side ${zone.side.from} ${zone.side.to}`;
@@ -78,6 +78,14 @@ describe("touch", () => {
     ["on the wall", [0, 100], LEFT],
     ["10 px inside", [10, 100], LEFT],
   ] as const)("without the add band, %s", (_, point, zone) => expect(at(point, { coarse: true, addBand: false })).toBe(zone));
+});
+
+test.each([
+  ["mouse", false],
+  ["touch", true],
+])("armed, a %s press inside another room draws and the selected room still moves", (_, coarse) => {
+  const options = { coarse, drawInsideRooms: true };
+  expect([at([400, 100], options), at([100, 100], options)]).toEqual(["draw", "move living"]);
 });
 
 describe("shapes", () => {
@@ -154,7 +162,7 @@ describe("shapes", () => {
 const NAMES: Record<string, string> = { living: "Hall", kitchen: "Kitchen" };
 const room = (id: string) => NAMES[id];
 const corner = (x: number, y: number) => {
-  const zone = zoneAt({ pixel: project([x, y]), coarse: false, rooms: ROOMS, selected: "living", addBand: true, project });
+  const zone = zoneAt({ pixel: project([x, y]), coarse: false, rooms: ROOMS, selected: "living", addBand: true, drawInsideRooms: false, project });
   expect(zone.kind).toBe("corner");
   return zone;
 };

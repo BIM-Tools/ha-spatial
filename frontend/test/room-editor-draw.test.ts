@@ -34,6 +34,11 @@ import {
   activateKitchen,
   snapHighlights,
   tapRoom,
+  chip,
+  ctrlZ,
+  key,
+  strip,
+  type Panel,
 } from "./room-editor-fixture";
 import { siteFrameData } from "./site-frame-fixture";
 
@@ -216,4 +221,112 @@ test("a click on a room while a save runs still selects it", async () => {
   answer();
   await settle(panel);
   expect(activeChip(panel)).toBe("Kitchen");
+});
+
+const drawInsideKitchen = async (panel: HTMLElement) => {
+  drag([15, 15], [35, 35]);
+  await settle(panel);
+};
+
+const pick = async (panel: HTMLElement, name: string) => {
+  chip(panel, name).click();
+  await settle(panel);
+};
+
+const tapEmptyFloor = async (panel: HTMLElement) => {
+  queryRenderedFeatures.mockReturnValue([]);
+  tap(300, 300);
+  await settle(panel);
+};
+
+const drawBath = async (panel: HTMLElement) => {
+  drag([100, 0], [140, 30]);
+  await settle(panel);
+};
+
+test.each<[string, string, (panel: Panel) => Promise<unknown>]>([
+  ["a dashed name", "hall", (panel) => pick(panel, "Hall")],
+  ["the highlighted next name", "bath", (panel) => pick(panel, "Bath")],
+  [
+    "the highlighted name of a removed room",
+    "bath",
+    async (panel) => {
+      await drawBath(panel);
+      key("keydown", "Delete");
+      await settle(panel);
+      await pick(panel, "Bath");
+    },
+  ],
+  [
+    "the add button",
+    "room_1",
+    async (panel) => {
+      strip(panel)!.dispatchEvent(new CustomEvent("area-create"));
+      await settle(panel);
+    },
+  ],
+])("after %s a drag inside another room draws there and cuts the hole in one change", async (_name, areaId, arm) => {
+  const { panel, connection } = mountEditor();
+  await showFloor(panel);
+  await arm(panel);
+  const before = saves(connection).length;
+  await drawInsideKitchen(panel);
+  expect(saves(connection)).toHaveLength(before + 1);
+  const { areas } = saves(connection)[before];
+  expect(Object.keys(areas).sort()).toEqual([areaId, "kitchen"].sort());
+  expect(areas.kitchen.coordinates).toHaveLength(2);
+});
+
+test.each<[string, (panel: Panel) => Promise<unknown>]>([
+  ["without a pick", async () => {}],
+  [
+    "after a click on empty floor",
+    async (panel) => {
+      await pick(panel, "Hall");
+      await tapEmptyFloor(panel);
+    },
+  ],
+  [
+    "after changing floor",
+    async (panel) => {
+      await pick(panel, "Hall");
+      buttonNamed(panel, "Loft")!.click();
+      await settle(panel);
+      buttonNamed(panel, "Ground floor")!.click();
+      await settle(panel);
+    },
+  ],
+  [
+    "once the picked room is drawn",
+    async (panel) => {
+      await pick(panel, "Bath");
+      await drawBath(panel);
+    },
+  ],
+  [
+    "after removing a room",
+    async (panel) => {
+      await drawBath(panel);
+      await tapRoom(panel, "bath");
+      key("keydown", "Delete");
+      await settle(panel);
+    },
+  ],
+  [
+    "after undoing a drawing",
+    async (panel) => {
+      await pick(panel, "Bath");
+      await drawBath(panel);
+      await tapRoom(panel, "bath");
+      ctrlZ();
+      await settle(panel);
+    },
+  ],
+])("%s a drag inside another room saves nothing", async (_name, arrange) => {
+  const { panel, connection } = mountEditor();
+  await showFloor(panel);
+  await arrange(panel);
+  const before = saves(connection).length;
+  await drawInsideKitchen(panel);
+  expect(saves(connection)).toHaveLength(before);
 });
