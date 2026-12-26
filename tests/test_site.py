@@ -248,7 +248,7 @@ async def test_legacy_footprint_is_measured_from_its_own_corner(
 @pytest.mark.parametrize(
     ("cleared", "kept", "kept_value"),
     [
-        ("bearing_deg", "outline", rect(0, 0, 10, 8)),
+        ("bearing_deg", "origin", FRAME["origin"]),
         ("outline", "bearing_deg", 30.0),
         ("origin", "bearing_deg", 30.0),
     ],

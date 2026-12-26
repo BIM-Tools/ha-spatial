@@ -58,7 +58,7 @@ Change these only through an issue that names the reason.
 | Outdoor, facade | The outline is the exterior wall axis and a hard limit: an indoor room never extends beyond it; `is_external` means a room outside it (IFC `IsExternal`); `on_facade` is derived, with an optional override |
 | Building, sub-spaces | Home Assistant labels; no code |
 | Building name | Home Assistant's location name (`location_name` in core config); renaming the building in the panel renames the location; no own building name |
-| Site anchor | One direction per installation; it aligns views only, so stored geometry never moves with it, except through the explicit, confirmed and undoable "Change alignment" |
+| Site anchor | One direction per installation; it aligns views, and stored geometry moves only when the direction or the grid origin is written anew ("Change alignment"): the whole plan follows in that one write, and writing the old values back undoes it |
 | Site grid | Stored as written in WGS84, read on a lattice in the frame of the site origin and bearing; the integration publishes the frame in `spatial/site` and the panel draws in it |
 | Dependencies | Pure Python in the integration; no shapely or other compiled packages |
 | Finding the building | OSM buildings in Home Assistant's map tiles set the axis, act as an unstored snap guide, and can be copied once as the outline on an explicit choice; nothing about the map building is stored |

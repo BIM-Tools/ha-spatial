@@ -129,6 +129,24 @@ class SiteFrame:
             ],
         }
 
+    def realigned(self, polygon: dict[str, Any], new: SiteFrame) -> dict[str, Any]:
+        """Return a GeoJSON Polygon carried along when this frame becomes `new`.
+
+        Custom. Every corner keeps its lattice point, so a plan moves as one
+        piece and nothing is rounded again: it shifts with the origin and turns
+        with the bearing. Whole right angles are taken out of the turn first, by
+        turning the lattice points the other way, which is exact on whole units:
+        a frame turned to another wall of the same building leaves the plan where
+        it is, and a plan never turns more than 45 degrees. Carrying it back gives
+        the coordinates this frame reads, bit for bit. Known limits: at exactly 45
+        degrees either right angle may be taken; coordinates written off the
+        lattice, corners on a straight line and a third coordinate do not come back.
+        """
+        rings = self.snap(polygon)
+        for _ in range(round((new.bearing_deg - self.bearing_deg) / 90) % 4):
+            rings = [[(-across, along) for along, across in ring] for ring in rings]
+        return new.to_polygon(rings)
+
 
 def _pnpoly(vertx: list[float], verty: list[float], testx: float, testy: float) -> bool:
     """Return True if the test point is inside the polygon (even-odd rule).

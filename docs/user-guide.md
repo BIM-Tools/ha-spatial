@@ -63,7 +63,7 @@ Align until you have used it; the map controls bottom right and the area strip a
 
 | Entry | Does |
 | --- | --- |
-| Change alignment | Starts Align again, to turn the view to another wall |
+| Change alignment | Starts Align again: the view turns to the wall you click and the whole plan turns with it, by at most 45 degrees. Click the old wall to turn it back |
 | Clear *floor* | Removes every room on this floor, one undo step, no confirmation; the outline stays |
 | Start over | Removes all rooms, the outline, the site direction and grid origin; no confirmation. Areas, floors and home location stay |
 

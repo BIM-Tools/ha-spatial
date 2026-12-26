@@ -35,7 +35,6 @@ def problem(**change: Any) -> tuple[str, str] | None:
         "on_facade_overrides": {},
         "grid": METRIC_GRID,
         "outline_written": False,
-        "frame_changed": False,
         **change,
     }
     return change_refusal(**arguments)
@@ -119,27 +118,23 @@ CUT_HALL = {
     ("change", "beyond"),
     [
         ({**CUT_HALL, "outline_written": True}, "hall"),
-        ({**CUT_HALL, "frame_changed": True}, "hall"),
         ({**CUT_HALL, "outline_written": True, "written": {"kitchen": box(0, 0, 5, 3)}}, "hall"),
         ({**CUT_HALL, "written": {"kitchen": box(0, 0, 7, 3)}}, "kitchen"),
         ({**CUT_HALL, "outline_written": True, "written": {"hall": None}}, None),
         ({**CUT_HALL, "written": {"kitchen": box(0, 0, 5, 3)}}, None),
-        ({**CUT_HALL, "outline": None, "frame_changed": True}, None),
+        ({**CUT_HALL, "outline": None, "outline_written": True}, None),
     ],
     ids=[
         "new_outline_cuts_a_stored_room",
-        "new_frame_reads_a_stored_room_across",
         "stored_rooms_checked_beside_the_written",
         "written_room_across",
         "room_removed_in_the_same_change",
-        "stored_rooms_unchecked_without_outline_or_frame_change",
+        "stored_rooms_unchecked_without_a_new_outline",
         "no_outline",
     ],
 )
-def test_outline_and_frame_changes_check_every_room(
-    change: dict[str, Any], beyond: str | None
-) -> None:
-    """Test all rooms are checked when the outline or frame changes, else only the rooms written."""
+def test_a_new_outline_checks_every_room(change: dict[str, Any], beyond: str | None) -> None:
+    """Test all rooms are checked when the outline is written, else only the rooms written."""
     expected = ("outside_outline", f"Beyond the building outline: {beyond}") if beyond else None
     assert problem(**change) == expected
 

@@ -135,8 +135,9 @@ licence of every bundled package (listed in that workflow) and creates the relea
   the building on its left. On an empty plan (no footprint and no outline) it also sends `origin`,
   that edge's left end in the aligned view. Once the site has a bearing, Align leaves the toolbar
   and the header menu's Change alignment starts the same tool.
-  Change alignment is the one move of stored geometry: confirmed, undoable, the rotation reduced to
-  a right angle and then snapped to the grid, in one write.
+  Change alignment is the one move of stored geometry: the integration turns the whole plan with the
+  new bearing in the same write, by at most 45 degrees. It is not in the session history; aligning to
+  the old wall again turns the plan back.
 - The picked building: one polygon held in the panel, never stored. A click picks it before Align,
   and again until an outline is stored (once aligned only one that holds the click, clear of the picked
   one, before the first corner); the Align click picks the clicked wall's
