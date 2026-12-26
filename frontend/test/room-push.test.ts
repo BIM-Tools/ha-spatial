@@ -1,0 +1,347 @@
+// Guards what a drag does to the rooms of a floor: the push, take and outline rules, and that every outcome can be stored.
+
+import difference from "@turf/difference";
+import union from "@turf/union";
+import { polygon } from "@turf/helpers";
+import type { MultiPolygon, Polygon } from "geojson";
+import { describe, expect, test } from "vitest";
+import { type Rings, type Side, sidesOf, type LatticePoint } from "../src/lattice";
+import { type FloorPlan, type Gesture, type NoChange, type Outcome, applyGesture } from "../src/room-push";
+import { rectangle } from "../src/room-shape";
+
+const ring = (...points: [number, number][]): Rings => [points];
+const box = (left: number, bottom: number, right: number, top: number) => rectangle([left, bottom], [right, top]);
+const signedArea = (corners: readonly LatticePoint[]) =>
+  corners.reduce((sum, [x, y], at) => sum + x * corners[(at + 1) % corners.length][1] - corners[(at + 1) % corners.length][0] * y, 0) / 2;
+const areaOf = (rings: Rings) => rings.reduce((sum, corners, at) => sum + (at ? -1 : 1) * Math.abs(signedArea(corners)), 0);
+
+const floor = (rooms: Record<string, Rings>, outline?: Rings): FloorPlan => ({
+  rooms: new Map(Object.entries(rooms)),
+  outline,
+  unitsPerStep: 4,
+  minWidthUnits: 12,
+});
+const living = box(0, 0, 200, 340);
+const kitchen = box(200, 0, 400, 340);
+const plan = floor({ living, kitchen });
+const right = { from: [200, 0], to: [200, 340] } as const;
+
+const done = (of: FloorPlan, gesture: Gesture): Outcome => {
+  const result = applyGesture(of, gesture);
+  if (typeof result === "string") throw new Error(result);
+  return result;
+};
+const stretching = (to: number, exact = false, side: Side = right): Gesture => ({ kind: "stretch", areaId: "living", sides: [{ side, to }], exact });
+const stretch = (of: FloorPlan, to: number, exact = false, side: Side = right) => done(of, stretching(to, exact, side));
+const drawing = (areaId: string, start: LatticePoint, end: LatticePoint, exact = false): Gesture => ({ kind: "box", areaId, start, end, exact });
+const draw = (of: FloorPlan, areaId: string, start: LatticePoint, end: LatticePoint, exact = false) => done(of, drawing(areaId, start, end, exact));
+
+const after = (of: FloorPlan, outcome: Outcome): Map<string, Rings> => {
+  const rooms = new Map(of.rooms);
+  for (const [id, rings] of outcome.shapes) {
+    if (rings) rooms.set(id, rings);
+    else rooms.delete(id);
+  }
+  return rooms;
+};
+
+function expectStorable(rings: Rings) {
+  for (const corners of rings) {
+    expect(corners.length).toBeGreaterThanOrEqual(3);
+    corners.forEach((corner, at) => {
+      const previous = corners[(at + corners.length - 1) % corners.length];
+      const next = corners[(at + 1) % corners.length];
+      expect(Number.isInteger(corner[0]) && Number.isInteger(corner[1])).toBe(true);
+      const [ux, uy, wx, wy] = [corner[0] - previous[0], corner[1] - previous[1], next[0] - corner[0], next[1] - corner[1]];
+      expect(ux * ux + uy * uy).toBeGreaterThanOrEqual(16);
+      const dot = ux * wx + uy * wy;
+      expect(dot < 0 && 2 * dot * dot > (ux * ux + uy * uy) * (wx * wx + wy * wy)).toBe(false);
+    });
+    const points = new Set(corners.map(String));
+    expect(points.size).toBe(corners.length);
+  }
+}
+
+const areaOfGeometry = (geometry: Polygon | MultiPolygon | undefined) => {
+  const parts = !geometry ? [] : geometry.type === "Polygon" ? [geometry.coordinates] : geometry.coordinates;
+  return parts.reduce((sum, part) => sum + areaOf(part.map((closed) => closed.slice(0, -1).map(([x, y]) => [x, y] as const))), 0);
+};
+
+function expectNoCrossing(rooms: Map<string, Rings>, outline: Rings | undefined) {
+  if (!outline) return;
+  for (const rings of rooms.values()) {
+    const area = areaOf(rings);
+    const outside = difference({ type: "FeatureCollection", features: [rings, outline].map(toFeature) })?.geometry;
+    const beyond = areaOfGeometry(outside);
+    expect(Math.min(beyond, area - beyond)).toBeCloseTo(0, 3);
+  }
+}
+
+const toFeature = (rings: Rings) => polygon(rings.map((corners) => [...corners, corners[0]].map(([x, y]) => [x, y])));
+
+function expectNoOverlap(rooms: Map<string, Rings>) {
+  const shapes = [...rooms.values()].map(toFeature);
+  if (shapes.length < 2) return;
+  const total = areaOfGeometry(union({ type: "FeatureCollection", features: shapes })!.geometry);
+  expect(total).toBeCloseTo([...rooms.values()].reduce((sum, rings) => sum + areaOf(rings), 0), 0);
+}
+
+function expectValid(of: FloorPlan, outcome: Outcome) {
+  for (const rings of outcome.shapes.values()) if (rings) expectStorable(rings);
+  expectNoOverlap(after(of, outcome));
+  expectNoCrossing(after(of, outcome), of.outline);
+}
+
+const areas = (outcome: Outcome) =>
+  Object.fromEntries([...outcome.shapes].map(([id, rings]) => [id, rings ? areaOf(rings) : 0]));
+
+describe("applyGesture", () => {
+  test("joins a leftover, leaves it with exact, and changes nothing at the start", () => {
+    expect(stretch(plan, 160, true).shapes.has("kitchen")).toBe(false);
+    expect(stretch(plan, 390).covered).toEqual(["kitchen"]);
+    expect(areaOf(stretch(plan, 390).shapes.get("living")!)).toBe(400 * 340);
+    expect(areaOf(stretch(plan, 390, true).shapes.get("living")!)).toBe(390 * 340);
+    expect(applyGesture(plan, stretching(200))).toBe("unchanged");
+  });
+
+  test.each<[string, LatticePoint, LatticePoint, Record<string, number>]>([
+    ["a notch", [190, 100], [260, 200], { living: 68000 + 6000, kitchen: 68000 - 6000 }],
+    ["a corner notch", [190, 280], [260, 340], { living: 68000 + 3600, kitchen: 68000 - 3600 }],
+  ])("an added box leaves %s in the neighbour", (_, start, end, expected) => {
+    const outcome = draw(plan, "living", start, end);
+    expectValid(plan, outcome);
+    expect(areas(outcome)).toEqual(expected);
+    expect([outcome.covered, outcome.split]).toEqual([[], []]);
+    expect(areaOf(outcome.lost.get("kitchen")![0])).toBe(68000 - expected.kitchen);
+  });
+
+  test.each<[string, LatticePoint, LatticePoint, Record<string, number>, string[], string[]]>([
+    ["a hole", [260, 100], [340, 200], { toilet: 8000, kitchen: 60000 }, [], []],
+    ["a split, the largest part stays", [200, 100], [400, 140], { toilet: 8000, kitchen: 200 * 200 }, [], ["kitchen"]],
+    ["a covered room", [200, 0], [400, 340], { toilet: 68000, kitchen: 0 }, ["kitchen"], []],
+    ["a 20 cm leftover, covered and joined", [208, 0], [400, 340], { toilet: 68000, kitchen: 0 }, ["kitchen"], []],
+    ["two neighbours at once", [150, 100], [250, 200], { toilet: 10000, living: 63000, kitchen: 63000 }, [], []],
+    ["a thin arm, which joins", [200, 0], [300, 338], { toilet: 100 * 340, kitchen: 100 * 340 }, [], []],
+  ])("a new room leaves %s", (_, start, end, expected, covered, split) => {
+    const outcome = draw(plan, "toilet", start, end);
+    expectValid(plan, outcome);
+    expect(areas(outcome)).toEqual(expected);
+    expect([outcome.covered, outcome.split]).toEqual([covered, split]);
+  });
+
+  test("of two equal parts of a split the one with the lower bottom stays", () => {
+    const hooked = ring([0, -25], [200, -25], [200, 100], [50, 100], [50, 150], [250, 150], [250, -50], [300, -50], [300, 200], [0, 200]);
+    expect(draw(floor({ kitchen: hooked }), "toilet", [-20, 100], [60, 150]).shapes.get("kitchen")![0]).toContainEqual([300, -50]);
+  });
+
+  test("an exact box leaves a thin arm bare", () => {
+    expect(areas(draw(plan, "toilet", [200, 0], [300, 338], true))).toEqual({ toilet: 100 * 338, kitchen: 100 * 340 });
+  });
+
+  test("a small jog flattens to the inner line", () => {
+    const outcome = draw(plan, "living", [200, 100], [260, 338]);
+    expectValid(plan, outcome);
+    expect(areaOf(outcome.shapes.get("living")!)).toBe(200 * 338 + 60 * 238);
+  });
+
+  const threeBeside = floor({ living, a: box(200, 0, 300, 100), b: box(200, 100, 400, 220), c: box(200, 220, 350, 340) });
+  test.each<[string, FloorPlan, Record<string, number>]>([
+    ["three neighbours", threeBeside, { living: 160 * 340, a: 140 * 100, b: 240 * 120, c: 190 * 120 }],
+    ["no neighbour", floor({ living }), { living: 160 * 340 }],
+    ["a neighbour longer than the shared stretch", floor({ living, kitchen: box(200, 0, 400, 440) }), { living: 160 * 340, kitchen: 200 * 440 + 40 * 340 }],
+    ["a neighbour across the outline", floor({ living, kitchen }, living), { living: 160 * 340 }],
+  ])("a pull with %s", (_, of, expected) => {
+    const outcome = stretch(of, 160);
+    expectValid(of, outcome);
+    expect(areas(outcome)).toEqual(expected);
+    expect([...outcome.gained.keys()]).toEqual(Object.keys(expected).filter((id) => id !== "living"));
+  });
+
+  test("a pull under one step takes no neighbour along", () => {
+    expect([...stretch(plan, 198).shapes.keys()]).toEqual(["living"]);
+  });
+
+  test("a corner stretch pushes one side while the other pulls", () => {
+    const of = floor({ living, kitchen, bath: box(0, 340, 200, 440) });
+    const top = { from: [200, 340], to: [0, 340] } as const;
+    const outcome = done(of, { kind: "stretch", areaId: "living", sides: [{ side: right, to: 240 }, { side: top, to: 300 }], exact: false });
+    expectValid(of, outcome);
+    expect(areas(outcome)).toEqual({ living: 240 * 300, kitchen: 68000 - 40 * 300, bath: 200 * 140 });
+  });
+
+  test("the two pieces of a side split by a notch move alone and act as one once joined", () => {
+    const notched = ring([0, 0], [200, 0], [200, 100], [160, 100], [160, 200], [200, 200], [200, 340], [0, 340]);
+    const of = floor({ living: notched });
+    const lower = { from: [200, 0], to: [200, 100] } as const;
+    expect(areaOf(stretch(of, 240, false, lower).shapes.get("living")!)).toBe(areaOf(notched) + 40 * 100);
+    expect(sidesOf(stretch(of, 160, false, lower).shapes.get("living")!)).toContainEqual({ from: [160, 0], to: [160, 200] });
+  });
+
+  test("an inward stretch past the opposite wall leaves nothing to store", () => {
+    expect(applyGesture(floor({ living }), stretching(-100))).toBe("no_floor");
+  });
+
+  test("a leftover stays bare when joining it makes a side under one step", () => {
+    const of = floor({ living, kitchen: box(200, 0, 400, 342) });
+    const outcome = stretch(of, 390);
+    expectValid(of, outcome);
+    expect(areas(outcome)).toEqual({ living: 390 * 340, kitchen: 0 });
+  });
+
+  const straight = box(0, 0, 400, 340);
+  const lShaped = ring([0, 0], [400, 0], [400, 150], [200, 150], [200, 340], [0, 340]);
+  const slanted = ring([0, 0], [400, 0], [200, 340], [0, 340]);
+  test.each<[string, Rings, LatticePoint, LatticePoint, number]>([
+    ["straight, from inside", straight, [300, 100], [500, 200], 100 * 100],
+    ["straight, from outside", straight, [500, 100], [300, 200], 100 * 100],
+    ["straight, from its wall inward", straight, [400, 100], [300, 200], 100 * 100],
+    ["straight, from its wall outward", straight, [400, 100], [500, 200], 100 * 100],
+    ["L-shaped, from inside", lShaped, [100, 100], [300, 300], 100 * 200 + 100 * 50],
+    ["L-shaped, from outside", lShaped, [300, 300], [100, 100], 100 * 150],
+  ])("a box over an outline that is %s keeps the side it started on", (_, outline, start, end, area) => {
+    const of = floor({}, outline);
+    const outcome = draw(of, "living", start, end);
+    expectValid(of, outcome);
+    expect(areaOf(outcome.shapes.get("living")!)).toBe(area);
+  });
+
+  test.each<[string, LatticePoint, LatticePoint, [number, number][]]>([
+    ["inside", [100, 100], [400, 200], [[100, 100], [341, 100], [282, 200], [100, 200]]],
+    ["outside", [400, 200], [100, 100], [[342, 100], [400, 100], [400, 200], [283, 200]]],
+  ])("a box over a slanted outline, started %s, rounds to its own side", (_, start, end, corners) => {
+    const of = floor({}, slanted);
+    const outcome = draw(of, "living", start, end);
+    expectValid(of, outcome);
+    expect(outcome.shapes.get("living")![0]).toHaveLength(4);
+    expect(outcome.shapes.get("living")![0]).toEqual(expect.arrayContaining(corners));
+  });
+
+  test("a box over a hole in the outline leaves the hole free", () => {
+    const of = floor({}, [...box(0, 0, 400, 340), ...box(100, 100, 200, 200)]);
+    const outcome = draw(of, "living", [50, 50], [250, 250]);
+    expectValid(of, outcome);
+    expect(areaOf(outcome.shapes.get("living")!)).toBe(200 * 200 - 100 * 100);
+  });
+
+  const west = ring([0, 0], [300, 0], [200, 340], [0, 340]);
+  const east = ring([300, 0], [400, 0], [400, 340], [200, 340]);
+
+  test("both rooms of a slanted wall hold the rounded corner", () => {
+    const of = floor({ living: west, kitchen: east });
+    const outcome = done(of, { kind: "move", areaId: "kitchen", delta: [-60, -60], exact: false });
+    expectValid(of, outcome);
+    for (const id of ["living", "kitchen"]) expect(outcome.shapes.get(id)![0]).toContainEqual([222, 0]);
+  });
+
+  test("a room beyond a slanted outline takes no corner that would reach across it", () => {
+    const of = floor({ living: west, kitchen: east }, west);
+    const outcome = draw(of, "toilet", [100, 100], [320, 200]);
+    expectValid(of, outcome);
+    expect(outcome.shapes.get("toilet")![0]).toEqual(expect.arrayContaining([[270, 100], [241, 200]]));
+    expect(outcome.shapes.has("kitchen")).toBe(false);
+  });
+
+  test.each<[string, Gesture, NoChange]>([
+    ["a box under one step", drawing("toilet", [0, 0], [3, 100]), "too_small"],
+    ["an added box apart from the room", drawing("living", [500, 0], [600, 100]), "apart"],
+    ["a box inside the room", drawing("living", [50, 50], [100, 100]), "unchanged"],
+    ["a move by nothing", { kind: "move", areaId: "living", delta: [0, 0], exact: false }, "unchanged"],
+  ])("%s changes nothing", (_, gesture, why) => {
+    expect(applyGesture(plan, gesture)).toBe(why);
+  });
+
+  test("a short edge along a slanted outline cannot be stored", () => {
+    expect(applyGesture(floor({}, slanted), drawing("living", [300, 20], [342, 100]))).toBe("unstorable");
+  });
+
+  const narrow = floor({ living, shaft: box(0, -100, 10, 0) });
+  const bottom = { from: [0, 0], to: [200, 0] } as const;
+  test.each<[string, Gesture, Record<string, number>]>([
+    ["follows a pull", stretching(40, false, bottom), { living: 200 * 300, shaft: 10 * 140 }],
+    ["keeps the rest after a nick", drawing("toilet", [-50, -150], [50, -96]), { toilet: 100 * 54, shaft: 10 * 96 }],
+    ["moves", { kind: "move", areaId: "shaft", delta: [-50, 0], exact: false }, { shaft: 1000 }],
+  ])("a room that had no floor inside its walls %s", (_, gesture, expected) => {
+    expect(areas(done(narrow, gesture))).toEqual(expected);
+  });
+
+  test("a room that had no floor inside its walls goes back to the rooms to place once a push leaves it no net area", () => {
+    const side = { from: [0, 0], to: [200, 0] } as const;
+    expect(done(narrow, stretching(-96, false, side)).shapes.get("shaft")).toBeNull();
+  });
+
+  test("a neighbour left with no floor inside its walls is covered", () => {
+    const of = floor({ k: box(0, 0, 100, 340) }, box(0, 0, 400, 340));
+    expect(draw(of, "t", [6, 0], [200, 326]).covered).toEqual(["k"]);
+  });
+
+  test("a neighbour with a thin arm beside a wide part stays", () => {
+    const of = floor({ k: box(0, 0, 100, 340) });
+    const outcome = draw(of, "t", [4, 0], [200, 310]);
+    expectValid(of, outcome);
+    expect(outcome.covered).toEqual([]);
+    expect(areaOf(outcome.shapes.get("k")!)).toBe(100 * 30 + 4 * 310);
+  });
+
+  test("a dragged room with a thin arm beside a wide part is kept", () => {
+    const of = floor({ t: box(0, 0, 40, 40) });
+    expect(areas(draw(of, "t", [36, 40], [40, 140]))).toEqual({ t: 40 * 40 + 4 * 100 });
+  });
+
+  const notchedLeft = ring([0, 0], [200, 0], [200, 340], [0, 340], [0, 200], [150, 200], [150, 100], [0, 100]);
+  test.each<[string, FloorPlan, number, Outcome["gaps"]]>([
+    ["the stretch it shares with a neighbour", floor({ living, kitchen: box(200, 0, 400, 100) }), 160, [{ side: { from: [200, 0], to: [200, 100] }, to: 160 }]],
+    ["where it stopped before the opposite wall", floor({ living: notchedLeft, kitchen }), 100, [{ side: right, to: 154 }]],
+    ["nothing without a neighbour", floor({ living }), 160, []],
+  ])("an exact inward stretch reports as a gap %s", (_, of, to, gaps) => {
+    expect(stretch(of, to, true).gaps).toEqual(gaps);
+  });
+
+  test("a stretch that neighbours follow reports no gap", () => {
+    expect(stretch(plan, 160).gaps).toEqual([]);
+  });
+
+  test("a move takes the room along and pushes what it meets", () => {
+    const outcome = done(plan, { kind: "move", areaId: "living", delta: [100, 0], exact: false });
+    expectValid(plan, outcome);
+    expect(areas(outcome)).toEqual({ living: 68000, kitchen: 100 * 340 });
+  });
+
+  test("500 seeded drags inside a slanted outline leave a floor that can be stored", () => {
+    let seed = 1;
+    const random = (low: number, high: number) => low + ((seed = (seed * 48271) % 2147483647) % (high - low + 1));
+    const outline = ring([0, 0], [460, 0], [400, 340], [0, 340]);
+    const start = floor(
+      { a: box(0, 0, 201, 163), b: box(201, 0, 398, 163), c: box(0, 163, 130, 340), d: box(130, 163, 271, 339), e: box(271, 163, 398, 340) },
+      outline,
+    );
+    let of = start;
+    let changed = 0;
+    for (let turn = 0; turn < 500; turn++) {
+      if (turn % 20 === 0) of = start;
+      const ids = [...of.rooms.keys()];
+      const areaId = turn % 7 === 0 || !ids.length ? `new${turn}` : ids[random(0, ids.length - 1)];
+      const rings = of.rooms.get(areaId);
+      const exact = random(0, 4) === 0;
+      const kind = rings ? random(0, 2) : 0;
+      let gesture: Gesture;
+      if (kind === 0) {
+        const from: LatticePoint = [random(-20, 420), random(-20, 360)];
+        gesture = { kind: "box", areaId, start: from, end: [from[0] + random(-160, 160), from[1] + random(-160, 160)], exact };
+      } else if (kind === 1) {
+        gesture = { kind: "move", areaId, delta: [random(-80, 80), random(-80, 80)], exact };
+      } else {
+        const sides = sidesOf(rings!).filter((side) => side.from[0] === side.to[0] || side.from[1] === side.to[1]);
+        if (!sides.length) continue;
+        const side = sides[random(0, sides.length - 1)];
+        const across = side.from[0] === side.to[0] ? 0 : 1;
+        gesture = { kind: "stretch", areaId, sides: [{ side, to: side.from[across] + random(-90, 90) }], exact };
+      }
+      const outcome = applyGesture(of, gesture);
+      if (typeof outcome === "string") continue;
+      changed++;
+      expectValid(of, outcome);
+      of = { ...of, rooms: after(of, outcome) };
+    }
+    expect(changed).toBeGreaterThan(300);
+  }, 60_000);
+});

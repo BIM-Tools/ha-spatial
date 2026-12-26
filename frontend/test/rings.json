@@ -1,0 +1,54 @@
+[
+  {
+    "name": "a short edge",
+    "accepted": false,
+    "rings": [[[0, 0], [100, 0], [100, 100], [3, 100], [3, 103], [0, 103]]]
+  },
+  {
+    "name": "a sharp corner",
+    "accepted": false,
+    "rings": [[[0, 0], [100, 0], [0, 40]]]
+  },
+  {
+    "name": "a ring that crosses itself",
+    "accepted": false,
+    "rings": [[[0, 0], [100, 0], [100, 100], [50, 100], [50, -50], [0, -50]]]
+  },
+  {
+    "name": "a ring that touches itself",
+    "accepted": false,
+    "rings": [[[0, 0], [100, 0], [100, 100], [200, 100], [200, 200], [100, 200], [100, 100], [0, 100]]]
+  },
+  {
+    "name": "a ring that shares an edge with a hole",
+    "accepted": false,
+    "rings": [
+      [[0, 0], [100, 0], [100, 100], [0, 100]],
+      [[0, 20], [40, 20], [40, 60], [0, 60]]
+    ]
+  },
+  {
+    "name": "a hole that splits the inside",
+    "accepted": false,
+    "rings": [
+      [[0, 0], [200, 0], [200, 100], [0, 100]],
+      [[100, 0], [140, 50], [100, 100], [60, 50]]
+    ]
+  },
+  {
+    "name": "a shape with a hole",
+    "accepted": true,
+    "rings": [
+      [[0, 0], [200, 0], [200, 200], [0, 200]],
+      [[50, 50], [150, 50], [150, 150], [50, 150]]
+    ]
+  },
+  {
+    "name": "a hole that touches the wall in one point",
+    "accepted": true,
+    "rings": [
+      [[0, 0], [200, 0], [200, 200], [0, 200]],
+      [[100, 0], [140, 50], [100, 100], [60, 50]]
+    ]
+  }
+]

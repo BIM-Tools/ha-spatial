@@ -214,9 +214,9 @@ What is and is not checked automatically:
 - On every push and pull request to `main`: `CI Tests` (tests, line coverage with a 99% floor,
   mypy strict), `Validate` (hassfest, HACS, ruff, no-`CLAUDE.md` check) and `Frontend` (tsc,
   vitest, a build, `sync_frontend_versions.py --check`).
-- `E2E` runs on the same triggers but is not a required check yet: it covers two rooms drawn
-  with the mouse in the panel of a fresh Home Assistant, the second snapped to the first, and one
-  edge and one corner drag, and nothing else of the panel.
+- `E2E` runs on the same triggers but is not a required check yet: in the panel of a fresh Home
+  Assistant, with mouse and touch, it covers five rooms drawn from empty, a shared wall pulled,
+  pushed and undone, a typed width and a new room, and nothing else of the panel.
 - `Newer Home Assistant`, Mondays, not required: tests on the newest test package (betas
   included), e2e on the `stable` and `beta` images.
 - On a pushed `v*` tag: `Release` builds the panel and `spatial.zip` (the integration with the

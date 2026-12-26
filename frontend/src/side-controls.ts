@@ -1,146 +1,204 @@
-// Every side of the active rectangle is a handle that stretches it by drag or opens a field to type its length; each length shows once, on a chip. Every side of an outline of another shape is a chip with its length that drags it.
+// The lengths of the selected shape as fields that take a typed size, and on a touch screen the grips that mark the walls that drag.
 
-import { mdiDragVertical } from "@mdi/js";
 import type { Polygon, Position } from "geojson";
 import { type Map as MapLibreMap, Marker } from "maplibre-gl";
-import { type BoxInteraction, coarsePointer } from "./box-interaction";
-import { type ScreenBox, type Size, isSmall, placeLabels, screenShape, viewportOf } from "./draft-labels";
-import { type Pixel, type ResizeTarget, resizeCursor } from "./edge-drag";
-import { type ChangeOrRefusal, type SideHandle, axisSides, edgeLengths, isAxisRectangle, resizeChange, sideHandles, sideLabels } from "./plan";
-import type { LatticePoint, PlanFrame } from "./site-frame";
-import type { LatticeEdge } from "./snap";
+import { type TypedSide, movedSide } from "./drag-gesture";
+import { isSmall, placeLabels } from "./draft-labels";
+import { type Editing, type SideActions, lengthButton, lengthField, showLength } from "./length-field";
+import { type ResizeTarget, coarsePointer, type ScreenBox, type Size, screenShape, viewportOf } from "./screen";
+import { type AxisSide, axisSides, edgeLengths, isAxisRectangle, sideHandles, sideLabels } from "./plan";
+import type { PlanFrame } from "./site-frame";
+import { type LatticeEdge, type Rings, type Side, axisOf, edgesOf, overlapAlong, sideAt } from "./lattice";
+import { BUILDING } from "./areas";
 import { planPill, planPillHeld } from "./styles";
-import { type HassUnits, parseLength, typedLength } from "./units";
+import type { HassUnits } from "./units";
 
-/** The active shape whose sides get controls, an axis rectangle or the outline, with the frame and units they are built in. */
 export interface SideRoom {
   areaId: string;
+  name: string;
   footprint: Polygon;
   frame: PlanFrame;
   units: HassUnits;
-  // The axis edges of the floor's other rooms: a length stays off a side it shares with one.
   roomEdges: readonly LatticeEdge[];
+  outline: Rings | undefined;
 }
 
-/** What the side controls ask of the editor. */
-export interface SideActions {
-  // A chip or grip tapped or clicked without a drag.
-  open(edgeIndex: number): void;
-  // Escape, or Enter on an unchanged length, in the field; also a drag the browser cancelled.
-  close(): void;
-  resize(resized: ChangeOrRefusal): void;
-}
-
-/** The Markers of the side controls. */
 export interface SideControls {
-  /**
-   * Moves each control to its side of a resize draft and counts the lengths; the held edge's handle gets a
-   * primary ring. Returns where the visible pills now sit on the map.
-   */
+  moving: [Position, Position] | undefined;
   follow(draft: Polygon, held: ResizeTarget): ScreenBox[];
-  remove(): void;
+  hide(hidden: boolean): void;
+  remove(): Side | undefined;
 }
 
-// A finger needs a 44 px target; the chip inside it keeps its size and gets a grip mark.
-const HIT_BOX_STYLE =
-  "display: flex; align-items: center; justify-content: center; box-sizing: border-box; min-width: 44px; min-height: 44px; margin: 0; padding: 0; border: none; background: none";
-const MARKED_CHIP_STYLE = `${planPill}; gap: 2px; padding: 0 8px 0 2px; --mdc-icon-size: 14px`;
-// Lies along its side: 28 x 22 px on a side across the screen, 22 x 28 px on one down it.
-const gripStyle = (across: boolean) => `${planPill}; width: ${across ? 28 : 22}px; height: ${across ? 22 : 28}px; padding: 0; --mdc-icon-size: 16px`;
-// A control sits on the map, inside a Marker that would block focus; its presses, touches and keys stay
-// its own. Mouse moves and releases still reach the map, so a move dragged across a control goes on.
+export interface SideOptions {
+  map: MapLibreMap;
+  room: SideRoom;
+  editing: Editing | undefined;
+  actions: SideActions;
+  avoid?: () => readonly ScreenBox[];
+}
+
+const gripStyle = (across: boolean) =>
+  `${planPill}; width: ${across ? 28 : 20}px; height: ${across ? 20 : 28}px; padding: 0; border: 1.5px solid var(--primary-color)`;
+// Mouse moves and releases are not listed, so a drag goes on across a control.
 const MAP_EVENTS = ["mousedown", "touchstart", "touchmove", "touchend", "click", "dblclick", "keydown"];
 
-// Where a DOM event on a Marker falls on the map.
-const pixelOn = (map: MapLibreMap, event: MouseEvent): Pixel => {
-  const box = map.getContainer().getBoundingClientRect();
-  return { x: event.clientX - box.left, y: event.clientY - box.top };
+const marker = (map: MapLibreMap, control: HTMLElement, at: readonly number[]) => {
+  const element = document.createElement("span");
+  element.style.pointerEvents = control.style.pointerEvents;
+  element.append(control);
+  return new Marker({ element }).setLngLat(at as [number, number]).addTo(map);
 };
 
-const latticeCorners = (frame: PlanFrame, rectangle: Polygon): LatticePoint[] =>
-  rectangle.coordinates[0].slice(0, -1).map((corner) => frame.toLattice(corner));
-
-const ariaLabel = (handle: SideHandle, length: string, typed: boolean) => {
-  if (!typed) return `${length} side: drag to move it`;
-  return handle === "length" ? `${length} side: drag to stretch, or press to type a length` : `Side of ${length}: drag to stretch, or press to type a length`;
+const keepEventsFromMap = (control: HTMLElement) => {
+  const closed = control instanceof HTMLButtonElement;
+  if (closed) {
+    control.addEventListener("touchstart", () => (control.dataset.touched = ""));
+    for (const type of ["touchend", "touchcancel"]) control.addEventListener(type, () => delete control.dataset.touched);
+  }
+  for (const type of MAP_EVENTS) {
+    if (closed && type.startsWith("touch")) continue;
+    control.addEventListener(type, (event) => {
+      if (type === "mousedown" && (event as MouseEvent).button === 1) return;
+      if (control instanceof HTMLButtonElement && ((event as KeyboardEvent).ctrlKey || (event as KeyboardEvent).metaKey) && type === "keydown") return;
+      event.stopPropagation();
+    });
+  }
 };
 
-// A built control: the element in the Marker; for a chip or grip the pill that shows it, a chip's length, and
-// the side it drags, which a chip of a small room takes from the side it carries to the side it stands at.
-interface Control {
-  element: HTMLElement;
-  face?: HTMLElement;
-  length?: Text;
-  edge: number;
+const mark = (className: string, style: string) => {
+  const element = Object.assign(document.createElement("span"), { className });
+  element.style.cssText = `${style}; pointer-events: none`;
+  return element;
+};
+
+interface ShownSide {
+  across: boolean;
+  place?: AxisSide;
+  shows: boolean;
+  typed?: TypedSide;
+  drags: boolean;
 }
 
-/**
- * A Marker per side of the room: on a rectangle a length chip, a grip, or the length field for
- * `editingSide`; on an outline of another shape a length chip on every side, which only drags, as a
- * typed length has no rule for which corners move. `placeLabels` puts the chips outside their sides; on a room
- * whose shorter side is under 60 px they stand at the bottom and right (or the sides opposite), a chip
- * stepping to the opposite side of its pair when the rule puts it there, and the grips stay hidden until a
- * control is pressed or a length is typed. Custom: a grip is reachable only through that press, so a small
- * room is resized from its chips, and the grips come back only until the controls are rebuilt, not when the
- * room is pressed again later. An unmeasured map container gives no viewport, so nothing is flipped by its edge.
- */
-export function showSideControls(
-  map: MapLibreMap,
-  interaction: BoxInteraction,
-  room: SideRoom,
-  editingSide: number | undefined,
-  actions: SideActions,
-  // Other rooms' label boxes on screen, in map container pixels, which the chips keep clear of.
-  avoid?: () => readonly ScreenBox[],
-): SideControls {
-  const corners = latticeCorners(room.frame, room.footprint);
-  const rectangle = isAxisRectangle(room.frame, room.footprint);
-  const handles: SideHandle[] = rectangle ? sideHandles(corners, room.roomEdges) : corners.map(() => "length");
-  // A rectangle's draft may start its ring at another corner, so its sides match by place; any other shape keeps its corner order.
-  const places = rectangle ? axisSides(corners) : undefined;
-  let field: HTMLInputElement | undefined;
-  const controls: Control[] = [];
-  let revealed = editingSide !== undefined;
-  let drawn = room.footprint;
-  const markers = sideLabels(room.frame, room.footprint, room.units).map(({ at, edgeIndex, text }) => {
-    if (edgeIndex === editingSide && rectangle) {
-      field = lengthField(room, edgeIndex, actions);
-      controls.push({ element: field, edge: edgeIndex });
-    } else {
-      const across = places?.[edgeIndex] === "bottom" || places?.[edgeIndex] === "top";
-      const reveal = () => {
-        if (revealed) return;
-        revealed = true;
-        place(drawn);
-      };
-      controls.push(sideHandle(map, interaction, room, edgeIndex, handles[edgeIndex], text, across, rectangle, actions, reveal));
-    }
-    const control = controls[edgeIndex].element;
-    for (const type of MAP_EVENTS) control.addEventListener(type, (event) => event.stopPropagation());
-    const element = document.createElement("span");
-    element.append(control);
-    return new Marker({ element }).setLngLat(at as [number, number]).addTo(map);
+function sidesShown({ areaId, footprint, frame, outline, roomEdges }: SideRoom): ShownSide[] {
+  const rings: Rings = frame.ringsOf(footprint);
+  const isOutline = areaId === BUILDING;
+  const rectangle = isAxisRectangle(frame, footprint);
+  const places = rectangle ? axisSides(rings[0]) : [];
+  const handles = rectangle ? sideHandles(rings[0], roomEdges) : [];
+  return edgesOf(rings[0]).map(([from, to], edgeIndex) => {
+    const straight = from[0] === to[0] || from[1] === to[1];
+    const shows = !rectangle || handles[edgeIndex];
+    const side = shows && straight && (rectangle || !isOutline) ? sideAt(rings, edgeIndex) : undefined;
+    const wall = side && movedSide(rings, side, outline);
+    return {
+      across: from[1] === to[1],
+      place: places[edgeIndex],
+      shows,
+      typed: wall && { side, wall },
+      drags: isOutline ? rings.length === 1 : straight,
+    };
   });
-  // Where each control stands for a draft: its text set, each pill measured, `placeLabels` asked for the chips'
-  // spots. A side keeps its control through the drag; `drawn` is the draft the map's own moves re-place.
+}
+
+const nearestEdge = ({ side, moved }: Editing, sides: readonly ShownSide[]) => {
+  const off = (other: Side) => Math.hypot(other.from[0] + other.to[0] - side.from[0] - side.to[0], other.from[1] + other.to[1] - side.from[1] - side.to[1]);
+  let best: number | undefined;
+  sides.forEach(({ typed }, index) => {
+    const other = typed?.side;
+    if (!other || axisOf(other).across !== axisOf(side).across || !(moved || overlapAlong([side.from, side.to], [other.from, other.to]) > 0)) return;
+    if (best === undefined || off(other) < off(sides[best].typed!.side)) best = index;
+  });
+  return best;
+};
+
+const neighbouringField = (sides: readonly ShownSide[], open: number, back: boolean) => {
+  const fields = sides.flatMap(({ typed }, edgeIndex) => (typed ? [edgeIndex] : []));
+  const step = fields.indexOf(open) + (back ? fields.length - 1 : 1);
+  return fields.length > 1 ? sides[fields[step % fields.length]].typed!.side : undefined;
+};
+
+const coversAny = ({ centre, size }: ScreenBox, points: readonly { x: number; y: number }[]) =>
+  points.some((at) => Math.abs(at.x - centre.x) < size.width / 2 && Math.abs(at.y - centre.y) < size.height / 2);
+
+function keepOnMap(map: MapLibreMap, error: HTMLElement) {
+  error.style.transform = "translateX(-50%)";
+  const [own, view] = [error.getBoundingClientRect(), map.getContainer().getBoundingClientRect()];
+  const shift = Math.max(view.left + 8 - own.left, 0) + Math.min(view.right - 8 - own.right, 0);
+  error.style.transform = `translateX(calc(-50% + ${shift}px))`;
+}
+
+function visibleBoxes(map: MapLibreMap, controls: readonly (HTMLElement | undefined)[], markers: readonly (Marker | undefined)[]): ScreenBox[] {
+  const mapBox = map.getContainer().getBoundingClientRect();
+  return controls.flatMap((control, edgeIndex) => {
+    if (!control || markers[edgeIndex]!.getElement().style.visibility === "hidden") return [];
+    const { left, top, width, height } = control.getBoundingClientRect();
+    return [{ centre: { x: left + width / 2 - mapBox.left, y: top + height / 2 - mapBox.top }, size: { width, height } }];
+  });
+}
+
+function removeControl(each: Marker) {
+  const control = each.getElement().firstElementChild as HTMLElement;
+  if (!("touched" in control.dataset)) {
+    each.remove();
+    return;
+  }
+  // A touch's events stop at an element that left the page, and the map would never see the finger lift.
+  control.style.visibility = "hidden";
+  for (const type of ["touchend", "touchcancel"]) control.addEventListener(type, () => each.remove());
+}
+
+export function showSideControls({ map, room, editing, actions, avoid }: SideOptions): SideControls {
+  const sides = sidesShown(room);
+  const rectangle = sides[0].place !== undefined;
+  const labels = sideLabels(room.frame, room.footprint, room.units);
+  const open = editing && nearestEdge(editing, sides);
+  if (open !== undefined) Object.assign(editing!, { side: sides[open].typed!.side, moved: false });
+  const next = (back: boolean) => neighbouringField(sides, open!, back);
+  const openEdge = editing?.closed ? undefined : open;
+  let field: ReturnType<typeof lengthField> | undefined;
+  const controls: (HTMLElement | undefined)[] = sides.map(({ shows, typed }, edgeIndex) => {
+    if (!shows) return undefined;
+    if (!typed) return mark("side-length", planPill);
+    if (edgeIndex !== openEdge) return lengthButton(() => actions.edit(typed.side));
+    field = lengthField(room.name, room.units, editing!, typed, edgeLengths(room.frame, room.footprint)[edgeIndex], actions, next);
+    return field.element;
+  });
+  const markers = controls.map((control, edgeIndex) => {
+    if (!control) return undefined;
+    if (!control.style.pointerEvents) keepEventsFromMap(control);
+    return marker(map, control, labels[edgeIndex].at);
+  });
+
+  const grips = coarsePointer()
+    ? sides.map(({ drags, across }, edgeIndex) => (drags ? marker(map, mark("side-grip", gripStyle(across)), labels[edgeIndex].at) : undefined))
+    : [];
+  markers.forEach((each, edgeIndex) => each && (each.getElement().style.zIndex = edgeIndex === openEdge ? "2" : "1"));
+  const all = [...markers, ...grips].filter((each) => each !== undefined);
+  const endsOf = ({ from, to }: Side): [Position, Position] => [room.frame.fromLattice(from), room.frame.fromLattice(to)];
+  let drawn = room.footprint;
+  let plain = false;
   function place(draft: Polygon) {
     drawn = draft;
-    const draftPlaces = places && axisSides(latticeCorners(room.frame, draft));
-    const labels = sideLabels(room.frame, draft, room.units);
-    const labelOf = (edgeIndex: number) => labels[draftPlaces && places ? draftPlaces.indexOf(places[edgeIndex]) : edgeIndex];
+    const draftPlaces = rectangle ? axisSides(room.frame.ringsOf(draft)[0]) : [];
+    const now = sideLabels(room.frame, draft, room.units);
+    const labelOf = (edgeIndex: number) => now[rectangle ? draftPlaces.indexOf(sides[edgeIndex].place!) : edgeIndex];
     controls.forEach((control, edgeIndex) => {
+      if (!control || control === field?.element) return;
       const { text } = labelOf(edgeIndex);
-      if (control.length) control.length.data = text;
-      control.element.setAttribute("aria-label", ariaLabel(handles[edgeIndex], text, rectangle));
+      if (plain || !(control instanceof HTMLButtonElement)) {
+        control.textContent = text;
+        return;
+      }
+      showLength(control, sides[edgeIndex].typed!.side, room.name, text);
     });
-    const shape = screenShape(draft.coordinates[0].slice(0, -1).map((corner) => map.project(corner as [number, number])));
-    // In the room's own side order, which the draft's ring may not start with.
-    const drawnIndex = (edgeIndex: number) => labels.indexOf(labelOf(edgeIndex));
-    // A rectangle's opposite sides are a pair that shows one length, on the chip of the pair.
-    const chipOf = (edgeIndex: number) => (!rectangle || handles[edgeIndex] === "length" ? edgeIndex : (edgeIndex + 2) % controls.length);
+    const corners = draft.coordinates[0].slice(0, -1).map((corner) => map.project(corner as [number, number]));
+    const shape = screenShape(corners);
+    const drawnIndex = (edgeIndex: number) => now.indexOf(labelOf(edgeIndex));
+    const opposite = (edgeIndex: number) => (rectangle ? (edgeIndex + 2) % 4 : edgeIndex);
     const sizeOf = (edgeIndex: number): Size => {
-      const { element, face } = controls[chipOf(edgeIndex)];
-      return { width: (face ?? element).offsetWidth, height: (face ?? element).offsetHeight };
+      const control = (controls[edgeIndex] ?? controls[opposite(edgeIndex)])!;
+      return { width: control.offsetWidth, height: control.offsetHeight };
     };
     const given = placeLabels({
       sides: controls.map((_, edgeIndex) => shape.sides[drawnIndex(edgeIndex)]),
@@ -150,126 +208,57 @@ export function showSideControls(
       controls: avoid?.(),
       viewport: viewportOf(map.getContainer()),
     }).sides;
-    // A small room's chips stand apart and its grips wait to be pressed; a side without a chip has none.
-    const small = isSmall(shape.box);
-    const count = controls.length;
-    // The chip of a pair the rule put on the opposite side stands there, and drags that side.
-    const chipFlipped = (edgeIndex: number) =>
-      small && rectangle && controls[edgeIndex].length !== undefined && given[edgeIndex] === undefined && given[(edgeIndex + 2) % count] !== undefined;
-    markers.forEach((marker, edgeIndex) => {
-      const control = controls[edgeIndex];
-      const chip = control.length !== undefined;
-      // The grip of a flipped chip's pair takes the side the chip left, so each side keeps one control.
-      const stands = chipFlipped(edgeIndex) || (!chip && chipFlipped((edgeIndex + 2) % count)) ? (edgeIndex + 2) % count : edgeIndex;
-      control.edge = stands;
-      const offset = chip ? given[stands] : small && !revealed ? undefined : { x: 0, y: 0 };
-      marker.setLngLat(labelOf(stands).at as [number, number]);
-      marker.setOffset(offset ? [offset.x, offset.y] : [0, 0]);
-      marker.getElement().style.visibility = offset ? "" : "hidden";
+    markers.forEach((each, edgeIndex) => {
+      if (!each) return;
+      const stands = given[edgeIndex] ? edgeIndex : opposite(edgeIndex);
+      let offset = given[stands] ?? (edgeIndex === openEdge ? { x: 0, y: 0 } : undefined);
+      if (offset && !plain && controls[edgeIndex] instanceof HTMLButtonElement) {
+        const own = shape.sides[drawnIndex(stands)];
+        const [x, y] = [own.midpoint.x + offset.x, own.midpoint.y + offset.y];
+        const { width, height } = sizeOf(edgeIndex);
+        const walls = shape.sides.filter((side) => side !== own).map(({ midpoint }) => midpoint);
+        if (coversAny({ centre: { x, y }, size: { width, height } }, [...corners, ...walls])) offset = undefined;
+      }
+      each.setLngLat(labelOf(stands).at as [number, number]);
+      each.setOffset(offset ? [offset.x, offset.y] : [0, 0]);
+      each.getElement().style.visibility = offset ? "" : "hidden";
     });
+    const small = isSmall(shape.box);
+    grips.forEach((grip, edgeIndex) => {
+      grip?.setLngLat(labelOf(edgeIndex).at as [number, number]);
+      if (grip) grip.getElement().style.visibility = small ? "hidden" : "";
+    });
+    if (field?.error) keepOnMap(map, field.error);
   }
   place(room.footprint);
   const onMove = () => place(drawn);
   map.on("move", onMove);
-  field?.focus();
-  field?.select();
+  field?.input.focus();
+  if (editing?.selection) field?.input.setSelectionRange(...editing.selection);
+  else field?.input.select();
+  if (editing?.closed && document.activeElement === document.body) controls[open!]?.focus();
   return {
+    moving: openEdge === undefined ? undefined : endsOf(sides[openEdge].typed!.wall),
     follow(draft, held) {
+      plain = true;
+      controls.forEach((control, edgeIndex) => {
+        if (!control || !(control instanceof HTMLButtonElement || control === field?.element)) return;
+        control.style.cssText = planPill;
+        if (held.kind === "edge" && held.index === edgeIndex) Object.assign(control.style, planPillHeld);
+      });
+      field = undefined;
       place(draft);
-      controls.forEach(({ face, edge }) => {
-        if (face && held.kind === "edge" && held.index === edge) Object.assign(face.style, planPillHeld);
-      });
-      const mapBox = map.getContainer().getBoundingClientRect();
-      return controls.flatMap(({ element, face }, edgeIndex) => {
-        if (markers[edgeIndex].getElement().style.visibility === "hidden") return [];
-        const { left, top, width, height } = (face ?? element).getBoundingClientRect();
-        return [{ centre: { x: left + width / 2 - mapBox.left, y: top + height / 2 - mapBox.top }, size: { width, height } }];
-      });
+      return visibleBoxes(map, controls, markers);
+    },
+    hide(hidden) {
+      for (const each of all) (each.getElement().firstElementChild as HTMLElement).style.visibility = hidden ? "hidden" : "";
     },
     remove() {
+      if (field) editing!.selection = [field.input.selectionStart!, field.input.selectionEnd!];
+      const focused = sides[controls.findIndex((control) => control instanceof HTMLButtonElement && control.matches(":focus"))]?.typed?.side;
       map.off("move", onMove);
-      for (const marker of markers) marker.remove();
+      all.forEach(removeControl);
+      return focused;
     },
   };
-}
-
-// The field holds the frame it was built in, so a refresh still in flight cannot pair it with another one.
-function lengthField({ areaId, footprint, frame, units }: SideRoom, edgeIndex: number, actions: SideActions) {
-  const prefilled = typedLength(edgeLengths(frame, footprint)[edgeIndex], units);
-  const field = Object.assign(document.createElement("input"), { type: "text", value: prefilled });
-  field.style.cssText = `${planPill}; width: 6em`;
-  Object.assign(field.style, planPillHeld);
-  field.addEventListener("keydown", (event) => {
-    // An unchanged field leaves the edit: saving its rounded length would shift the side and add an undo step.
-    if (event.key === "Escape" || (event.key === "Enter" && field.value === prefilled)) actions.close();
-    else if (event.key === "Enter") actions.resize(resizeChange(frame, areaId, footprint, edgeIndex, parseLength(field.value, units)));
-  });
-  return field;
-}
-
-// The chip or grip sits on its edge and covers part of it, so a press on it drags that edge through the
-// map's edge drag; mouse and finger alike, captured so the drag follows the pointer off the control.
-// Only a `typed` side opens its length field on a click.
-function sideHandle(
-  map: MapLibreMap,
-  interaction: BoxInteraction,
-  room: SideRoom,
-  edgeIndex: number,
-  handle: SideHandle,
-  text: string,
-  across: boolean,
-  typed: boolean,
-  actions: SideActions,
-  reveal: () => void,
-): Control {
-  const target = (): ResizeTarget => ({ kind: "edge", index: control.edge });
-  const button = Object.assign(document.createElement("button"), { type: "button", className: handle === "length" ? "side-chip" : "side-grip" });
-  button.setAttribute("aria-label", ariaLabel(handle, text, typed));
-  const length = handle === "length" ? document.createTextNode(text) : undefined;
-  // A grip lies along its side; a chip's mark stands as it always did.
-  const grip = () => {
-    const icon = Object.assign(document.createElement("ha-svg-icon"), { path: mdiDragVertical });
-    if (across && !length) icon.style.transform = "rotate(90deg)";
-    return icon;
-  };
-  const control: Control = { element: button, face: button, length, edge: edgeIndex };
-  if (coarsePointer()) {
-    button.style.cssText = `${HIT_BOX_STYLE}; touch-action: none`;
-    const face = document.createElement("span");
-    face.style.cssText = length ? MARKED_CHIP_STYLE : gripStyle(across);
-    face.append(...(length ? [grip(), length] : [grip()]));
-    button.append(face);
-    control.face = face;
-  } else if (length) {
-    button.style.cssText = `${planPill}; touch-action: none`;
-    button.append(length);
-  } else {
-    button.style.cssText = `${gripStyle(across)}; touch-action: none`;
-    button.append(grip());
-  }
-  // Across the edge as it lies on screen now; the map may have turned since the control was built.
-  button.addEventListener("pointerenter", () => {
-    const corners = room.footprint.coordinates[0].map((corner: Position) => map.project(corner as [number, number]));
-    button.style.cursor = resizeCursor(target(), corners);
-  });
-  let dragged = false;
-  button.addEventListener("pointerdown", (event) => {
-    dragged = false;
-    reveal();
-    if (event.button === 0 && interaction.startResize(target(), pixelOn(map, event), event.altKey)) button.setPointerCapture?.(event.pointerId);
-  });
-  button.addEventListener("pointermove", (event) => interaction.resizeTo(pixelOn(map, event), event.altKey));
-  button.addEventListener("pointerup", (event) => {
-    dragged = interaction.endResize(pixelOn(map, event), event.altKey);
-  });
-  // The controls were not rebuilt while it was pressed, so a cancelled press rebuilds them.
-  button.addEventListener("pointercancel", () => {
-    if (interaction.resizing) interaction.cancel();
-    actions.close();
-  });
-  // A click follows the release, also of a drag; Enter or Space on the focused control opens the field too.
-  button.addEventListener("click", () => {
-    if (!dragged && typed) actions.open(control.edge);
-  });
-  return control;
 }

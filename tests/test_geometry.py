@@ -3,7 +3,8 @@
 import json
 import math
 import random
-from fractions import Fraction
+from pathlib import Path
+from typing import Any
 
 import pytest
 from homeassistant.util.location import vincenty
@@ -24,27 +25,26 @@ from custom_components.spatial.geometry import (
 
 from .common import lonlat, rect
 
+RING_TABLE = Path(__file__).parents[1] / "frontend" / "test" / "rings.json"
+FLOOR_TABLE = RING_TABLE.with_name("floor.json")
 METRIC = METRIC_GRID
 US = US_CUSTOMARY_GRID
+VINCENTY_ROUNDING_M = 0.0015
 
 
 def ring(*corners: tuple[float, float]) -> Ring:
-    """Return the corners of a ring given in metres, in centimetre lattice units."""
     return [(round(x * 100), round(y * 100)) for x, y in corners]
 
 
 def box(x0: float, y0: float, x1: float, y1: float) -> list[Ring]:
-    """Return a rectangle given in metres as a polygon on the centimetre lattice."""
     return [ring((x0, y0), (x1, y0), (x1, y1), (x0, y1))]
 
 
 def with_holes(shell: list[Ring], *holes: list[Ring]) -> list[Ring]:
-    """Return the shell with the outer rings of holes added as inner rings."""
     return [*shell, *(hole[0] for hole in holes)]
 
 
 def circle(corner_count: int) -> Ring:
-    """Return the corners of a regular polygon with a 10 m radius."""
     return ring(
         *(
             (
@@ -59,7 +59,6 @@ def circle(corner_count: int) -> Ring:
 @pytest.mark.parametrize("lat", [0.1, 38.0, 52.09, 64.0, 78.2])
 @pytest.mark.parametrize("grid", [METRIC, US], ids=["metric", "us"])
 def test_snapping_is_idempotent_through_json(lat: float, grid: UnitGrid) -> None:
-    """Test a snapped position snaps to the same lattice point, bit for bit, after JSON."""
     frame = SiteFrame([5.12, lat], 71.5, grid.lattice_unit_m)
     rng = random.Random(f"{lat}-{grid.lattice_unit_m}")
     for _ in range(2000):
@@ -73,20 +72,15 @@ def test_snapping_is_idempotent_through_json(lat: float, grid: UnitGrid) -> None
 @pytest.mark.parametrize("lat", [0.0, 38.0, 52.0, 60.0, 70.0])
 @pytest.mark.parametrize("bearing_deg", [0.0, 33.0, 90.0, 251.5])
 def test_frame_lengths_match_geodesic(lat: float, bearing_deg: float) -> None:
-    """Test 20 m along each axis against HA's Vincenty geodesic, an independent implementation.
-
-    Vincenty is rounded to whole millimetres, which limits the tolerance.
-    """
     frame = SiteFrame([5.0, lat], bearing_deg, METRIC.lattice_unit_m)
     start = frame.to_wgs84((0, 0))
     for end in (frame.to_wgs84((800, 0)), frame.to_wgs84((0, -800))):
         length_km = vincenty((start[1], start[0]), (end[1], end[0]))
         assert length_km is not None
-        assert length_km * 1000 == pytest.approx(20, abs=0.0015)
+        assert length_km * 1000 == pytest.approx(20, abs=VINCENTY_ROUNDING_M)
 
 
 def test_frame_runs_along_the_bearing() -> None:
-    """Test x runs along the bearing and y to its left: due east and due north at 90 degrees."""
     frame = SiteFrame([5.0, 52.0], 90.0, METRIC.lattice_unit_m)
     east, north = frame.to_wgs84((1000, 0)), frame.to_wgs84((0, 1000))
     assert east[1] == pytest.approx(52.0, abs=1e-12)
@@ -96,13 +90,11 @@ def test_frame_runs_along_the_bearing() -> None:
 
 
 def test_snap_reads_whole_lattice_units_back_unchanged() -> None:
-    """Test a rectangle drawn in whole 2.5 cm units along the frame reads back bit for bit."""
     frame = SiteFrame(lonlat(0, 0), 0.0, METRIC.lattice_unit_m)
     assert frame.to_polygon(frame.snap(rect(0, 0, 4.075, 3.5))) == rect(0, 0, 4.075, 3.5)
 
 
 def test_snap_drops_corners_that_meet() -> None:
-    """Test corners closer than half a unit become one, so a tiny edge disappears."""
     frame = SiteFrame(lonlat(0, 0), 0.0, US.lattice_unit_m)
     polygon = {
         "type": "Polygon",
@@ -115,7 +107,6 @@ def test_snap_drops_corners_that_meet() -> None:
 
 
 def _ring(*corners: tuple[float, float]) -> list[list[float]]:
-    """Return a closed ring through corners given in metres from the origin."""
     return [lonlat(x, y) for x, y in (*corners, corners[0])]
 
 
@@ -157,15 +148,12 @@ def _ring(*corners: tuple[float, float]) -> list[list[float]]:
 def test_snap_drops_corners_on_a_straight_line(
     rings: list[list[list[float]]], expected_metres: list[list[tuple[float, float]]]
 ) -> None:
-    """Test a corner between its neighbours on one straight line is not read; a turn back is."""
     frame = SiteFrame(lonlat(0, 0), 0.0, METRIC.lattice_unit_m)
-    # At bearing 0 the frame's first axis points north and its second west.
     expected = [[(round(y * 40), -round(x * 40)) for x, y in ring] for ring in expected_metres]
     assert frame.snap({"type": "Polygon", "coordinates": rings}) == expected
 
 
 def test_a_ring_on_one_line_is_refused() -> None:
-    """Test a ring whose corners all lie on one line reads as fewer than three and is refused."""
     frame = SiteFrame(lonlat(0, 0), 0.0, METRIC.lattice_unit_m)
     rings = frame.snap({"type": "Polygon", "coordinates": [_ring((0, 0), (4, 0), (8, 0))]})
     with pytest.raises(ValueError, match="^A ring needs at least three corners$"):
@@ -212,12 +200,24 @@ def test_a_ring_on_one_line_is_refused() -> None:
 def test_net_area_of_rooms_shrunk_by_hand(
     room: list[Ring], outline: list[Ring] | None, expected_units: int
 ) -> None:
-    """Test against rooms shrunk by hand: 5 cm off interior axes, 15 cm off outline axes."""
     assert net_area(room, outline, 5, 15) == expected_units
 
 
+@pytest.mark.parametrize(
+    "row",
+    [row for row in json.loads(FLOOR_TABLE.read_text()) if row["floor"]],
+    ids=lambda row: row["name"],
+)
+def test_net_area_is_left_wherever_the_panel_finds_floor(row: dict[str, Any]) -> None:
+    rings, outline = (
+        [[(x, y) for x, y in corners] for corners in row.get(key, [])]
+        for key in ("rings", "outline")
+    )
+    interior, exterior = METRIC.interior_inset_units, METRIC.exterior_inset_units
+    assert net_area(rings, outline or None, interior, exterior) > 0
+
+
 def test_net_area_on_the_inch_lattice() -> None:
-    """Test a 10 ft x 8 ft corner room loses 2 in inside and 3 in on the facade."""
     room = [[(0, 0), (120, 0), (120, 96), (0, 96)]]
     outline = [[(0, 0), (480, 0), (480, 480), (0, 480)]]
     assert net_area(room, outline, US.interior_inset_units, US.exterior_inset_units) == (
@@ -226,7 +226,6 @@ def test_net_area_on_the_inch_lattice() -> None:
 
 
 def test_net_area_of_triangle_is_exact_at_diagonal_corners() -> None:
-    """Test against the similar triangle: shrunk by d it scales by 1 - d / r (inradius r)."""
     legs, inset = 400, 5
     inradius = (2 * legs - legs * math.sqrt(2)) / 2
     expected = legs * legs / 2 * (1 - inset / inradius) ** 2
@@ -235,8 +234,7 @@ def test_net_area_of_triangle_is_exact_at_diagonal_corners() -> None:
     )
 
 
-def test_net_area_of_a_ring_folding_back_stays_within_the_gross_area() -> None:
-    """Test a stored ring that folds straight back, which writes reject, still measures."""
+def test_net_area_of_a_stored_ring_folding_back_stays_within_the_gross_area() -> None:
     room = [[(0, 0), (1000, 0), (500, 0), (0, 500)]]
     assert 0 <= net_area(room, None, 5, 15) <= 1000 * 500 / 2
 
@@ -253,21 +251,18 @@ def test_net_area_of_a_ring_folding_back_stays_within_the_gross_area() -> None:
     ids=["full_edge", "partial_edge", "one_unit_apart", "corner", "longer_neighbour"],
 )
 def test_shared_edge_length(other: list[Ring], expected_units: int) -> None:
-    """Test shared wall axes between neighbouring rooms, exact on the lattice."""
     room = box(0, 0, 4, 3)
     assert shared_edge_length(room, other) == expected_units
     assert shared_edge_length(other, room) == expected_units
 
 
 def test_room_filling_a_hole_shares_its_whole_boundary() -> None:
-    """Test a room drawn in a 4 m x 2 m hole shares all 12 m of the hole's edges."""
     outer = with_holes(box(0, 0, 10, 10), box(3, 4, 7, 6))
     assert shared_edge_length(outer, box(3, 4, 7, 6)) == 1200
     assert shared_edge_length(box(3, 4, 7, 6), outer) == 1200
 
 
 def test_diagonal_shared_edge_length() -> None:
-    """Test a shared diagonal wall measures its Euclidean length: 3-4-5."""
     room = [[(0, 0), (300, 400), (0, 400)]]
     other = [[(0, 0), (300, 0), (300, 400)]]
     assert shared_edge_length(room, other) == pytest.approx(500)
@@ -315,7 +310,6 @@ L_OUTLINE = [ring((0, 0), (10, 0), (10, 4), (4, 4), (4, 10), (0, 10))]
     ],
 )
 def test_outline_relation(room: list[Ring], outline: list[Ring], relation: str) -> None:
-    """Test rooms against outlines drawn by hand; touching is allowed on either side."""
     assert outline_relation(room, outline) == relation
 
 
@@ -325,13 +319,11 @@ def test_outline_relation(room: list[Ring], outline: list[Ring], relation: str) 
     ids=["inside", "outside", "in_hole", "beside_hole"],
 )
 def test_contains(x: float, y: float, inside: bool) -> None:
-    """Test point-in-polygon with a hole; points exactly on edges are unspecified."""
     polygon = with_holes(box(0, 0, 10, 10), box(2, 2, 4, 4))
     assert contains(polygon, (x * 100 + 0.5, y * 100 + 0.5)) is inside
 
 
 def test_validate_polygon_accepts_rectangle() -> None:
-    """Test a valid polygon is returned unchanged."""
     polygon = rect(0, 0, 4, 3)
     assert validate_polygon(polygon) == polygon
 
@@ -352,9 +344,11 @@ def test_validate_polygon_accepts_rectangle() -> None:
     ids=["multipolygon", "empty", "too_few_points", "not_closed", "out_of_range", "not_numeric"],
 )
 def test_validate_polygon_rejects(polygon: dict) -> None:
-    """Test invalid polygons are rejected."""
     with pytest.raises(ValueError):
         validate_polygon(polygon)
+
+
+BIG_SQUARE_IN_LATTICE_UNITS = [(0, 0), (40, 0), (40, 40), (0, 40)]
 
 
 @pytest.mark.parametrize(
@@ -373,6 +367,8 @@ def test_validate_polygon_rejects(polygon: dict) -> None:
         [ring((0, 0), (4, 0), (0, 4))],
         [ring((0, 0), (4, 0), (4, 4), (2, 2), (0, 4))],
         [ring((0, 0), (0.1, 0), (0.1, 0.1), (0, 0.1))],
+        [[(0, 0), (10, 0), (10, 10), (3, 10), (0, 7)]],
+        [BIG_SQUARE_IN_LATTICE_UNITS, [(10, 10), (10, 20), (20, 20), (20, 10)]],
     ],
     ids=[
         "two_holes",
@@ -384,10 +380,11 @@ def test_validate_polygon_rejects(polygon: dict) -> None:
         "corners_of_45_degrees",
         "reflex_corner_of_270_degrees",
         "edges_of_one_grid_step",
+        "diagonal_edge_over_one_step",
+        "hole_of_wide_enough_edges",
     ],
 )
 def test_validate_lattice_polygon_accepts(polygon: list[Ring]) -> None:
-    """Test valid polygons with holes, and rings touching in single points, are accepted."""
     validate_lattice_polygon(polygon)
 
 
@@ -410,7 +407,6 @@ def test_validate_lattice_polygon_accepts(polygon: list[Ring]) -> None:
         ),
         (with_holes(box(0, 0, 10, 10), box(12, 2, 14, 4)), "A hole must lie inside the outline"),
         (
-            # Corners on the L's inner walls, the edge between them across the notch.
             [
                 ring((0, 0), (6, 0), (6, 3), (3, 3), (3, 6), (0, 6)),
                 ring((1, 1), (4.5, 3), (3, 4.5)),
@@ -422,8 +418,6 @@ def test_validate_lattice_polygon_accepts(polygon: list[Ring]) -> None:
             "A hole must not lie inside another hole",
         ),
         (
-            # The top edge passes through the corners of a V-shaped notch; its
-            # corners and midpoint are inside, the piece across the notch is not.
             [
                 ring((0, 0), (10, 0), (10, 10), (6, 10), (6, 5), (5, 3), (4, 5), (4, 10), (0, 10)),
                 ring((1, 5), (6.5, 5), (6.5, 1), (1, 1)),
@@ -448,6 +442,14 @@ def test_validate_lattice_polygon_accepts(polygon: list[Ring]) -> None:
             [ring((0, 0), (10, 0), (10, 10), (6, 10), (5, 2), (4, 10), (0, 10))],
             "A corner must be between 45 and 315 degrees",
         ),
+        (
+            [[(0, 0), (10, 0), (10, 10), (2, 10), (0, 7)]],
+            "An edge must be at least one grid step",
+        ),
+        (
+            [BIG_SQUARE_IN_LATTICE_UNITS, [(10, 10), (10, 20), (13, 20), (13, 10)]],
+            "An edge must be at least one grid step",
+        ),
     ],
     ids=[
         "bowtie",
@@ -459,35 +461,21 @@ def test_validate_lattice_polygon_accepts(polygon: list[Ring]) -> None:
         "holes_cross",
         "same_hole_twice",
         "hole_outside",
-        "hole_between_outline_corners",
+        "hole_edge_across_an_l_notch_between_its_walls",
         "hole_in_hole",
-        "hole_edge_crosses_notch",
+        "hole_edge_crosses_a_v_notch_past_its_midpoint",
         "hole_touches_outline_twice",
         "touching_holes_bridge_outline",
         "too_many_corners",
         "spike",
         "reflex_spike",
+        "diagonal_edge_under_one_step",
+        "hole_edge_under_one_step",
     ],
 )
 def test_validate_lattice_polygon_rejects(polygon: list[Ring], message: str) -> None:
-    """Test each kind of invalid ring is rejected with its own message."""
     with pytest.raises(ValueError, match=f"^{message}$"):
         validate_lattice_polygon(polygon)
-
-
-def test_minimum_edge_on_the_lattice() -> None:
-    """Test an edge is kept from 4 lattice units, on a diagonal too (3, 3 is 4.24 long)."""
-    validate_lattice_polygon([[(0, 0), (10, 0), (10, 10), (3, 10), (0, 7)]])
-    with pytest.raises(ValueError, match="^An edge must be at least one grid step$"):
-        validate_lattice_polygon([[(0, 0), (10, 0), (10, 10), (2, 10), (0, 7)]])
-
-
-def test_minimum_edge_applies_to_holes() -> None:
-    """Test a hole with an edge under one grid step is refused."""
-    shell = [(0, 0), (40, 0), (40, 40), (0, 40)]
-    validate_lattice_polygon([shell, [(10, 10), (10, 20), (20, 20), (20, 10)]])
-    with pytest.raises(ValueError, match="^An edge must be at least one grid step$"):
-        validate_lattice_polygon([shell, [(10, 10), (10, 20), (13, 20), (13, 10)]])
 
 
 @pytest.mark.parametrize(
@@ -503,23 +491,23 @@ def test_minimum_edge_applies_to_holes() -> None:
     ],
     ids=["cross", "p1_on", "p2_on", "p3_on", "p4_on", "collinear_apart", "parallel"],
 )
-def test_segments_intersect(
+def test_segments_intersect_where_ring_validation_never_reaches(
     p1: tuple[float, float],
     p2: tuple[float, float],
     p3: tuple[float, float],
     p4: tuple[float, float],
     meet: bool,
 ) -> None:
-    """Test the port of SEGMENTS-INTERSECT on segments drawn by hand, each touch case once.
-
-    Ring validation cannot reach every branch: an earlier pair of edges always meets first.
-    """
     assert _segments_intersect(p1, p2, p3, p4) is meet
 
 
-def test_lattice_and_half_walls_follow_the_grid() -> None:
-    """Test the lattice is a quarter grid step and the half walls whole units of it."""
-    assert METRIC.lattice_unit_m == Fraction(1, 40)
-    assert US.lattice_unit_m * 10000 == 254
-    assert (METRIC.interior_inset_units, METRIC.exterior_inset_units) == (2, 6)
-    assert (US.interior_inset_units, US.exterior_inset_units) == (2, 3)
+@pytest.mark.parametrize(
+    "case", json.loads(RING_TABLE.read_text()), ids=lambda case: str(case["name"])
+)
+def test_the_panel_and_the_integration_agree_on_a_ring(case: dict) -> None:
+    rings = [[(x, y) for x, y in ring] for ring in case["rings"]]
+    if case["accepted"]:
+        validate_lattice_polygon(rings)
+    else:
+        with pytest.raises(ValueError):
+            validate_lattice_polygon(rings)

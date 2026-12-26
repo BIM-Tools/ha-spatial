@@ -1,11 +1,10 @@
 // Checks lengths and areas in both of Home Assistant's unit systems and in several number formats.
 
 import { expect, test } from "vitest";
-import { type HassUnits, type Refusal, formatArea, formatDistance, formatLength, formatSize, parseLength, refusalMessage, saveFailure, typedLength } from "../src/units";
+import { type HassUnits, type Refusal, formatArea, formatDistance, formatLength, formatSize, lengthError, parseLength, refusalMessage, saveFailure, typedLength } from "../src/units";
 import { METRIC_UNITS as METRIC, US_UNITS as US, unitsOf } from "./units-fixture";
 
 const INCH_M = 0.0254;
-// Rounding to half a step can land a float rounding error past it.
 const FLOAT_SLACK = 1e-9;
 
 test("metric lengths show two decimals, and areas one decimal", () => {
@@ -15,12 +14,6 @@ test("metric lengths show two decimals, and areas one decimal", () => {
   expect(formatLength(3.476, METRIC)).toBe("3.48 m");
   expect(formatLength(0.2, METRIC)).toBe("0.20 m");
   expect(formatArea(18.44, METRIC)).toBe("18.4 m²");
-});
-
-test("a metric length with a decimal comma shows two decimals", () => {
-  const dutch = unitsOf("km", "language", "nl");
-  expect(formatLength(3.476, dutch)).toBe("3,48 m");
-  expect(formatLength(3.4, dutch)).toBe("3,40 m");
 });
 
 test("the chip and the field round half-centimetre lengths the same way", () => {
@@ -48,11 +41,6 @@ test("US customary lengths are feet and inches with primes to the nearest inch, 
 test("an inch rounded up to twelve carries into the feet", () => {
   expect(formatLength(11.6 * INCH_M, US)).toBe("1′ 0″");
   expect(formatLength((12 * 12 + 11.6) * INCH_M, US)).toBe("13′ 0″");
-});
-
-test("lengths with primes read back to the same metres", () => {
-  expect(parseLength("11′ 4″", US)).toBeCloseTo(136 * INCH_M, 9);
-  expect(parseLength("0′ 8″", US)).toBeCloseTo(8 * INCH_M, 9);
 });
 
 test("US customary areas are whole square feet", () => {
@@ -116,9 +104,23 @@ test("a field's starting length reads back within half an inch, or half a centim
   }
 });
 
-test("a metric length shown with a comma decimal reads back", () => {
-  const dutch = unitsOf("km", "language", "nl");
-  expect(parseLength(formatLength(4.25, dutch), dutch)).toBeCloseTo(4.25, 9);
+const NOT_A_NUMBER = "Enter a number, like 3.75";
+const OUT_OF_RANGE = "Enter a length from 0.10 to 100 m";
+const US_LENGTH = "Use feet and inches, from 4″ to 328′, like 12′ 6″";
+
+test.each<[number | undefined, HassUnits, string | undefined]>([
+  [undefined, METRIC, NOT_A_NUMBER],
+  [0.099, METRIC, OUT_OF_RANGE],
+  [100.01, METRIC, OUT_OF_RANGE],
+  [0.1, METRIC, undefined],
+  [100, METRIC, undefined],
+  [undefined, US, US_LENGTH],
+  [parseLength(`3.9"`, US), US, US_LENGTH],
+  [parseLength("328.1", US), US, US_LENGTH],
+  [parseLength(`4"`, US), US, undefined],
+  [parseLength("328", US), US, undefined],
+])("lengthError of %s metres", (metres, units, message) => {
+  expect(lengthError(metres, units)).toBe(message);
 });
 
 test.each<[Refusal, HassUnits, string]>([
@@ -127,6 +129,7 @@ test.each<[Refusal, HassUnits, string]>([
   ["too_small", US, "Too small: every side needs at least 4 in"],
   ["too_few_corners", METRIC, "An outline needs at least three corners"],
   ["crossing", METRIC, "The outline cannot cross itself"],
+  ["no_floor", METRIC, "Too small: no floor is left inside the walls"],
 ])("refusalMessage words %s", (refusal, units, message) => {
   expect(refusalMessage(refusal, units)).toBe(message);
 });

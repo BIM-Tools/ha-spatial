@@ -5,43 +5,33 @@ import type { Feature, Polygon } from "geojson";
 import { css } from "lit";
 import { Marker, type Map as MapLibreMap } from "maplibre-gl";
 import polylabel from "polylabel";
-import { type ScreenBox, type Size, isSmall, placeLabels, screenShape, viewportOf } from "./draft-labels";
+import { isSmall, placeLabels } from "./draft-labels";
+import { type ScreenBox, type Size, screenShape, viewportOf } from "./screen";
 import { type HassUnits, formatArea } from "./units";
 
 type Point = [number, number];
 
-// A name chip's centre from its label's centre.
 interface ChipPlace {
   x: number;
   y: number;
 }
 
-/** What a room's label shows: everything, icon and name, the icon, or nothing. */
 export type LabelStep = "size" | "name" | "icon" | "none";
 
-// How long a tap on a room keeps its name chip, in milliseconds.
 const TAP_MS = 2000;
-// Custom: the chip's size where its element cannot be measured (not yet built): 24 px high, about 7 px a letter,
-// so the first placement of a chip can be off by a few pixels until the next camera move measures it.
 const chipSize = (element: HTMLElement | null, name: string): Size => ({
   width: element?.offsetWidth || name.length * 7 + 16,
   height: element?.offsetHeight || 24,
 });
 
 const FALLBACK_ICON = "mdi:home-outline";
-// Building label offset from the outline's top-left corner, in pixels.
 const BUILDING_INSET: Point = [10, 8];
-// The space each step needs around the label's centre, in pixels, largest first.
 const STEP_SPACE: [LabelStep, number, number][] = [
   ["size", 90, 62],
   ["name", 72, 42],
   ["icon", 22, 22],
 ];
 
-/**
- * The largest step whose space, centred on `at`, has all four corners inside the rings;
- * `withSize` false leaves out the m². A concave notch between two corners is not seen.
- */
 export const labelStep = (rings: Point[][], at: Point, withSize: boolean): LabelStep => {
   const room: Polygon = { type: "Polygon", coordinates: rings };
   const inside = ([x, y]: Point) => booleanPointInPolygon([x, y], room);
@@ -58,7 +48,6 @@ export const labelStep = (rings: Point[][], at: Point, withSize: boolean): Label
   return "none";
 };
 
-// Custom: the distance from `at` to the nearest crossing with the rings along the x axis, on either side.
 const halfWidthAt = (rings: Point[][], at: Point): number => {
   let nearest = Infinity;
   for (const ring of rings) {
@@ -72,11 +61,6 @@ const halfWidthAt = (rings: Point[][], at: Point): number => {
   return nearest;
 };
 
-/**
- * Where a label goes in a polygon given in screen pixels, and the width across the room
- * there, which bounds the name. The point is the pole of inaccessibility, never the
- * centroid, so an L-shaped room gets its label in its widest part.
- */
 export const labelSpace = (rings: Point[][]): { at: Point; width: number } => {
   const pole = polylabel(rings, 1);
   const at: Point = [pole[0], pole[1]];
@@ -88,7 +72,6 @@ export interface AreaInfo {
   icon?: string | null;
 }
 
-/** The label elements; the panel and the card add them to their own styles. */
 export const roomLabelStyles = css`
   /* MapLibre positions the marker absolutely, which also anchors the chip. */
   .room-label {
@@ -129,11 +112,9 @@ export const roomLabelStyles = css`
     line-height: 13px;
     color: var(--secondary-text-color);
   }
-  /* A live value is read against the room's fill, so it takes the primary text colour. */
   .room-label .size.live {
     color: var(--primary-text-color);
   }
-  /* Placed by the one rule: --chip-x and --chip-y are the chip's centre from the label's centre. */
   .room-label .chip {
     position: absolute;
     left: 50%;
@@ -157,16 +138,21 @@ export const roomLabelStyles = css`
   }
 `;
 
-interface Label {
-  marker: Marker;
-  // What the element shows now, so a frame that changes nothing touches no DOM.
-  shown: string;
+interface MeasuredRoom {
+  room: Feature<Polygon>;
+  areaId: string;
+  rings: Point[][];
+  space: ReturnType<typeof labelSpace>;
+  text: string | undefined;
+  step: LabelStep;
+  labelSize: Size;
 }
 
-/**
- * One label per room of the shown floor, placed and stepped again on every camera move.
- * In the 3D view of all floors there are none.
- */
+interface Label {
+  marker: Marker;
+  writtenContent: string;
+}
+
 export class RoomLabels {
   private _rooms: Feature<Polygon>[] = [];
   private _outline?: Polygon;
@@ -197,10 +183,6 @@ export class RoomLabels {
     this.show([], undefined, {});
   }
 
-  /**
-   * The rooms of the floor on screen (none for all floors), the building outline and Home Assistant's areas.
-   * `texts` is an optional second line per area id, such as a room's live value; the panel's m² shows where there is none.
-   */
   show(rooms: Feature<Polygon>[], outline: Polygon | undefined, areas: Record<string, AreaInfo>, texts: Record<string, string> = {}) {
     this._rooms = rooms;
     this._texts = texts;
@@ -209,38 +191,33 @@ export class RoomLabels {
     this.update();
   }
 
-  /** The room under the pointer; a room too small to name itself then does so in a chip. */
   point(areaId: string | undefined) {
     clearTimeout(this._tapTimer);
-    this._set(areaId);
+    this._setPointed(areaId);
   }
 
-  /** A tap on a room: its chip shows for 2 s. */
   tap(areaId: string) {
     clearTimeout(this._tapTimer);
-    this._set(areaId);
-    this._tapTimer = setTimeout(() => this._set(undefined), TAP_MS);
+    this._setPointed(areaId);
+    this._tapTimer = setTimeout(() => this._setPointed(undefined), TAP_MS);
   }
 
-  /** The room being edited; while small, it keeps its name chip. */
   activate(areaId: string | undefined) {
     if (areaId === this._active) return;
     this._active = areaId;
     this.update();
   }
 
-  /** The screen boxes (map container pixels) of the labels and name chips shown now, for others to keep clear of. */
   boxes(): ScreenBox[] {
     return this._boxes;
   }
 
-  private _set(areaId: string | undefined) {
+  private _setPointed(areaId: string | undefined) {
     if (areaId === this._pointed) return;
     this._pointed = areaId;
     this.update();
   }
 
-  /** The rooms whose labels step aside while a draft over them shows its own numbers; none shows them all. */
   hide(areaIds: readonly string[]) {
     this._hidden = new Set(areaIds);
     this.update();
@@ -248,7 +225,24 @@ export class RoomLabels {
 
   update = () => {
     const kept = new Set<string>();
-    const rooms = [];
+    const chipBoxes: ScreenBox[] = [];
+    const { rooms, labelBoxes } = this._measureRooms();
+    for (const measured of rooms) {
+      const { room, areaId, step } = measured;
+      const area = this._areas[areaId];
+      const name = area?.name ?? String(room.properties?.name ?? areaId);
+      const chip = this._placeChip(measured, name, labelBoxes, chipBoxes);
+      if (step === "none" && !chip) continue;
+      kept.add(areaId);
+      this._showLabel(measured, name, area?.icon || FALLBACK_ICON, chip);
+    }
+    this._removeLabelsExcept(kept);
+    this._boxes = [...[...labelBoxes].filter(([id]) => id !== this._active).map(([, labelBox]) => labelBox), ...chipBoxes];
+    this._placeBuildingLabel();
+  };
+
+  private _measureRooms() {
+    const rooms: MeasuredRoom[] = [];
     const labelBoxes = new Map<string, ScreenBox>();
     for (const room of this._rooms) {
       const areaId = String(room.properties?.area_id ?? room.id);
@@ -257,60 +251,54 @@ export class RoomLabels {
       const space = labelSpace(rings);
       const text = this._texts[areaId];
       const step = labelStep(rings, space.at, this._withSize || text !== undefined);
-      // Only "none" is not in STEP_SPACE, and takes no space.
       const [, width, height] = STEP_SPACE.find(([name]) => name === step) ?? [step, 0, 0];
       if (step !== "none") labelBoxes.set(areaId, { centre: { x: space.at[0], y: space.at[1] }, size: { width, height } });
       rooms.push({ room, areaId, rings, space, text, step, labelSize: { width, height } });
     }
-    const chipBoxes: ScreenBox[] = [];
-    for (const { room, areaId, rings, space, text, step, labelSize } of rooms) {
-      const area = this._areas[areaId];
-      const name = area?.name ?? String(room.properties?.name ?? areaId);
-      const { sides, box, centre } = screenShape(rings[0].slice(0, -1).map(([x, y]) => ({ x, y })));
-      const small = isSmall(box);
-      const named = step === "size" || step === "name";
-      // Pointed at or tapped, a room that cannot name itself does so in a chip; the active small room always does.
-      const wantChip = (areaId === this._pointed && !named) || (areaId === this._active && small);
-      let chip: ChipPlace | undefined;
-      if (wantChip) {
-        const label = this._labels.get(areaId)?.marker.getElement().querySelector<HTMLElement>(".chip") ?? null;
-        const size = chipSize(label, name);
-        const own = [...labelBoxes].filter(([id]) => id !== areaId).map(([, labelBox]) => labelBox);
-        const { name: offset } = placeLabels({
-          sides,
-          sideSizes: sides.map(() => ({ width: 0, height: 0 })),
-          box,
-          area: { centre, size: labelSize },
-          controls: [...own, ...chipBoxes],
-          name: size,
-          viewport: viewportOf(this._map.getContainer()),
-        });
-        if (offset) {
-          chip = { x: centre.x - space.at[0] + offset.x, y: centre.y - space.at[1] + offset.y };
-          chipBoxes.push({ centre: { x: centre.x + offset.x, y: centre.y + offset.y }, size });
-        }
-      }
-      if (step === "none" && !chip) continue;
-      kept.add(areaId);
-      const label = this._labels.get(areaId) ?? this._newLabel(areaId);
-      const icon = area?.icon || FALLBACK_ICON;
-      const size = step !== "size" ? "" : (text ?? formatArea(Number(room.properties?.area_m2), this._units()));
-      const shown = JSON.stringify([step, name, icon, size, text !== undefined, chip, Math.floor(space.width)]);
-      if (shown !== label.shown) {
-        label.shown = shown;
-        this._fill(label.marker.getElement(), { step, name, icon, size, live: text !== undefined, chip, width: space.width });
-      }
-      label.marker.setLngLat(this._map.unproject(space.at));
+    return { rooms, labelBoxes };
+  }
+
+  private _placeChip({ areaId, rings, space, step, labelSize }: MeasuredRoom, name: string, labelBoxes: ReadonlyMap<string, ScreenBox>, chipBoxes: ScreenBox[]): ChipPlace | undefined {
+    const { sides, box, centre } = screenShape(rings[0].slice(0, -1).map(([x, y]) => ({ x, y })));
+    const small = isSmall(box);
+    const named = step === "size" || step === "name";
+    const wantChip = (areaId === this._pointed && !named) || (areaId === this._active && small);
+    if (!wantChip) return undefined;
+    const label = this._labels.get(areaId)?.marker.getElement().querySelector<HTMLElement>(".chip") ?? null;
+    const size = chipSize(label, name);
+    const own = [...labelBoxes].filter(([id]) => id !== areaId).map(([, labelBox]) => labelBox);
+    const { name: offset } = placeLabels({
+      sides,
+      sideSizes: sides.map(() => ({ width: 0, height: 0 })),
+      box,
+      area: { centre, size: labelSize },
+      controls: [...own, ...chipBoxes],
+      name: size,
+      viewport: viewportOf(this._map.getContainer()),
+    });
+    if (!offset) return undefined;
+    chipBoxes.push({ centre: { x: centre.x + offset.x, y: centre.y + offset.y }, size });
+    return { x: centre.x - space.at[0] + offset.x, y: centre.y - space.at[1] + offset.y };
+  }
+
+  private _showLabel({ room, areaId, space, text, step }: MeasuredRoom, name: string, icon: string, chip: ChipPlace | undefined) {
+    const label = this._labels.get(areaId) ?? this._newLabel(areaId);
+    const size = step !== "size" ? "" : (text ?? formatArea(Number(room.properties?.area_m2), this._units()));
+    const shown = JSON.stringify([step, name, icon, size, text !== undefined, chip, Math.floor(space.width)]);
+    if (shown !== label.writtenContent) {
+      label.writtenContent = shown;
+      this._fill(label.marker.getElement(), { step, name, icon, size, live: text !== undefined, chip, width: space.width });
     }
+    label.marker.setLngLat(this._map.unproject(space.at));
+  }
+
+  private _removeLabelsExcept(kept: ReadonlySet<string>) {
     for (const [areaId, label] of this._labels) {
       if (kept.has(areaId)) continue;
       label.marker.remove();
       this._labels.delete(areaId);
     }
-    // The active room is edited under its own label, which its side chips need not keep clear of.
-    this._boxes = [...[...labelBoxes].filter(([id]) => id !== this._active).map(([, labelBox]) => labelBox), ...chipBoxes];
-    this._placeBuildingLabel();
-  };
+  }
 
   private _toScreen(position: number[]): Point {
     const { x, y } = this._map.project([position[0], position[1]]);
@@ -321,7 +309,7 @@ export class RoomLabels {
     const element = document.createElement("div");
     element.className = "room-label";
     element.dataset.area = areaId;
-    const label = { marker: new Marker({ element }).setLngLat([0, 0]).addTo(this._map), shown: "" };
+    const label = { marker: new Marker({ element }).setLngLat([0, 0]).addTo(this._map), writtenContent: "" };
     this._labels.set(areaId, label);
     return label;
   }
@@ -331,7 +319,6 @@ export class RoomLabels {
     { step, name, icon, size, live, chip, width }: { step: LabelStep; name: string; icon: string; size: string; live: boolean; chip?: ChipPlace; width: number },
   ) {
     element.dataset.step = step;
-    // Named at every step, also when only the icon shows.
     element.setAttribute("role", "img");
     element.setAttribute("aria-label", size ? `${name}, ${size}` : name);
     element.style.setProperty("--label-width", `${Math.max(0, Math.floor(width) - 8)}px`);
@@ -351,7 +338,6 @@ export class RoomLabels {
     element.replaceChildren(...parts);
   }
 
-  // The outline names itself only until the floor has rooms, at its top-left corner on screen.
   private _placeBuildingLabel() {
     const outline = this._rooms.length ? undefined : this._outline;
     if (!outline) {
