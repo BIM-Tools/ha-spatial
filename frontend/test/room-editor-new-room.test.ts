@@ -388,7 +388,8 @@ const askedAfterAToast = async () => {
 
 test("an earlier toast's Undo takes back the change it names, and the draft with it", async () => {
   const { mounted, toast } = await askedAfterAToast();
-  drag([100, 0], [140, 30]);
+  const pastNewRoomsAddBand: [number, number] = [110, 0];
+  drag(pastNewRoomsAddBand, [140, 30]);
   await settle(mounted.panel);
   expect(asks(mounted)).toBe(true);
   toast.action!.action();

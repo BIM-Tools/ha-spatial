@@ -25,8 +25,8 @@ afterEach(() => {
 });
 
 const NEIGHBOUR = pixelBox(0, 0, 50, 50);
-const PAST_MOUSE_ADD_BAND_X = 65;
-const IN_ADD_BAND_X = 61;
+const OUT_OF_MOUSE_IN_TOUCH_HANDLE_X = 65;
+const ADD_BAND_END_X = 78;
 
 const NAMES: Record<string, string> = { "0": "Kitchen", "1": "Living room", hall: "Hall" };
 
@@ -357,7 +357,7 @@ test("a middle button drag pans the map and draws nothing", () => {
 test("a mouse on a coarse device keeps mouse zones and the mouse snap radius", async () => {
   pointer(true);
   mountInteraction({ selected: "0", neighbours: [NEIGHBOUR], addBand: true });
-  await hoverAt(PAST_MOUSE_ADD_BAND_X, 25);
+  await hoverAt(OUT_OF_MOUSE_IN_TOUCH_HANDLE_X, 25);
   expect(mounted!.cursor).toBe("crosshair");
   await hoverAt(60, 10);
   expect(highlighted()).toEqual([]);
@@ -612,7 +612,7 @@ test.each<[string, () => void]>([
 
 test("a finger on a handle of the selected room drags at once", () => {
   const { onDrop } = mountInteraction({ selected: "0", addBand: true, neighbours: [NEIGHBOUR] });
-  const press = touch(PAST_MOUSE_ADD_BAND_X, 25);
+  const press = touch(OUT_OF_MOUSE_IN_TOUCH_HANDLE_X, 25);
   handlers.touchstart(press);
   expect(press.preventDefault).toHaveBeenCalled();
   expect(dragPan.isEnabled()).toBe(false);
@@ -796,17 +796,17 @@ test("a mouse moved while a finger drags does not take the drag over", () => {
 
 test("an add box starts on its room's wall, and the dot shows that before the press; Alt leaves a gap", async () => {
   const { onDrop, onRefused } = mountInteraction({ selected: "0", neighbours: [NEIGHBOUR], addBand: true });
-  await hoverAt(IN_ADD_BAND_X, 25);
+  await hoverAt(ADD_BAND_END_X, 25);
   expect(startDot()).toEqual([cornerAt(50, 25)]);
-  await hoverAt(IN_ADD_BAND_X, 25, true);
-  expect(startDot()).toEqual([cornerAt(IN_ADD_BAND_X, 25)]);
-  handlers.mousedown(pointEvent(IN_ADD_BAND_X, 25));
-  handlers.mousemove(pointEvent(90, 40));
-  handlers.mouseup(pointEvent(90, 40));
+  await hoverAt(ADD_BAND_END_X, 25, true);
+  expect(startDot()).toEqual([cornerAt(ADD_BAND_END_X, 25)]);
+  handlers.mousedown(pointEvent(ADD_BAND_END_X, 25));
+  handlers.mousemove(pointEvent(110, 40));
+  handlers.mouseup(pointEvent(110, 40));
   expect(onDrop).toHaveBeenCalledTimes(1);
-  handlers.mousedown(pointEvent(IN_ADD_BAND_X, 25, 0, true));
-  handlers.mousemove(pointEvent(90, 40, 0, true));
-  handlers.mouseup(pointEvent(90, 40, 0, true));
+  handlers.mousedown(pointEvent(ADD_BAND_END_X, 25, 0, true));
+  handlers.mousemove(pointEvent(110, 40, 0, true));
+  handlers.mouseup(pointEvent(110, 40, 0, true));
   expect(onRefused).toHaveBeenCalledWith("apart");
 });
 
