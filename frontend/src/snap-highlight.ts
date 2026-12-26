@@ -1,4 +1,5 @@
 // Lights up what a point snaps to, so snapping is never hidden: a short stretch of each wall near the snapped point, a dot on a corner.
+// Custom: no map library marks part of a wall.
 
 import type { FeatureCollection } from "geojson";
 import type { GeoJSONSource, Map as MapLibreMap } from "maplibre-gl";
@@ -8,7 +9,6 @@ import { EMPTY } from "./panel-state";
 import type { PlanFrame } from "./site-frame";
 import type { SnapSource } from "./snap";
 
-/** What lights up, in lattice units: a stretch of each wall snapped to, and a dot on each corner. */
 export interface SnapMarks {
   walls: LatticeEdge[];
   dots: LatticePoint[];
@@ -17,28 +17,17 @@ export interface SnapMarks {
 const samePoint = (a: LatticePoint, b: LatticePoint) => a[0] === b[0] && a[1] === b[1];
 const sameEdge = ([a, b]: LatticeEdge, [c, d]: LatticeEdge) => (samePoint(a, c) && samePoint(b, d)) || (samePoint(a, d) && samePoint(b, c));
 
-// The point `distance` along the wall from its start, its ends exactly.
 const pointAlong = ([from, to]: LatticeEdge, length: number, distance: number): LatticePoint => {
   if (distance <= 0) return from;
   if (distance >= length) return to;
   return [from[0] + ((to[0] - from[0]) * distance) / length, from[1] + ((to[1] - from[1]) * distance) / length];
 };
 
-// How far along the wall from its start the point nearest `point` lies, and how far `point` is from it.
 const projectOnto = (edge: LatticeEdge, point: LatticePoint) => {
   const at = nearestOnSegment(point, edge);
   return { along: lengthOf([edge[0], at]), distance: lengthOf([at, point]) };
 };
 
-/**
- * Custom. The marks of a snap, so only the part of a wall where the shape touches it lights up, not
- * the whole wall of a room. Of each wall in `sources`, the stretch within `halfLength` either side of
- * the snapped point on it, clamped to the wall's ends; the snapped point is the one of `points`
- * nearest the wall, on a tie the one nearest `pointer`. Where that point is a wall's end, its corner
- * gets a dot too; so does a corner source. An axis line lights whole, from its corner, which gets a dot,
- * to the snapped point, so the person sees what the point lines up with. The walls and corners of the
- * `own` rings, the active shape, never light up.
- */
 export function snapMarks(
   sources: readonly SnapSource[],
   points: readonly LatticePoint[],
@@ -79,15 +68,13 @@ export function snapMarks(
 }
 
 export class SnapHighlight {
-  // Kept for a new style, which drops the sources.
-  private _data: FeatureCollection = EMPTY;
+  private _dataForNewStyle: FeatureCollection = EMPTY;
   private _marker: FeatureCollection = EMPTY;
 
   constructor(private readonly _map: MapLibreMap) {}
 
-  /** Above the handles: added after them. */
   addLayers(colours: LayerColours) {
-    this._map.addSource("spatial-snap", { type: "geojson", data: this._data });
+    this._map.addSource("spatial-snap", { type: "geojson", data: this._dataForNewStyle });
     this._map.addSource("spatial-snap-marker", { type: "geojson", data: this._marker });
     this._map.addLayer({
       id: "spatial-snap-line",
@@ -104,7 +91,6 @@ export class SnapHighlight {
       filter: ["==", ["geometry-type"], "Point"],
       paint: { ...colours["spatial-snap-point"], "circle-radius": 6, "circle-stroke-width": 2 },
     });
-    // A small ring on top, so it stays visible on a lit wall or corner.
     this._map.addLayer({
       id: "spatial-snap-marker",
       type: "circle",
@@ -113,10 +99,6 @@ export class SnapHighlight {
     });
   }
 
-  /**
-   * The walls as lines under the dots; nothing for a snap to the grid or the lattice, which the shape
-   * itself shows. `marker` is where a point would land before there is a shape, on the grid too.
-   */
   show(frame: PlanFrame, { walls, dots }: SnapMarks, marker?: LatticePoint) {
     this._setMarker(
       marker
@@ -146,7 +128,7 @@ export class SnapHighlight {
   }
 
   private _set(data: FeatureCollection) {
-    this._data = data;
+    this._dataForNewStyle = data;
     this._map.getSource<GeoJSONSource>("spatial-snap")?.setData(data);
   }
 

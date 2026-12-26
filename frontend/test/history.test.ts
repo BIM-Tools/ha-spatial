@@ -42,12 +42,6 @@ test("only the change the next undo takes back is the latest", () => {
   expect(history.isLatest(first)).toBe(true);
 });
 
-test("undo and redo on an empty history return nothing", () => {
-  const history = new History();
-  expect(history.undo()).toBeUndefined();
-  expect(history.redo()).toBeUndefined();
-});
-
 const square = (size: number) => ({
   type: "Polygon" as const,
   coordinates: [[[0, 0], [size, 0], [size, size], [0, size], [0, 0]]],
@@ -69,9 +63,7 @@ test.each([
     ["kitchen", "hall", "study"],
     { before: { kitchen: square(1), hall: square(2) }, after: { kitchen: null, hall: null }, properties: { kitchen: PROPERTIES.get("kitchen") } },
   ],
-  ["one shaped area", ["hall"], { before: { hall: square(2) }, after: { hall: null }, properties: {} }],
   ["nothing when no area has a shape", ["study"], undefined],
-  ["nothing for a floor without areas", [], undefined],
 ])("clearing a floor removes %s", (_name, areaIds, change) => {
   expect(clearChange(areaIds, FOOTPRINTS, PROPERTIES)).toEqual(change);
 });

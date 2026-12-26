@@ -26,7 +26,6 @@ test("toLatticeUnits applies the matrix", () => {
 
 test("fromLattice inverts it", () => {
   const turned = PlanFrame.fromSite(siteFrameData([4.9, 52], 30));
-  // A double near 5 degrees resolves about 1e-8 lattice units, so the real frame gets a looser bound.
   for (const [frame, tolerance] of [[HAND_MADE, 1e-9], [turned, 1e-6]] as [PlanFrame, number][]) {
     for (const point of [[0, 0], [1, 2], [-160, 120], [4000, -3000.5]] as [number, number][]) {
       const [x, y] = frame.toLatticeUnits(frame.fromLattice(point));
@@ -54,7 +53,6 @@ test("ringsOf reads a polygon onto the lattice without its closing corners, and 
   expect(frame.ringsOf(polygon)).toEqual(rings);
 });
 
-// A leftover no wider than a full exterior wall has no floor: twice the inset of half that wall.
 test.each([
   ["METRIC_GRID", MIN_WIDTH_UNITS.metric],
   ["US_CUSTOMARY_GRID", MIN_WIDTH_UNITS.usCustomary],

@@ -15,7 +15,6 @@ const FRAME = PlanFrame.fromSite(siteFrameData([5, 52], 20));
 
 const box = (left: number, bottom: number, right: number, top: number) => rectangle([left, bottom], [right, top]);
 
-// Bath's left wall lies off the grid, so a point on it can only come from snapping.
 const ROOMS = new Map([
   ["kitchen", box(0, 0, 40, 40)],
   ["bath", box(61, 0, 101, 40)],
@@ -37,7 +36,7 @@ const drag = (zone: PressZone, press: LatticePoint, pointer: LatticePoint, alt =
       zone.kind === "draw" || zone.kind === "add"
         ? drawnCandidates(snapCandidatesFor(FRAME, [...ROOMS.keys()], FOOTPRINTS))
         : snapCandidatesFor(FRAME, [...ROOMS.keys()], FOOTPRINTS, "areaId" in zone ? zone.areaId : undefined),
-    options: { radius: 3, gridUnits: 4 },
+    options: { radiusUnits: 3, gridUnits: 4 },
     alt,
   });
 
@@ -51,10 +50,8 @@ const stretch = (exact: boolean, ...sides: [Side, number][]): Gesture => ({
 const move = (delta: LatticePoint, exact: boolean): Gesture => ({ kind: "move", areaId: "kitchen", delta, exact });
 
 test.each<[string, PressZone, string, LatticePoint, LatticePoint, Gesture, Gesture]>([
-  // Drawn corners also line up with the corners of other rooms, however far along.
   ["draw", { kind: "draw" }, "hall", [1.4, 60.4], [59.2, 81.3], boxGesture("hall", [0, 60], [61, 80], false), boxGesture("hall", [1, 60], [59, 81], true)],
   ["add", { kind: "add", areaId: "kitchen" }, "kitchen", [41.2, 10.3], [58.9, 30.2], boxGesture("kitchen", [40, 12], [61, 32], false), boxGesture("kitchen", [41, 10], [59, 30], true)],
-  // A side and a corner move by as far as the pointer did, not to the pointer.
   ["side", { kind: "side", areaId: "kitchen", side: RIGHT }, "hall", [38, 20], [57.4, 21], stretch(false, [RIGHT, 61]), stretch(true, [RIGHT, 59])],
   ["corner", { kind: "corner", areaId: "kitchen", sides: [RIGHT, TOP] }, "hall", [39, 39], [57.4, 19], stretch(false, [RIGHT, 61], [TOP, 20]), stretch(true, [RIGHT, 58], [TOP, 20])],
   ["move", { kind: "move", areaId: "kitchen" }, "hall", [20, 20], [38.6, 22], move([21, 0], false), move([19, 2], true)],
@@ -69,14 +66,12 @@ test.each([false, true])("a drag from a pan zone is no gesture, Alt %s", (alt) =
   expect(drag({ kind: "pan", areaId: "bath" }, [80, 20], [90, 20], alt)).toBeUndefined();
 });
 
-// Pressed further out than anything snaps: the piece must still join the room.
 test.each<[string, LatticePoint, LatticePoint]>([
   ["left of it", [-18, 10.3], [0, 12]],
   ["beyond its corner", [52, 55], [40, 40]],
 ])("an add box pressed %s starts on the selected room's wall", (_name, press, start) => {
   const zone: PressZone = { kind: "add", areaId: "kitchen" };
   expect(drag(zone, press, [-30, 70], false, "kitchen")!.gesture).toMatchObject({ start });
-  // With Alt it starts where it was pressed, as Alt leaves a gap.
   expect(drag(zone, press, [-30, 70], true, "kitchen")!.gesture).toMatchObject({ start: press.map(Math.round) });
 });
 

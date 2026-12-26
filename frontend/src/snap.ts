@@ -1,14 +1,12 @@
 // Picks where a drawn or moved point lands, so rooms drawn side by side share their walls exactly.
+// Custom, like the smart guides of drawing programs. Limits: guide lines run along the site axes only,
+// and with many corners nearly every point lies near one.
 
 import type { Polygon } from "geojson";
 import { type LatticeEdge, type Rings, edgesOf, type LatticePoint } from "./lattice";
 import type { PlanFrame } from "./site-frame";
 import { BUILDING } from "./areas";
 
-/**
- * The guide is the map's building while no outline is stored.
- * `lineCorners` are the corners whose site axis lines snap however far along (`withAxisLinesThrough`).
- */
 export interface SnapCandidates {
   roomCorners: LatticePoint[];
   roomEdges: LatticeEdge[];
@@ -19,61 +17,40 @@ export interface SnapCandidates {
   guideEdges: LatticeEdge[];
 }
 
-/**
- * What a snap lights up: a corner as a dot, a wall as a line, and a site axis line through a corner
- * as the line from that corner (`edge[0]`) to the snapped point. The grid and the lattice light up nothing.
- */
 export type SnapSource = { kind: "corner"; at: LatticePoint } | { kind: "edge"; edge: LatticeEdge } | { kind: "aligned"; edge: LatticeEdge };
 
-/** `radius` in lattice units; `free` places on the lattice without snapping. */
 export interface SnapOptions {
-  radius: number;
+  radiusUnits: number;
   gridUnits: number;
   free: boolean;
 }
 
-/**
- * A wall or a corner across an axis that a coordinate can land on, within the radius of `reach` along
- * the other axis; or the axis line `through` a corner, which reaches everywhere along it.
- */
 type Guide = { value: number; reach: readonly [number, number]; source: SnapSource } | { value: number; through: LatticePoint };
 
-/** A coordinate looking for a guide, and the span it covers along the other axis. */
 interface Probe {
   value: number;
   along: readonly [number, number];
 }
 
-/** Each source once, in order, without the missing ones, so a wall or corner lights up once. */
 function distinctSources(sources: readonly (SnapSource | undefined)[]): SnapSource[] {
   const keys = sources.map((source) => JSON.stringify(source));
   return sources.filter((source, index): source is SnapSource => source !== undefined && keys.indexOf(keys[index]) === index);
 }
 
-const whole = (value: number) => Math.round(value) + 0;
-const toGrid = (value: number, gridUnits: number) => whole(value / gridUnits) * gridUnits + 0;
+const roundToWhole = (value: number) => Math.round(value) + 0;
+const toGrid = (value: number, gridUnits: number) => roundToWhole(value / gridUnits) * gridUnits + 0;
 const otherAxis = (axis: 0 | 1): 0 | 1 => (axis === 0 ? 1 : 0);
 const spanAt = (value: number): [number, number] => [value, value];
 const isAxisEdge = ([from, to]: LatticeEdge) => from[0] === to[0] || from[1] === to[1];
-// How far apart two spans lie, 0 when they overlap.
 const gapBetween = (a: readonly [number, number], b: readonly [number, number]) => Math.max(0, a[0] - b[1], b[0] - a[1]);
-// The point at `value` across `axis` and `along` on the other axis.
 const pointAt = (axis: 0 | 1, value: number, along: number): LatticePoint => (axis === 0 ? [value, along] : [along, value]);
 
-/**
- * What a guide across `axis` lights up when a line spanning `along` on the other axis lands on it: a
- * wall or a corner itself, an axis line from its corner to the nearest point of that line.
- */
 function sourceOf(guide: Guide, axis: 0 | 1, along: readonly [number, number]): SnapSource {
   if ("source" in guide) return guide.source;
   const nearest = Math.min(Math.max(guide.through[otherAxis(axis)], along[0]), along[1]);
   return { kind: "aligned", edge: [guide.through, pointAt(axis, guide.value, nearest)] };
 }
 
-/**
- * Every corner of every ring, outer and inner; of rooms and the `guide` only the edges that run along
- * a site axis, of the outline every edge.
- */
 export function candidatesOf(frame: PlanFrame, rooms: Polygon[], outline: Polygon | undefined, guide?: Polygon): SnapCandidates {
   const of = (shapes: Polygon[]) => {
     const corners: LatticePoint[] = [];
@@ -98,7 +75,6 @@ export function candidatesOf(frame: PlanFrame, rooms: Polygon[], outline: Polygo
   };
 }
 
-/** `exclude` leaves out the dragged shape, so it does not snap to itself. */
 export function snapCandidatesFor(
   frame: PlanFrame,
   floorAreaIds: readonly string[],
@@ -110,19 +86,13 @@ export function snapCandidatesFor(
   return candidatesOf(frame, rooms, exclude === BUILDING ? undefined : footprints.get(BUILDING), guide);
 }
 
-/**
- * Custom, like the smart guides of drawing programs: a point lines up with a corner however far away.
- * Known limits: lines run along the site axes only; with many corners nearly every point lies near one.
- */
 export function withAxisLinesThrough(candidates: SnapCandidates, corners: readonly LatticePoint[]): SnapCandidates {
   return { ...candidates, lineCorners: [...candidates.lineCorners, ...corners] };
 }
 
-/** A drawn corner also lines up with the corners of the rooms and the outline, however far along. */
 export const drawnCandidates = (candidates: SnapCandidates): SnapCandidates =>
   withAxisLinesThrough(candidates, [...candidates.roomCorners, ...candidates.outlineCorners]);
 
-/** The outline is not stored yet, so what is placed of it snaps in its tier, and the ring closes square. */
 export function withOpenRing(candidates: SnapCandidates, corners: readonly LatticePoint[]): SnapCandidates {
   const sides = corners.slice(1).map((corner, index): LatticeEdge => [corners[index], corner]);
   return withAxisLinesThrough(
@@ -131,8 +101,6 @@ export function withOpenRing(candidates: SnapCandidates, corners: readonly Latti
   );
 }
 
-// A wall or a corner of each edge and point that runs across `axis`. Walls list first, so on a tie with
-// their own end corner the wall lights up.
 function guidesOf(axis: 0 | 1, edges: readonly LatticeEdge[], points: readonly LatticePoint[]): Guide[] {
   const along = otherAxis(axis);
   const walls = edges
@@ -144,34 +112,23 @@ function guidesOf(axis: 0 | 1, edges: readonly LatticeEdge[], points: readonly L
   return [...walls, ...points.map((at): Guide => ({ value: at[axis], reach: spanAt(at[along]), source: { kind: "corner", at } }))];
 }
 
-// The walls that are built or being drawn: a gap beside one closes.
 const wallTiersAcross = (axis: 0 | 1, candidates: SnapCandidates): Guide[][] => [
   guidesOf(axis, candidates.roomEdges, candidates.roomCorners),
   guidesOf(axis, candidates.outlineEdges, candidates.outlineCorners),
 ];
 
-/**
- * The guides across `axis` in tiers, the first that has one in reach wins: rooms and then the outline,
- * which lie where the shape touches them; then the axis lines through corners; then the map's building,
- * which is only about 0.4 m accurate, so less than a corner on the plan.
- */
 const guidesAcross = (axis: 0 | 1, candidates: SnapCandidates): Guide[][] => [
   ...wallTiersAcross(axis, candidates),
   candidates.lineCorners.map((through): Guide => ({ value: through[axis], through })),
   guidesOf(axis, candidates.guideEdges, candidates.guideCorners),
 ];
 
-/**
- * Custom. In the first tier that has one, the guide nearest any of `probes` across, then along, so the
- * corner nearest the pointer lights up; a tie keeps the earlier guide and probe. `acrossLimit` replaces
- * `radius` across.
- */
 function nearestGuide(
   tiers: Guide[][],
   axis: 0 | 1,
   probes: readonly Probe[],
-  radius: number,
-  acrossLimit = radius,
+  radiusUnits: number,
+  acrossLimit = radiusUnits,
 ): { guide: Guide; probe: number } | undefined {
   for (const guides of tiers) {
     let best: { guide: Guide; probe: number; across: number; along: number } | undefined;
@@ -179,7 +136,7 @@ function nearestGuide(
       for (const guide of guides) {
         const across = Math.abs(value - guide.value);
         const along = gapBetween("reach" in guide ? guide.reach : spanAt(guide.through[otherAxis(axis)]), span);
-        if (across > acrossLimit || ("reach" in guide && along > radius)) continue;
+        if (across > acrossLimit || ("reach" in guide && along > radiusUnits)) continue;
         if (!best || across < best.across || (across === best.across && along < best.along)) best = { guide, probe, across, along };
       }
     });
@@ -188,20 +145,12 @@ function nearestGuide(
   return undefined;
 }
 
-/**
- * Custom. So rounding to the grid leaves no sliver: the wall or corner under one step from a rounded
- * probe, none when a probe already lies on one. Guides are whole units, so at most a step minus one.
- */
 function gapGuide(candidates: SnapCandidates, axis: 0 | 1, rounded: readonly Probe[], options: SnapOptions) {
   const walls = wallTiersAcross(axis, candidates);
-  if (nearestGuide(walls, axis, rounded, options.radius, 0)) return undefined;
-  return nearestGuide(walls, axis, rounded, options.radius, options.gridUnits - 1);
+  if (nearestGuide(walls, axis, rounded, options.radiusUnits, 0)) return undefined;
+  return nearestGuide(walls, axis, rounded, options.radiusUnits, options.gridUnits - 1);
 }
 
-/**
- * Custom. Where a pointer lands, each coordinate on its own, so x may rest on one wall and y on another.
- * Known limit: `radius` is in lattice units, so the caller converts its pixel radius at the pointer.
- */
 export function snapPoint(
   pointer: readonly [number, number],
   candidates: SnapCandidates,
@@ -213,17 +162,13 @@ export function snapPoint(
   return { point: [x.value, y.value], sources: distinctSources(sources) };
 }
 
-/**
- * Custom. The delta a moved room takes: per axis the guide nearest any of its corners, else whole grid
- * steps, so the room keeps its offset to the grid.
- */
 export function snapMove(
   rings: Rings,
   delta: readonly [number, number],
   candidates: SnapCandidates,
   options: SnapOptions,
 ): { delta: LatticePoint; sources: SnapSource[] } {
-  if (options.free) return { delta: [whole(delta[0]), whole(delta[1])], sources: [] };
+  if (options.free) return { delta: [roundToWhole(delta[0]), roundToWhole(delta[1])], sources: [] };
   const corners = rings.flat();
   const moved: [number, number] = [0, 0];
   const hits = ([0, 1] as const).map((axis) => {
@@ -231,7 +176,7 @@ export function snapMove(
     const probes = corners.map((corner) => ({ value: corner[axis] + delta[axis], along: spanAt(corner[along] + delta[along]) }));
     const stepped = toGrid(delta[axis], options.gridUnits);
     const hit =
-      nearestGuide(guidesAcross(axis, candidates), axis, probes, options.radius) ??
+      nearestGuide(guidesAcross(axis, candidates), axis, probes, options.radiusUnits) ??
       gapGuide(candidates, axis, probes.map((probe, index) => ({ ...probe, value: corners[index][axis] + stepped })), options);
     moved[axis] = hit ? hit.guide.value - corners[hit.probe][axis] + 0 : stepped;
     return hit;
@@ -243,7 +188,6 @@ export function snapMove(
   return { delta: moved, sources: distinctSources(sources) };
 }
 
-// Where a line across `axis` lands, as `snapLine` says, and the guide it lands on.
 function landOn(
   value: number,
   axis: 0 | 1,
@@ -251,18 +195,14 @@ function landOn(
   options: SnapOptions,
   along: readonly [number, number],
 ): { value: number; guide?: Guide } {
-  if (options.free) return { value: whole(value) };
+  if (options.free) return { value: roundToWhole(value) };
   const rounded = toGrid(value, options.gridUnits);
   const hit =
-    nearestGuide(guidesAcross(axis, candidates), axis, [{ value, along }], options.radius) ??
+    nearestGuide(guidesAcross(axis, candidates), axis, [{ value, along }], options.radiusUnits) ??
     gapGuide(candidates, axis, [{ value: rounded, along }], options);
   return hit ? { value: hit.guide.value, guide: hit.guide } : { value: rounded };
 }
 
-/**
- * Custom. Where a line across `axis` lands, `along` the span it covers on the other axis: a guide in
- * reach (`guidesAcross`), else the grid. Walls at other angles never count, their corners do.
- */
 export function snapLine(
   value: number,
   axis: 0 | 1,

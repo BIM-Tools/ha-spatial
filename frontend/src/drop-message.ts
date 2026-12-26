@@ -8,7 +8,6 @@ type NameOf = (areaId: string) => string;
 
 const listed = (names: readonly string[]): string => new Intl.ListFormat("en-GB").format(names);
 
-/** The toast for a drop: only the most important change to the other rooms. */
 export function dropMessage({ areaId, covered, split, lost, gained }: Outcome, name: NameOf): string | undefined {
   const subject = (ids: readonly string[]) => (ids.length > 2 ? `${ids.length} rooms` : listed(ids.map(name)));
   if (covered.length) return `${subject(covered)} ${covered.length > 1 ? "are" : "is"} back in the rooms to place`;
@@ -18,15 +17,13 @@ export function dropMessage({ areaId, covered, split, lost, gained }: Outcome, n
   return undefined;
 }
 
-// A gap runs from a side along a site axis to the coordinate the side went to.
-const gapUnits = ({ side, to }: MovedSide): number => Math.abs(to - side.from[axisOf(side).across]);
+const gapWidthUnits = ({ side, to }: MovedSide): number => Math.abs(to - side.from[axisOf(side).across]);
 
-/** A chip during a drag: the room it belongs on and what it tells: floor given up, followed, or a gap left. */
 export interface DragChip {
   areaId: string;
   kind: "lost" | "follow" | "alt" | "gap";
   text: string;
-  gap?: MovedSide; // of a "gap" chip: where it is
+  gap?: MovedSide;
 }
 
 export function dragChips(
@@ -49,10 +46,9 @@ export function dragChips(
   }
   if (gaps.length) {
     chips.push({ areaId, kind: "alt", text: "Alt: leave a gap" });
-    // Each size once, at the first gap of that size.
     const sizes = new Map<string, MovedSide>();
     for (const gap of gaps) {
-      const text = `Gap ${formatLength(gapUnits(gap) * metresPerUnit, units)}`;
+      const text = `Gap ${formatLength(gapWidthUnits(gap) * metresPerUnit, units)}`;
       if (!sizes.has(text)) sizes.set(text, gap);
     }
     for (const [text, gap] of sizes) chips.push({ areaId, kind: "gap", text, gap });

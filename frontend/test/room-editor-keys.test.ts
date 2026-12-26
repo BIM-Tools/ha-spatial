@@ -45,7 +45,6 @@ test("on a floor the view stays flat and unturned by hand, while the map pans an
 
 test("a floor chosen before the map attaches takes effect when it does", async () => {
   let release = () => {};
-  // Holds the map style, the last step before the map is created.
   vi.mocked(fetch).mockImplementationOnce(
     () =>
       new Promise((resolve) => {
@@ -75,7 +74,6 @@ test("on All, Space keeps its usual meaning, so it still presses a focused butto
 const keyIn = (field: HTMLElement, name: string, ctrlKey = false) =>
   field.dispatchEvent(new KeyboardEvent("keydown", { key: name, ctrlKey, bubbles: true, composed: true }));
 
-// Each row starts after one saved box, so there is a step to undo and a shape to delete.
 test.each<[string, (panel: Panel) => Promise<void>]>([
   [
     "Ctrl+Z in the rename field or a side field",

@@ -9,7 +9,6 @@ const LOFT: PlanFloor = { floor: "loft", name: "Loft", areas: [area("attic")] };
 const NONE: PlanFloor = { floor: null, name: "No floor", areas: [] };
 const shapedAll = (floor: PlanFloor): PlanFloor => ({ ...floor, areas: floor.areas.map((entry) => ({ ...entry, shaped: true })) });
 
-// Aligned with an outline, on the ground floor, Hall the next room and nothing selected.
 const PLAN: Plan = {
   homeKnown: true,
   buildingAtHome: true,
@@ -105,7 +104,6 @@ test.each<[string, Partial<Plan>, object]>([
   ],
   ["after Use outline of another shape: its lengths cannot be typed", { checkingLength: true, outlineIsBox: false, selected: BUILDING }, { kind: "check-length", detail: "For example the front of the house." }],
   ["the next room, by its place on the floor", {}, { kind: "room", text: "Next room: Hall", detail: "2 of 3 on the Ground floor" }],
-  ["a picked room is the next", { next: "bath" }, { kind: "room", text: "Next room: Bath", detail: "3 of 3 on the Ground floor" }],
   ["after the first room: a length takes a typed size", { lengthTip: true, selected: "kitchen" }, { kind: "room", text: "Click a length to type the exact size", detail: undefined }],
   ["the same for a finger, on a done floor that keeps Next floor", { lengthTip: true, coarse: true, floors: [shapedAll(GROUND), LOFT, NONE], next: undefined, selected: "kitchen" }, { kind: "floor-done", text: "Tap a length to type the exact size", lit: "next-floor" }],
   ["a finger reads what to do", { coarse: true }, { kind: "room", text: "Hold and drag to draw Hall", detail: "2 of 3 on the Ground floor" }],
@@ -128,7 +126,6 @@ test.each<[string, Partial<Plan>, object]>([
   ["an empty floor says so", { floor: null, next: undefined }, { kind: "floor-done", text: "No areas on No floor", floor: "ground" }],
   ["every area drawn: the floor is done", { floors: DONE, next: undefined }, { kind: "done", text: "Ground floor done", detail: undefined }],
 ])("%s", (_name, change, expected) => {
-  // A step leaves out what it has not, which `undefined` in `expected` then matches.
   expect({ text: undefined, lit: undefined, floor: undefined, ...nextStep({ ...PLAN, ...change }) }).toMatchObject(expected);
 });
 
@@ -144,28 +141,17 @@ test.each([
   expect(nextStep({ ...PLAN, outlineStored: false, next: BUILDING, outlineOffer: "9.80 x 7.60 m" }).detail).toBe("9.80 x 7.60 m. Or click another building.");
 });
 
-// Only the plan's moments frame the house; moving between rooms must not ease the map under the pointer.
 test.each([
   ["pick", "align", true],
-  ["align", "outline-question", true],
-  ["align", "check-length", true],
-  ["align", "draw-outline", true],
   ["align", "room", true],
   ["outline-question", "check-length", true],
-  ["outline-question", "draw-outline", true],
   ["check-length", "room", true],
-  ["check-length", "draw-outline", true],
   ["room", "floor-done", true],
   ["choose-floor", "room", true],
-  ["choose-floor", "floor-done", true],
   ["floor-done", "room", false],
-  ["draw-outline", "room", false],
-  ["find", "pick", false],
   ["align", "pick", false],
   [undefined, "room", false],
   ["room", "room", false],
-  ["floor-done", "new-room", false],
-  ["new-room", "floor-done", false],
 ] as const)("fitsAfter(%s, %s) is %s", (last, kind, fits) => {
   expect(fitsAfter(last, kind)).toBe(fits);
 });

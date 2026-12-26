@@ -35,10 +35,8 @@ import "../src/spatial-panel";
 
 afterEach(resetFakes);
 
-// The rooms as the map shows them.
 const shownRooms = () => new Map((sources.areas.data as { features: { id: string; geometry: Polygon }[] }).features.map((room) => [room.id, room.geometry]));
 
-// The room as the running drag shows it.
 const draggedShape = () =>
   (sources["spatial-preview"].data as FeatureCollection<Polygon>).features.find(({ properties }) => properties!.role === "dragged")!.geometry;
 

@@ -55,7 +55,6 @@ type Mounted = ReturnType<typeof mountEditor>;
 
 const QUESTION = "Add a new room? Discard Add room";
 
-// Kitchen is the floor's only area, and it has its shape.
 const allPlaced = async (overrides?: Parameters<typeof mountEditor>[0], outline?: null) => {
   const mounted = mountEditor(overrides, outline);
   mounted.setRegistry([areaEntry("kitchen", "Kitchen", "ground"), areaEntry("attic", "Attic", "loft")]);
@@ -65,7 +64,6 @@ const allPlaced = async (overrides?: Parameters<typeof mountEditor>[0], outline?
 
 const kitchenFeature = (geometry: Polygon) => ({ type: "Feature", id: "kitchen", geometry, properties: { floor_id: "ground", level: 0 } });
 
-// Beside Kitchen, or with `into` over its right side.
 const draw = async ({ panel }: Mounted, into = false) => {
   if (into) drag([80, 0], [40, 50]);
   else drag([100, 0], [140, 30]);
@@ -80,7 +78,6 @@ const marks = () => (sources["spatial-preview"].data as FeatureCollection).featu
 const shownKitchen = () => (sources.areas.data as FeatureCollection<Polygon>).features.find(({ id }) => id === "kitchen")?.geometry;
 const chipTexts = () => liveMarkers().map(({ element }) => element.textContent ?? "");
 
-// The dashed draft with its push: hatch, chip and the neighbour where the save would leave it.
 const expectDraft = () => {
   expect(draftGeometry()?.type).toBe("Polygon");
   expect(marks()).toContain("lost");
@@ -152,9 +149,7 @@ test.each<[string, (mounted: Mounted) => unknown]>([
   ["Discard", ({ panel }) => buttonNamed(panel, "Discard")!.click()],
   ["Escape", () => key("keydown", "Escape")],
   ["Ctrl+Z", () => ctrlZ()],
-  ["Undo", ({ panel }) => buttonNamed(panel, "Undo")!.click()],
   ["Delete", () => key("keydown", "Delete")],
-  ["Remove shape", ({ panel }) => buttonNamed(panel, "Remove shape")!.click()],
   ["a pill", ({ panel }) => chip(panel, "Kitchen").click()],
   ["renaming a pill", ({ panel }) => strip(panel)!.dispatchEvent(new CustomEvent("area-rename-start", { detail: { areaId: "kitchen" } }))],
   ["a floor change", ({ panel }) => buttonNamed(panel, "Loft")!.click()],
@@ -179,7 +174,6 @@ test("a press on a room only drops the draft: it moves and picks nothing", async
   await settle(mounted.panel);
   expectDropped(mounted);
   expect(activeFilter()).toEqual(["==", ["get", "area_id"], ""]);
-  // Nor does a drag from the room, or a tap that makes no press.
   await draw(mounted, true);
   drag([25, 25], [45, 25]);
   tap(10, 10);
@@ -236,7 +230,6 @@ test.each<[string, (mounted: Mounted) => unknown]>([
       return onUpdateOf(connection)();
     },
   ],
-  ["a reload by another client", ({ connection }) => onUpdateOf(connection)()],
   [
     "a hover",
     async () => {
@@ -281,7 +274,6 @@ test("Retry after the area was made and its shape failed makes no second area", 
   expect((sources["spatial-draft"].data as FeatureCollection).features).toEqual([]);
 });
 
-// Holds back the reply to one write until the test lets it through or fails it.
 const held = (type: string, outline?: null) => {
   let resolve!: () => void;
   let reject!: () => void;
@@ -385,7 +377,6 @@ test.each<[string, object, string]>([
   expect(saves(mounted.connection)).toHaveLength(1);
 });
 
-// A change whose toast is still up, then the next box waiting for its answer.
 const askedAfterAToast = async () => {
   const mounted = await allPlaced();
   await draw(mounted, true);

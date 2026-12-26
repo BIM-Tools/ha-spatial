@@ -1,11 +1,12 @@
 // Decides what a press at the pointer will do, so the cursor, the hint, the touch label and the drag cannot disagree.
+// Custom: the editor's own zones.
 
 import booleanPointInPolygon from "@turf/boolean-point-in-polygon";
-import { type Pixel, resizeCursor, toSegment } from "./screen";
+import { type Pixel, resizeCursor, distanceToSegment } from "./screen";
 import { type Rings, type Side, sidesOf, type LatticePoint } from "./lattice";
 
 export type PressZone =
-  | { kind: "corner"; areaId: string; sides: readonly [Side, Side] } // the first ends where the second starts
+  | { kind: "corner"; areaId: string; sides: readonly [endingAtCorner: Side, startingAtCorner: Side] }
   | { kind: "side"; areaId: string; side: Side }
   | { kind: "add"; areaId: string }
   | { kind: "draw" }
@@ -25,22 +26,19 @@ export interface ZoneInput {
 
 interface Names {
   room: (id: string) => string;
-  next: string | undefined; // the name of the next room to place
+  next: string | undefined;
 }
 
-// Pixels from a wall: how far a side is a handle on either hand of it, and where the add band outside ends.
-const MOUSE = { inside: 10, outside: 0, addTo: 12 };
-const TOUCH = { inside: 22, outside: 22, addTo: 46 };
-// Within this inside any wall a drag still draws, so the next room can start on a neighbour.
-const DRAW_DEPTH = 12;
+const MOUSE_REACH_PX = { inside: 10, outside: 0, addTo: 12 };
+const TOUCH_REACH_PX = { inside: 22, outside: 22, addTo: 46 };
+const DRAW_BAND_PX = 12;
 
 const isAlongAxis = ({ from, to }: Side) => from[0] === to[0] || from[1] === to[1];
 
-/** Custom. The selected room's handles, then its add band, then draw near or off any wall, then move or pan. */
 export function zoneAt({ pixel, coarse, rooms, selected, addBand, project }: ZoneInput): PressZone {
-  const reach = coarse ? TOUCH : MOUSE;
+  const reach = coarse ? TOUCH_REACH_PX : MOUSE_REACH_PX;
   const wallsOf = (rings: Rings) =>
-    sidesOf(rings).map((side) => ({ side, distance: toSegment(pixel, project(side.from), project(side.to)) }));
+    sidesOf(rings).map((side) => ({ side, distance: distanceToSegment(pixel, project(side.from), project(side.to)) }));
   const isInside = (rings: Rings) =>
     booleanPointInPolygon([pixel.x, pixel.y], {
       type: "Polygon",
@@ -48,10 +46,8 @@ export function zoneAt({ pixel, coarse, rooms, selected, addBand, project }: Zon
     });
 
   const room = selected === undefined ? undefined : rooms.get(selected);
-  // Read once: the move below asks the same of the selected room.
   const inside = room !== undefined && isInside(room);
   const walls = room && wallsOf(room);
-  // A room just drawn keeps its handles in, so a finger just outside it starts the next one.
   const outside = addBand ? reach.outside : 0;
   if (selected !== undefined && walls) {
     const [nearest, ...others] = walls
@@ -67,11 +63,10 @@ export function zoneAt({ pixel, coarse, rooms, selected, addBand, project }: Zon
     if (addBand && !inside && away > reach.outside && away <= reach.addTo) return { kind: "add", areaId: selected };
   }
 
-  // Stored rooms may overlap; the selected one is then the one to move.
   const areaId = inside ? selected : [...rooms].find(([id, shape]) => id !== selected && isInside(shape))?.[0];
   if (areaId === undefined) return { kind: "draw" };
   const nearby = areaId === selected ? walls! : wallsOf(rooms.get(areaId)!);
-  if (nearby.some(({ distance }) => distance <= DRAW_DEPTH)) return { kind: "draw" };
+  if (nearby.some(({ distance }) => distance <= DRAW_BAND_PX)) return { kind: "draw" };
   return { kind: areaId === selected ? "move" : "pan", areaId };
 }
 
@@ -92,7 +87,6 @@ export function zoneHint(zone: PressZone, { room, next }: Names): string {
   }
 }
 
-/** What a finger held here will do; none where a drag starts at once or a hold does nothing. */
 export function touchLabel(zone: PressZone, { room, next }: Names): string | undefined {
   switch (zone.kind) {
     case "add":
@@ -106,7 +100,6 @@ export function touchLabel(zone: PressZone, { room, next }: Names): string | und
   }
 }
 
-/** The CSS cursor for the map; "" leaves MapLibre's own grab for a pan. */
 export function zoneCursor(zone: PressZone, project: Project): string {
   switch (zone.kind) {
     case "side":
@@ -114,7 +107,6 @@ export function zoneCursor(zone: PressZone, project: Project): string {
     case "corner": {
       const [first, second] = zone.sides;
       const [before, at, after] = [first.from, first.to, second.to].map(project);
-      // The corner of a rectangle with these two sides, so its opposite corner is where `resizeCursor` looks.
       const opposite = { x: before.x + after.x - at.x, y: before.y + after.y - at.y };
       return resizeCursor({ kind: "corner", index: 0 }, [at, before, opposite, after]);
     }

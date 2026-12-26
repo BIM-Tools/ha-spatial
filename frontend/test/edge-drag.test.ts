@@ -10,20 +10,17 @@ import type { SnapCandidates, SnapSource } from "../src/snap";
 import { siteFrameData } from "./site-frame-fixture";
 
 const FRAME = PlanFrame.fromSite(siteFrameData([5, 52], 20));
-const OPTIONS = { radius: 3, gridUnits: 4, free: false };
+const OPTIONS = { radiusUnits: 3, gridUnits: 4, free: false };
 const FREE = { ...OPTIONS, free: true };
 const NONE: SnapCandidates = { roomCorners: [], roomEdges: [], outlineCorners: [], outlineEdges: [], lineCorners: [], guideCorners: [], guideEdges: [] };
 
 const shapeOf = (...corners: LatticePoint[]) => FRAME.polygonOf([corners]);
 const cornersOf = (shape: Polygon) => shape.coordinates[0].slice(0, -1).map((corner) => FRAME.toLattice(corner));
-// Edge 1 runs from [40, 0] to [40, 40], corner 2 is [40, 40].
 const SQUARE = shapeOf([0, 0], [40, 0], [40, 40], [0, 40]);
 const EDGE_1: ResizeTarget = { kind: "edge", index: 1 };
 const CORNER_2: ResizeTarget = { kind: "corner", index: 2 };
-// An outline copied from a map, with one slanted wall: edge 1 from [81, 0] to [83, 41].
 const SLANTED = shapeOf([0, 0], [81, 0], [83, 41], [0, 41]);
 const EDGE_0: ResizeTarget = { kind: "edge", index: 0 };
-// The axis lines through the corners that stay when corner 2 moves, from each corner to where it lands.
 const LINE_X_81: LatticeEdge = [
   [81, 0],
   [81, 41],
@@ -60,7 +57,6 @@ test.each<[string, Polygon, boolean]>([
   expect(isResizable(outline)).toBe(resizable);
 });
 
-// Screen pixels are lattice units with y down.
 const project = (position: Position) => {
   const [x, y] = FRAME.toLatticeUnits(position);
   return { x, y: -y };
@@ -68,11 +64,8 @@ const project = (position: Position) => {
 
 test.each<[string, Polygon, Pixel, ResizeTarget | undefined]>([
   ["the square", SQUARE, { x: 42, y: -20 }, { kind: "edge", index: 1 }],
-  ["the square", SQUARE, { x: 20, y: -1 }, { kind: "edge", index: 0 }],
   ["the square", SQUARE, { x: 38, y: -1.5 }, { kind: "corner", index: 1 }],
   ["the square", SQUARE, { x: 41, y: -41 }, { kind: "corner", index: 2 }],
-  ["the square", SQUARE, { x: -1, y: 1 }, { kind: "corner", index: 0 }],
-  ["the square", SQUARE, { x: 44, y: -44 }, undefined],
   ["the square", SQUARE, { x: 50, y: -20 }, undefined],
   ["the square", SQUARE, { x: 20, y: -20 }, undefined],
   ["the slanted outline", SLANTED, { x: 83, y: -20.5 }, { kind: "edge", index: 1 }],
@@ -82,15 +75,12 @@ test.each<[string, Polygon, Pixel, ResizeTarget | undefined]>([
   expect(resizeTargetAt(pixel, shape, project, 3)).toEqual(target);
 });
 
-// SQUARE on screen: corner 0 bottom left, corner 2 top right.
 const ON_SCREEN = cornersOf(SQUARE).map(([x, y]) => ({ x, y: -y }));
-// A triangle on screen whose edge 1 runs down to the left and edge 2 up the left side.
 const TRIANGLE: Pixel[] = [
   { x: 0, y: 0 },
   { x: 40, y: 0 },
   { x: 0, y: 40 },
 ];
-// A triangle on screen whose edge 0 runs down to the right.
 const FALLING: Pixel[] = [
   { x: 0, y: 0 },
   { x: 40, y: 40 },

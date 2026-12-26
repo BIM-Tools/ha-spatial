@@ -30,7 +30,6 @@ import "../src/spatial-panel";
 
 afterEach(resetFakes);
 
-// An L of 4 m by 3 m less a 2 m by 1 m corner: 10 square metres.
 const L_CORNERS: [number, number][] = [
   [100, 0],
   [140, 0],
@@ -39,7 +38,6 @@ const L_CORNERS: [number, number][] = [
   [120, 20],
   [100, 20],
 ];
-// A plan with a room asks for the outline only once its pill is picked.
 const showOutline = async (panel: HTMLElement) => {
   await showFloor(panel);
   chip(panel, "Building").click();
@@ -81,7 +79,6 @@ test("undo of the first outline removes it", async () => {
   expect(siteSaves(connection)[1]).toEqual({ type: "spatial/site/update", outline: null });
 });
 
-// Each row takes back a stray last corner of an open ring, which then closes without it, in one save.
 test.each<[string, (panel: HTMLElement) => void]>([
   ["Escape", () => key("keydown", "Escape")],
   ["Ctrl Z", () => ctrlZ()],
@@ -121,17 +118,14 @@ test("a ring that crosses itself is refused with a toast and stays open", async 
   ]);
   await vi.waitFor(() => expect(toasts).toEqual([{ message: "The outline cannot cross itself" }]));
   expect(siteSaves(connection)).toEqual([]);
-  // The last corner taken back leaves three corners that do not cross.
   key("keydown", "Escape");
   tap(100, 0);
   await vi.waitFor(() => expect(siteSaves(connection)).toHaveLength(1));
   expect(area(siteSaves(connection)[0].outline!)).toBeCloseTo(6, 1);
 });
 
-// An outline copied from a map with a slanted right wall, from [400, -400] to [420, -800] on the lattice.
 const SLANTED = pixelShape([0, 100], [100, 100], [105, 200], [0, 200]);
 const latticeCorners = (shape: Polygon) => shape.coordinates[0].slice(0, -1).map((corner) => FRAME.toLattice(corner));
-// The lengths that only say their size: no button, no field.
 const sideLengths = () => liveMarkers().flatMap((marker) => (marker.element.firstElementChild?.className === "side-length" ? [marker.element.firstElementChild] : []));
 const selectSlantedOutline = async () => {
   const mounted = mountEditor(undefined, SLANTED);

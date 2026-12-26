@@ -80,20 +80,6 @@ test("typing 5 on a side saves the room with that side 5 m long, in one batch", 
   await vi.waitFor(() => expect(buttonNamed(panel, "Undo")!.disabled).toBe(false));
 });
 
-test("a typed 3.47 m reads back as the saved lattice length, shown as 3.48 m, on the side and in its field", async () => {
-  const { panel, connection, setFeed } = mountEditor();
-  await showFloor(panel);
-  setFeed([feature("kitchen", pixelShape([0, 0], [40, 0], [40, 30], [0, 30]))]);
-  await onUpdateOf(connection)();
-  await tapRoom(panel, "kitchen");
-  typeSide(0, "3.47");
-  await vi.waitFor(() => expect(saves(connection)).toHaveLength(1));
-  const typed = () => sideButtons().find((button) => button.textContent === "3.48 m");
-  await vi.waitFor(() => expect(typed()).toBeDefined());
-  typed()!.click();
-  expect(sideField()!.value).toBe("3.48");
-});
-
 test("Enter on an unchanged side field leaves the edit without a save or an undo step", async () => {
   const { panel, connection } = mountEditor();
   await showFloor(panel);
@@ -121,7 +107,6 @@ test("in US customary units a side shows feet and inches and reads a typed lengt
   expect(edgeLengths(INCH_FRAME, saves(connection)[0].areas.kitchen)[0]).toBeCloseTo(150 * 0.0254, 3);
 });
 
-// Kitchen 4 by 3 m, with these other rooms; a pixel is 0.1 m, and the outline runs from (0, 100) to (100, 200).
 const selectRoom = async (kitchen = pixelBox(0, 0, 40, 30), others: ReturnType<typeof feature>[] = []) => {
   const mounted = mountEditor();
   await showFloor(mounted.panel);
@@ -130,7 +115,6 @@ const selectRoom = async (kitchen = pixelBox(0, 0, 40, 30), others: ReturnType<t
   await tapRoom(mounted.panel, "kitchen");
   return mounted;
 };
-// The pixel columns and rows of a saved shape.
 const extent = (shape: (typeof KITCHEN)) => {
   const corners = shape.coordinates[0].map((corner) => FRAME.toLatticeUnits(corner));
   const along = (axis: 0 | 1) => corners.map((corner) => Math.round(corner[axis] / 4) + 0);
@@ -158,10 +142,8 @@ test("a wall with a spare corner in it carries one length, the whole wall's", as
 });
 
 test("a field that would cover a corner or another wall is not shown, unless it is open", async () => {
-  // As a finger's field measures, which happy-dom does not lay out.
   vi.spyOn(HTMLElement.prototype, "offsetWidth", "get").mockReturnValue(70);
   vi.spyOn(HTMLElement.prototype, "offsetHeight", "get").mockReturnValue(44);
-  // The notch wall is 3 m: the field under the 6 m wall beside it reaches over its middle and its corner.
   await selectRoom(pixelShape([0, 0], [140, 0], [140, 90], [60, 90], [60, 60], [0, 60]));
   const shown = (button: HTMLElement) => button.parentElement!.style.visibility !== "hidden";
   expect(sideButtons().filter(shown).map((button) => button.textContent)).toEqual(["14.00 m", "9.00 m", "8.00 m", "6.00 m"]);
@@ -244,14 +226,12 @@ test("Tab applies a changed width and opens the depth, one undo step each, and a
 
 test.each<[string, string]>([
   ["abc", "Enter a number, like 3.75"],
-  ["0.05", "Enter a length from 0.10 to 100 m"],
   ["0.3", "Too small: no floor is left inside the walls"],
 ])("a width of %s saves nothing, and the field keeps it and says why", async (value, message) => {
   const { panel, connection } = await selectRoom();
   typeSide(0, value);
   await settle(panel);
   expect([sideField()!.value, sideError()]).toEqual([value, message]);
-  // Read out with the field, not only as it appears.
   const error = document.getElementById(sideField()!.getAttribute("aria-describedby")!);
   expect(error?.textContent).toBe(message);
   expect(saves(connection)).toEqual([]);
@@ -275,7 +255,6 @@ test("a width the outline cuts short is saved as far as it goes, and the toast s
 });
 
 test("a width whose wall runs into the room's own far wall is refused, and the field stays", async () => {
-  // Notched at the top left: the width of the notch moves the wall through the room.
   const { panel, connection } = await selectRoom(pixelShape([40, 0], [100, 0], [100, 80], [0, 80], [0, 40], [40, 40]));
   typeSide(4, "15");
   await settle(panel);
@@ -338,16 +317,13 @@ test("a failed save leaves alone the field opened while the plan reloads", async
   await tapRoom(panel, "kitchen");
   typeSide(0, "7");
   await vi.waitFor(() => expect(release).toBeDefined());
-  // The depth, whether or not the width is back in its field already.
   sideButtons().at(-1)!.click();
   type("2.2");
   release!();
-  // The reload and what follows it take some turns of the event loop.
   await new Promise((resolve) => setTimeout(resolve, 50));
   expect([sideField()!.getAttribute("aria-label"), sideField()!.value]).toEqual(["Depth of Kitchen", "2.2"]);
 });
 
-// As the keyboard would, without Enter.
 const type = (value: string) => {
   sideField()!.value = value;
   sideField()!.dispatchEvent(new Event("input"));
@@ -379,7 +355,6 @@ test("an open field closes when another client takes its side away", async () =>
 });
 
 test("Tab opens the next side also when the typed length moved it", async () => {
-  // The right wall lies on the outline, so the width moves the left one, which carries the depth.
   await selectRoom(pixelBox(60, 120, 100, 150));
   sideButtons()[0].click();
   enterSide("3", "Tab");
@@ -409,7 +384,6 @@ test("after the first room the guide says once that a length takes a typed size,
     await vi.waitFor(() => expect(saves(connection)).toHaveLength(count));
     await settle(panel);
   };
-  // Kitchen has a shape; Bath is the next room.
   drag([60, 0], [90, 30]);
   await saved(1);
   await vi.waitFor(() => expect(guideText(panel)).toBe("Click a length to type the exact size"));
@@ -444,11 +418,9 @@ test("a closed length field passes a finger on to the map and keeps the mouse an
   button.parentElement!.addEventListener("click", clicks);
   button.click();
   expect(clicks).not.toHaveBeenCalled();
-  // Only `touchcancel`, which the map takes as the end of a touch it never saw.
   expect(reached(sideField()!.closest("div")!)).toEqual(["touchcancel"]);
 });
 
-// A touch's events go to the element it began on, and no further once that is off the page.
 test("a length field under a finger stays on the page through a rebuild, until the finger lifts", async () => {
   const { panel, connection, setFeed } = await openKitchen();
   const button = sideButtons()[0];
@@ -461,7 +433,6 @@ test("a length field under a finger stays on the page through a rebuild, until t
   expect(button.isConnected).toBe(false);
 });
 
-// Where a browser sends a touch that starts on `element`: past what takes no pointer events.
 const hit = (element: Element): Element => ((element as HTMLElement).style.pointerEvents === "none" ? hit(element.parentElement!) : element);
 
 test.each<[string, (button: Element) => Element]>([

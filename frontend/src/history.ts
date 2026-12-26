@@ -6,14 +6,12 @@ import type { PlanFrame } from "./site-frame";
 
 export type FootprintBatch = Record<string, Polygon | null>;
 
-/** The site fields a write sets, as `spatial/site` returns them; all null is a site never aligned. */
 export interface SiteFields {
   bearing_deg: number | null;
   origin: [number, number] | null;
   outline: Polygon | null;
 }
 
-/** The stored properties of a room, which go with its footprint when that is removed. */
 export interface RoomProperties {
   floors_up: number;
   on_facade_override: boolean | null;
@@ -22,13 +20,10 @@ export interface RoomProperties {
 export interface Change {
   before: FootprintBatch;
   after: FootprintBatch;
-  // Set in the same write as the footprints.
   site?: { before: SiteFields; after: SiteFields };
-  // Sent with the side that gives these areas a footprint, so taking back a removal restores them too.
   properties?: Record<string, RoomProperties>;
 }
 
-/** A feed feature's stored room properties. */
 export const roomProperties = (properties: GeoJsonProperties): RoomProperties => ({
   floors_up: properties?.floors_up ?? 0,
   on_facade_override: properties?.on_facade_override ?? null,
@@ -36,7 +31,6 @@ export const roomProperties = (properties: GeoJsonProperties): RoomProperties =>
 
 const NO_SITE: SiteFields = { bearing_deg: null, origin: null, outline: null };
 
-/** The change that removes every footprint and every site field at once; undefined when there is nothing to remove. */
 export const startOverChange = (feed: FeatureCollection, site: SiteFields): Change | undefined => {
   const siteBefore: SiteFields = { bearing_deg: site.bearing_deg, origin: site.origin, outline: site.outline };
   if (!feed.features.length && Object.values(siteBefore).every((field) => field === null)) return undefined;
@@ -49,7 +43,6 @@ export const startOverChange = (feed: FeatureCollection, site: SiteFields): Chan
   };
 };
 
-/** The change that removes the shapes of these areas at once; undefined when none of them has one. */
 export const clearChange = (
   areaIds: readonly string[],
   footprints: ReadonlyMap<string, Polygon>,
@@ -67,7 +60,6 @@ export const clearChange = (
 const storedProperties = (areaIds: readonly string[], properties: ReadonlyMap<string, RoomProperties>) =>
   Object.fromEntries(areaIds.filter((areaId) => properties.has(areaId)).map((areaId) => [areaId, properties.get(areaId)!]));
 
-/** The change a drop saves: every room it changed; a covered one takes its properties along for the undo. */
 export const dropChange = (
   { shapes, covered }: Pick<Outcome, "shapes" | "covered">,
   frame: PlanFrame,
@@ -100,7 +92,6 @@ export class History {
     return change;
   }
 
-  /** Whether this change is the one the next undo takes back. */
   isLatest(change: Change) {
     return this._done[this._done.length - 1] === change;
   }

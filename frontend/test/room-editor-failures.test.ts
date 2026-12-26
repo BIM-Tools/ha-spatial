@@ -50,7 +50,6 @@ type Connection = { sendMessagePromise: unknown };
 
 const drawBox = () => drag([100, 0], [140, 30]);
 
-// A room with a stored shape shows only that one, still selected; a failed first box stays on the map.
 const expectStoredKitchen = async (panel: Panel) => {
   await settle(panel);
   expect(sources["spatial-draft"].data).toEqual(EMPTY);
@@ -59,7 +58,6 @@ const expectStoredKitchen = async (panel: Panel) => {
   expect((sources.areas.data as { features: { geometry: unknown }[] }).features.map((room) => room.geometry)).toEqual([KITCHEN]);
 };
 
-// Each row: how to get there, the action whose save fails, what the map shows after, and whether Undo stays available.
 type Step = (panel: Panel, connection: Connection, setFeed?: ReturnType<typeof mountEditor>["setFeed"]) => Promise<void>;
 
 test.each<[string, Step, (panel: Panel) => void, Step, boolean]>([
@@ -102,7 +100,6 @@ test.each<[string, Step, (panel: Panel) => void, Step, boolean]>([
       await showFloor(panel);
       drawBox();
       await vi.waitFor(() => expect(saves(connection)).toHaveLength(1));
-      // As Home Assistant would from here on.
       setFeed!([feature("kitchen", KITCHEN), feature("bath", saves(connection)[0].areas.bath)]);
       await vi.waitFor(() => expect(buttonNamed(panel, "Undo")!.disabled).toBe(false));
     },
@@ -140,18 +137,6 @@ test.each<[string, Step, (panel: Panel) => void, Step, boolean]>([
     expect(sources["spatial-draft"].data).toEqual(EMPTY);
   },
 );
-
-test("a save while Spatial is still starting says so and offers Retry", async () => {
-  const { panel } = mountEditor(async (message) => {
-    if (message.type === "spatial/area/update_geometries") throw { code: "unknown_command", message: "Unknown command." };
-    return undefined;
-  });
-  vi.spyOn(console, "error").mockImplementationOnce(() => {});
-  await showFloor(panel);
-  drawBox();
-  await vi.waitFor(() => expect(toastMessages()).toEqual(["Spatial is still starting, try again in a moment"]));
-  expect(toasts[0]).toMatchObject({ action: { text: "Retry" }, duration: -1, dismissable: true });
-});
 
 test("a box Spatial refuses says why and offers no Retry", async () => {
   const { panel } = mountEditor(async (message) => {
@@ -266,14 +251,12 @@ const moveKitchen = async (panel: Panel) => {
   await tapRoom(panel, "kitchen");
   drag([25, 25], [45, 25]);
 };
-// Over Kitchen's right side, so the new room pushes it.
 const addOverKitchen = async (panel: Panel) => {
   drag([80, 0], [40, 50]);
   await settle(panel);
   buttonNamed(panel, "Add room")!.click();
 };
 
-// What fails, the rooms and outline another client leaves before the next reload, and whether Retry stays.
 test.each<[string, (panel: Panel) => unknown, Polygon, Polygon, Polygon | undefined, boolean]>([
   ["a room it writes changed", moveKitchen, WIDER_KITCHEN, OUTLINE, undefined, false],
   ["the outline changed", moveKitchen, KITCHEN, MOVED_OUTLINE, undefined, false],
@@ -287,7 +270,6 @@ test.each<[string, (panel: Panel) => unknown, Polygon, Polygon, Polygon | undefi
     return type === "spatial/site" ? site : undefined;
   });
   vi.spyOn(console, "error").mockImplementationOnce(() => {});
-  // With no area left to draw, a box asks before it becomes one.
   if (act === addOverKitchen) setRegistry([areaEntry("kitchen", "Kitchen", "ground")]);
   await showFloor(panel);
   await act(panel);

@@ -1,4 +1,5 @@
 // Cuts and joins room shapes and decides which can be stored.
+// Custom: clean-up and rules around turf's booleans, mirroring the integration's.
 
 import difference from "@turf/difference";
 import { polygon } from "@turf/helpers";
@@ -7,7 +8,7 @@ import type { Polygon } from "geojson";
 import {
   type LatticeEdge,
   type Rings,
-  along,
+  projectionAlong,
   areaOf,
   boundsOf,
   edgesOf,
@@ -21,10 +22,8 @@ import {
   type LatticePoint,
 } from "./lattice";
 
-// Booleans leave coordinates a hair off the lattice points they mean.
 export const NOISE = 1e-6;
-// A cut that keeps making a new short edge must not hang a drag.
-const TRIM_LIMIT = 20;
+const MAX_TRIMS = 20;
 
 export const rectangle = (a: LatticePoint, b: LatticePoint): Rings => {
   const [left, right, bottom, top] = [Math.min(a[0], b[0]), Math.max(a[0], b[0]), Math.min(a[1], b[1]), Math.max(a[1], b[1])];
@@ -42,7 +41,6 @@ const snapped = (value: number) => (Math.abs(value - Math.round(value)) < NOISE 
 
 export const toFeature = (rings: Rings) => polygon(rings.map((ring) => [...ring, ring[0]].map(([x, y]) => [x, y])));
 
-// Custom. A cut can leave an extra point on a slanted wall, a hair off it: part way along it, or at the tip of a sliver of no width.
 const withoutNoise = (ring: LatticePoint[]) =>
   ring.filter(([x, y], at) => {
     if (Number.isInteger(x) && Number.isInteger(y)) return true;
@@ -66,8 +64,6 @@ const boxesOverlap = (one: Rings, other: Rings) => {
   return a.left < b.right && b.left < a.right && a.bottom < b.top && b.bottom < a.top;
 };
 
-// Custom. What is left of each shape once the cuts are taken out. Turf walks every cut it is handed, so those
-// whose box stays clear of the shape are left out first.
 export const subtract = (from: readonly Rings[], cuts: readonly Rings[]): Rings[] =>
   from.flatMap((rings) => {
     const near = cuts.filter((cut) => boxesOverlap(rings, cut));
@@ -77,7 +73,6 @@ export const subtract = (from: readonly Rings[], cuts: readonly Rings[]): Rings[
 export const merge = (shapes: readonly Rings[]): Rings[] =>
   shapes.length > 1 ? fromGeometry(union({ type: "FeatureCollection", features: shapes.map(toFeature) })?.geometry) : [...shapes];
 
-// Custom. The largest part; of equal ones the lowest left, then lowest bottom, so a drag never flickers.
 const bySize = (a: Rings, b: Rings) => {
   const [one, two] = [boundsOf(a.flat()), boundsOf(b.flat())];
   const larger = areaOf([b]) - areaOf([a]);
@@ -85,16 +80,14 @@ const bySize = (a: Rings, b: Rings) => {
 };
 export const largest = (parts: readonly Rings[]): Rings | undefined => [...parts].sort(bySize)[0];
 
-// Custom. `net_area` of `geometry.py`, not clamped: one inset on a wall along the outline, another elsewhere.
 function netArea(rings: Rings, outline: Rings, outlineInset: number, inset: number): number {
   const walls = outline.flatMap(edgesOf);
   let area = areaOf([rings]);
   for (const [index, ring] of rings.entries()) {
     const pieces = edgesOf(ring).flatMap((edge) => {
-      // Set and sort: an outline corner two of its rings share must not leave a piece of no length.
-      const cuts = new Map(outline.flat().filter((at) => onSegment(at, edge)).map((at) => [along(at, edge), at]));
+      const cuts = new Map(outline.flat().filter((at) => onSegment(at, edge)).map((at) => [projectionAlong(at, edge), at]));
       cuts.delete(0);
-      cuts.delete(along(edge[1], edge));
+      cuts.delete(projectionAlong(edge[1], edge));
       const points = [edge[0], ...[...cuts].sort(([a], [b]) => a - b).map(([, at]) => at), edge[1]];
       return points.slice(1).map((to, at) => {
         const from = points[at];
@@ -115,13 +108,11 @@ function netArea(rings: Rings, outline: Rings, outlineInset: number, inset: numb
       shortened[at] += next.depth * tanHalfTurn;
       shortened[after] += piece.depth * tanHalfTurn;
     });
-    // Every outer wall used up by its corners: the formula would multiply two negative widths.
     if (index === 0 && pieces.every(({ length }, at) => length <= shortened[at])) return 0;
   }
   return area;
 }
 
-// The floor within `half` of a wall: a rectangle around it that reaches `half` past each end.
 const bandOf = (edge: LatticeEdge, half: number): Rings => {
   const [[x, y], [toX, toY]] = edge;
   const length = lengthOf(edge);
@@ -136,11 +127,6 @@ const bandOf = (edge: LatticeEdge, half: number): Rings => {
   ];
 };
 
-/**
- * Custom. Whether a shape has floor: a part wider than `minWidth`, and a net area as `net_area` of
- * `geometry.py` takes it, half an exterior wall along the outline and half an interior wall elsewhere.
- * With no `minWidth` any net area left counts.
- */
 export function hasFloor(
   rings: Rings,
   { outline = [], unitsPerStep, minWidthUnits }: { outline?: Rings; unitsPerStep: number; minWidthUnits: number },
@@ -150,15 +136,13 @@ export function hasFloor(
   const half = minWidth / 2;
   const { left, bottom, right, top } = boundsOf(rings.flat());
   if (Math.min(right - left, top - bottom) <= minWidth || netArea(rings, outline, half, unitsPerStep / 2) <= 0) return false;
-  // The same inset on every wall says yes for most shapes; only a thin part makes it ask the difference.
   return netArea(rings, [], half, half) > 0 || subtract([rings], rings.flatMap(edgesOf).map((edge) => bandOf(edge, half))).length > 0;
 }
 
-// Custom. One cut that moves a wall in to the far end of a short edge, so no floor is added; undefined when
-// there is none. Only a wall square to the short edge moves: an oblique cut leaves a new short edge, without end.
 function trimCut(ring: readonly LatticePoint[], at: number): Rings | undefined {
   const corner = (offset: number) => ring[(at + offset + ring.length) % ring.length];
   const [before, start, end, after] = [corner(-1), corner(0), corner(1), corner(2)];
+  // Trimming along an oblique wall leaves a new short edge every time, without end.
   const isSquareWall = (from: LatticePoint, to: LatticePoint) =>
     (from[0] === to[0] || from[1] === to[1]) &&
     Math.abs((to[0] - from[0]) * (end[0] - start[0]) + (to[1] - from[1]) * (end[1] - start[1])) < NOISE;
@@ -187,10 +171,9 @@ function firstTrimCut(parts: readonly Rings[], step: number): Rings | undefined 
   return undefined;
 }
 
-// Custom. The shape loses, never gains, until no edge is under one step or nothing more can be cut.
 export function trimmed(rings: Rings, step: number): Rings[] {
   let parts = [rings];
-  for (let turn = 0; turn < TRIM_LIMIT; turn++) {
+  for (let turn = 0; turn < MAX_TRIMS; turn++) {
     const cut = firstTrimCut(parts, step);
     if (!cut) return parts;
     parts = subtract(parts, [cut]);
@@ -198,7 +181,6 @@ export function trimmed(rings: Rings, step: number): Rings[] {
   return parts;
 }
 
-// Custom. Whether the points where rings touch split the inside: a cycle of rings and touch points.
 function touchesSplit(rings: Rings): boolean {
   const parent = new Map<string, string>();
   const root = (node: string): string => (parent.has(node) ? root(parent.get(node)!) : node);
@@ -224,10 +206,6 @@ function touchesSplit(rings: Rings): boolean {
   );
 }
 
-/**
- * Custom. Whether rings pass `validate_lattice_polygon` of the integration. Known limits: neither its corner
- * maximum nor a hole outside the outer ring is checked; a difference cannot make such a hole.
- */
 export function isStorable(rings: Rings, step: number): boolean {
   const ringIsStorable = (ring: readonly LatticePoint[]) =>
     ring.length >= 3 &&
@@ -246,7 +224,6 @@ export function isStorable(rings: Rings, step: number): boolean {
   return rings.every(ringIsStorable) && apart && !touchesSplit(rings);
 }
 
-// Custom. The same rings whatever corner each starts at.
 const signature = (rings: Rings) =>
   rings
     .map((ring) => {
@@ -257,5 +234,4 @@ const signature = (rings: Rings) =>
     .sort()
     .join("|");
 
-/** Whether two shapes are the same rings, whatever corner each starts at. */
 export const sameShape = (one: Rings, other: Rings) => signature(one) === signature(other);

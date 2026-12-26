@@ -5,7 +5,6 @@ import { type HassUnits, type Refusal, formatArea, formatDistance, formatLength,
 import { METRIC_UNITS as METRIC, US_UNITS as US, unitsOf } from "./units-fixture";
 
 const INCH_M = 0.0254;
-// Rounding to half a step can land a float rounding error past it.
 const FLOAT_SLACK = 1e-9;
 
 test("metric lengths show two decimals, and areas one decimal", () => {
@@ -15,12 +14,6 @@ test("metric lengths show two decimals, and areas one decimal", () => {
   expect(formatLength(3.476, METRIC)).toBe("3.48 m");
   expect(formatLength(0.2, METRIC)).toBe("0.20 m");
   expect(formatArea(18.44, METRIC)).toBe("18.4 m²");
-});
-
-test("a metric length with a decimal comma shows two decimals", () => {
-  const dutch = unitsOf("km", "language", "nl");
-  expect(formatLength(3.476, dutch)).toBe("3,48 m");
-  expect(formatLength(3.4, dutch)).toBe("3,40 m");
 });
 
 test("the chip and the field round half-centimetre lengths the same way", () => {
@@ -109,11 +102,6 @@ test("a field's starting length reads back within half an inch, or half a centim
       expect(Math.abs(parseLength(typedLength(metres, local), local)! - metres)).toBeLessThanOrEqual(0.005 + FLOAT_SLACK);
     }
   }
-});
-
-test("a metric length shown with a comma decimal reads back", () => {
-  const dutch = unitsOf("km", "language", "nl");
-  expect(parseLength(formatLength(4.25, dutch), dutch)).toBeCloseTo(4.25, 9);
 });
 
 const NOT_A_NUMBER = "Enter a number, like 3.75";

@@ -1,8 +1,7 @@
-// Shows and reads lengths and areas in Home Assistant's unit system and the user's number format, and words why a save did not happen; storage stays metric.
+// Shows and reads lengths and areas in Home Assistant's unit system and number format, and words why a save did not happen; storage stays metric.
 
 import type { NoChange } from "./room-push";
 
-/** The parts of Home Assistant's `hass` object that decide the unit system and the number format. */
 export interface HassUnits {
   config: { unit_system: { length: string } };
   locale: { language: string; number_format: string };
@@ -15,15 +14,10 @@ const METRES_PER_MILE = 1609.344;
 
 export const isUsCustomary =(hass: HassUnits): boolean => hass.config.unit_system.length === "mi";
 
-/**
- * Why a gesture saves nothing: a box apart from its room, a side under one grid step, no floor inside
- * the walls, a ring of corners with fewer than three, or one whose sides cross or touch.
- */
 export type Refusal = "apart" | "too_small" | "no_floor" | "too_few_corners" | "crossing";
 
 const NO_FLOOR = "Too small: no floor is left inside the walls";
 
-/** The toast for a refused gesture; the minimum side is the drawing grid step of the unit system. */
 export const refusalMessage = (refusal: Refusal, hass: HassUnits): string => {
   switch (refusal) {
     case "apart":
@@ -39,30 +33,22 @@ export const refusalMessage = (refusal: Refusal, hass: HassUnits): string => {
   }
 };
 
-/** What a toast says about a save that did not happen, and whether sending it again could succeed. */
 export interface SaveFailure {
   message: string;
   retry: boolean;
 }
 
-// Home Assistant answers a refused command with a string code; a lost connection has a numeric one.
 const refusalCode = (error: unknown): string | undefined =>
   typeof error === "object" && error !== null && "code" in error && typeof error.code === "string" ? error.code : undefined;
 
 const serverMessage = (error: unknown): string =>
   typeof error === "object" && error !== null && "message" in error && typeof error.message === "string" ? error.message : "";
 
-/**
- * The toast for a save that did not happen. A write Home Assistant or Spatial refused fails the same
- * way again, so it says why and offers no Retry; a lost connection or a Spatial still starting may
- * pass on a second try. Spatial's own codes get plain words; other refusals show Home Assistant's message.
- */
 export function saveFailure(error: unknown): SaveFailure {
   const code = refusalCode(error);
   if (code === undefined) return { message: "Could not save", retry: true };
   const message = serverMessage(error);
   switch (code) {
-    // Right after a restart, before the integration has registered its commands.
     case "unknown_command":
       return { message: "Spatial is still starting, try again in a moment", retry: true };
     case "outside_outline":
@@ -72,7 +58,6 @@ export function saveFailure(error: unknown): SaveFailure {
     case "not_found":
       return { message: "This room was removed meanwhile", retry: false };
     case "invalid_format":
-      // Spatial names the area after its reason, "(kitchen)", or lists the areas after a colon.
       return message.startsWith("No net area")
         ? { message: NO_FLOOR, retry: false }
         : { message: message.replace(/\s*\([^()]*\)$/, "") || "Spatial cannot store this shape", retry: false };
@@ -92,13 +77,13 @@ export function saveFailure(error: unknown): SaveFailure {
 const numberFormatToLocale = (localeOptions: HassUnits["locale"]): string | string[] | undefined => {
   switch (localeOptions.number_format) {
     case "comma_decimal":
-      return ["en-US", "en"]; // Use United States with fallback to English formatting 1,234,567.89
+      return ["en-US", "en"];
     case "decimal_comma":
-      return ["de", "es", "it"]; // Use German with fallback to Spanish then Italian formatting 1.234.567,89
+      return ["de", "es", "it"];
     case "space_comma":
-      return ["fr", "sv", "cs"]; // Use French with fallback to Swedish and Czech formatting 1 234 567,89
+      return ["fr", "sv", "cs"];
     case "quote_decimal":
-      return ["de-CH"]; // Use German (Switzerland) formatting 1'234'567.89
+      return ["de-CH"];
     case "system":
       return undefined;
     default:
@@ -120,24 +105,20 @@ const feetAndInches = (metres: number): string => {
   return `${Math.floor(inches / INCHES_PER_FOOT)}′ ${inches % INCHES_PER_FOOT}″`;
 };
 
-/** Metres with two decimals (centimetres, rounded as typedLength does), or feet and inches with primes to the nearest inch. */
 export function formatLength(metres: number, hass: HassUnits): string {
   return isUsCustomary(hass) ? feetAndInches(metres) : `${formatNumber(Number(metres.toFixed(2)), hass, 2)} m`;
 }
 
-/** The offered size of a rectangle, width first: `9.8 × 7.6 m` with one decimal, or feet and inches each. */
 export function formatSize(widthM: number, depthM: number, hass: HassUnits): string {
   if (isUsCustomary(hass)) return `${feetAndInches(widthM)} × ${feetAndInches(depthM)}`;
   return `${formatNumber(widthM, hass, 1)} × ${formatNumber(depthM, hass, 1)} m`;
 }
 
-/** A length as a field starts with it: in ASCII digits with a dot, which parseLength reads in every number format. */
 export function typedLength(metres: number, hass: HassUnits): string {
   if (isUsCustomary(hass)) return feetAndInches(metres);
   return `${metres.toFixed(2)} m`;
 }
 
-/** A distance on the map: whole metres up to a kilometre, then kilometres with one decimal; or feet up to a mile, then miles. */
 export function formatDistance(metres: number, hass: HassUnits): string {
   const [small, smallUnit, large, largeUnit] = isUsCustomary(hass)
     ? [metres / (METRES_PER_INCH * INCHES_PER_FOOT), "ft", metres / METRES_PER_MILE, "mi"]
@@ -145,7 +126,6 @@ export function formatDistance(metres: number, hass: HassUnits): string {
   return large < 1 ? `${formatNumber(small, hass, 0)} ${smallUnit}` : `${formatNumber(large, hass, 1)} ${largeUnit}`;
 }
 
-/** Square metres with one decimal unless asked otherwise, or whole square feet. */
 export const formatArea = (squareMetres: number, hass: HassUnits, metricDecimals = 1): string =>
   isUsCustomary(hass)
     ? `${formatNumber(squareMetres / SQUARE_METRES_PER_SQUARE_FOOT, hass, 0)} ft²`
@@ -153,19 +133,11 @@ export const formatArea = (squareMetres: number, hass: HassUnits, metricDecimals
 
 const NUMBER = String.raw`(\d*[.,]?\d+)`;
 const METRIC_LENGTH = new RegExp(String.raw`^${NUMBER}\s*m?$`);
-// 12' 6", 12'6 or 12 6.
 const FEET_AND_INCHES = new RegExp(String.raw`^${NUMBER}\s*(?:'\s*|\s+)${NUMBER}\s*"?$`);
-// 150", 12.5' or 12.
 const FEET_OR_INCHES = new RegExp(String.raw`^${NUMBER}\s*(['"]?)$`);
 const numberOf = (text: string): number => Number(text.replace(",", "."));
-// Phones and word processors turn ' and " into curly quotes; primes are the proper feet and inch marks.
 const straightQuotes = (text: string): string => text.replace(/[’‘′]/g, "'").replace(/[”“″]/g, '"');
 
-/**
- * A typed length in metres, or undefined when it is not one. Metric takes metres with a comma or a
- * dot decimal; US customary takes feet and inches, inches with `"`, or feet with `'` or no mark,
- * with straight or curly quotes or primes. Thousands separators are not read: a comma is a decimal mark.
- */
 export function parseLength(text: string, hass: HassUnits): number | undefined {
   const typed = straightQuotes(text).trim();
   if (!isUsCustomary(hass)) {
@@ -182,7 +154,6 @@ export function parseLength(text: string, hass: HassUnits): number | undefined {
 const SHORTEST_LENGTH = { metric: 0.1, us: 4 * METRES_PER_INCH };
 const LONGEST_LENGTH = { metric: 100, us: 328 * INCHES_PER_FOOT * METRES_PER_INCH };
 
-/** Why a typed length cannot be used, or undefined when it can; `metres` is what parseLength read. */
 export function lengthError(metres: number | undefined, hass: HassUnits): string | undefined {
   const system = isUsCustomary(hass) ? "us" : "metric";
   if (metres !== undefined && metres >= SHORTEST_LENGTH[system] && metres <= LONGEST_LENGTH[system]) return undefined;
@@ -190,10 +161,6 @@ export function lengthError(metres: number | undefined, hass: HassUnits): string
   return metres === undefined ? "Enter a number, like 3.75" : "Enter a length from 0.10 to 100 m";
 }
 
-/**
- * Why a typed length moves no wall, or not as far as typed. `outlineStops` when the wall would have to
- * pass the outline.
- */
 export function noLengthMessage(reason: NoChange, outlineStops: boolean, hass: HassUnits): string {
   if (reason === "unstorable") return "That length leaves a shape that cannot be saved";
   if (reason !== "unchanged") return refusalMessage(reason, hass);

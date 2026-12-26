@@ -20,7 +20,6 @@ import "../src/spatial-panel";
 
 afterEach(resetFakes);
 
-// 10 m along the site axis and 8 m deep, from the site origin; screen y runs down, lattice y up.
 const MAP_HOUSE = pixelBox(0, 0, 100, -80);
 
 const guidePart = (panel: HTMLElement, part: string) => panel.shadowRoot!.querySelector(`.guide ${part}`)?.textContent?.trim();
@@ -29,11 +28,9 @@ const preview = () => sources["spatial-map-outline"].data as Polygon | { feature
 const guideLine = () => sources["spatial-map-guide"].data as Polygon | { features: unknown[] };
 const latticeCorners = (outline: Polygon) => outline.coordinates[0].map((corner) => FRAME.toLattice(corner));
 
-// A narrower neighbour 10 m further along the axis, in the same tile: 6 m wide and 8 m deep.
 const NEIGHBOUR = pixelBox(200, 0, 260, -80);
 const TERRACE: MultiPolygon = { type: "MultiPolygon", coordinates: [MAP_HOUSE.coordinates, NEIGHBOUR.coordinates] };
 
-// The ground floor with the Building pill picked and no outline; the map tiles hold `buildings`.
 const offer = async (buildings: Polygon | MultiPolygon | undefined) => {
   const mounted = mountEditor(undefined, null);
   queryRenderedFeatures.mockImplementation(((_where: unknown, options: { layers: string[] }) =>
@@ -71,14 +68,12 @@ test("Use outline saves it as the outline in one undoable write, then asks to ch
   buttonNamed(panel, "Looks right")!.click();
   await settle(panel);
   expect(question(panel)).toBeNull();
-  // The stored outline is the guide from now on, so the map's building no longer shows.
   expect(guideLine()).toEqual({ type: "FeatureCollection", features: [] });
   buttonNamed(panel, "Undo")!.click();
   await vi.waitFor(() => expect(siteSaves(connection)).toHaveLength(2));
   expect(siteSaves(connection)[1].outline).toBeNull();
 });
 
-// A click on the neighbour picks it in place of the building at the site origin.
 const repick = async (panel: HTMLElement) => {
   handlers.click(mouse(230, -40));
   await settle(panel);
@@ -111,7 +106,6 @@ test("Draw it myself keeps the outline as a dotted snap guide for corners and ro
   expect(question(panel)).toBeNull();
   expect(preview()).toEqual({ type: "FeatureCollection", features: [] });
   expect(latticeCorners(guideLine() as Polygon)).toEqual([[6, 6], [394, 6], [394, 314], [6, 314], [6, 6]]);
-  // 1.5 px left of the guide's right side, which lies 6 lattice units, 1.5 px, in; away from the lines through the kitchen's corners.
   handlers.mousemove(mouse(97, -40));
   await nextFrame();
   expect(snapHighlights()).toEqual(["LineString"]);

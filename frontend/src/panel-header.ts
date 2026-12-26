@@ -6,7 +6,6 @@ import manifest from "../../custom_components/spatial/manifest.json";
 import { shapeFill } from "./styles";
 import { coarsePointer } from "./screen";
 
-/** One entry of the header's overflow menu. */
 export interface MenuItem {
   label: string;
   disabled?: boolean;
@@ -21,21 +20,17 @@ const KEYS: [key: string, does: string][] = [
   ["Delete", "Remove the selected shape"],
 ];
 
-// The integration's page, whose Configure links back to the editor.
 const INTEGRATION_PAGE = "/config/integrations/integration/spatial";
 
 class SpatialPanelHeader extends LitElement {
   static properties = {
     narrow: { type: Boolean, reflect: true },
-    // Rare actions on the whole plan; without any the menu button is not shown.
     menu: { attribute: false },
     _menuOpen: { state: true },
   };
 
-  // The toolbar rules of home-assistant/frontend src/layouts/hass-subpage.ts, release 20260930.3,
-  // with the icon buttons at 40 px (44 px on a phone or touch screen).
+  // Toolbar rules copied from home-assistant/frontend src/layouts/hass-subpage.ts, release 20260930.3.
   static styles = css`
-    /* Above the map, which the open menu hangs over. */
     :host {
       position: relative;
       z-index: 5;
@@ -89,7 +84,6 @@ class SpatialPanelHeader extends LitElement {
     :host([narrow]) .main-title {
       margin-inline-start: var(--ha-space-2);
     }
-    /* Home Assistant's menu is lazy loaded too, so this one is built in the look of its list items. */
     [role="menu"] {
       position: absolute;
       top: calc(100% - var(--ha-space-1));
@@ -124,7 +118,6 @@ class SpatialPanelHeader extends LitElement {
       color: var(--disabled-text-color);
       cursor: default;
     }
-    /* Home Assistant's dialog is lazy loaded too, so the help is a native dialog in its look. */
     dialog {
       box-sizing: border-box;
       width: min(400px, calc(100vw - 32px));
@@ -246,7 +239,6 @@ class SpatialPanelHeader extends LitElement {
     this._closeMenu(false);
   }
 
-  // Back is a link to the integration's page, so a ctrl-click opens it in a new tab, as in Home Assistant.
   render() {
     return html`
       <div class="toolbar-content">
@@ -320,7 +312,6 @@ class SpatialPanelHeader extends LitElement {
       return;
     }
     this._menuOpen = true;
-    // Captured, so a press on the map closes the menu before the map acts on it.
     window.addEventListener("pointerdown", this._pressOutside, true);
     await this.updateComplete;
     this._items()[0]?.focus();
@@ -338,13 +329,11 @@ class SpatialPanelHeader extends LitElement {
     if (!inside) this._closeMenu(false);
   };
 
-  // A pointer leaves the focus where it was, a key gives it back to the menu button.
   private _choose(item: MenuItem, byKey: boolean) {
     this._closeMenu(byKey);
     item.action();
   }
 
-  // Like the help sheet, no key reaches the editor while the menu has the focus.
   private _menuKey(event: KeyboardEvent) {
     event.stopPropagation();
     const items = this._items();
@@ -371,8 +360,6 @@ class SpatialPanelHeader extends LitElement {
     this._dialog.close();
   }
 
-  // Closed here rather than by the browser alone, so Escape works the same everywhere. No key
-  // reaches the editor behind the sheet, where Delete or Ctrl Z would change the plan unseen.
   private _helpKey(event: KeyboardEvent) {
     event.stopPropagation();
     if (event.key !== "Escape") return;
@@ -388,7 +375,6 @@ class SpatialPanelHeader extends LitElement {
     if (event.button !== 0 || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
     event.preventDefault();
     history.pushState(null, "", INTEGRATION_PAGE);
-    // Home Assistant's router listens for this event rather than for pushState.
     window.dispatchEvent(new CustomEvent("location-changed", { detail: { replace: false } }));
   }
 }

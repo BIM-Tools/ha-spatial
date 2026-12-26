@@ -7,33 +7,27 @@ import type { DraftPreview } from "./drag-preview";
 import { isResizable, resizePolygon, resizeTargetAt } from "./edge-drag";
 import { isAxisRectangle, reshapeChange } from "./plan";
 import { type PointerSnap, type Snapping, snapRadiusPx } from "./pointer-snap";
-import { type Pixel, type ResizeTarget, resizeCursor, type ScreenBox, leftPress } from "./screen";
+import { type Pixel, type ResizeTarget, resizeCursor, type ScreenBox, movedToDrag } from "./screen";
 import type { PlanFrame } from "./site-frame";
 
-/** The editor's state as a resize reads it. */
 export interface OutlineState {
   readonly selected: string | undefined;
   readonly siteFrame: PlanFrame | undefined;
   readonly footprints: ReadonlyMap<string, Polygon>;
 }
 
-// A corner or edge of the outline takes a finger from this far, a 44 px target.
 const FINGER_REACH_PX = 22;
 
 export interface OutlineResizeCallbacks {
   readonly onResize: (outline: Polygon, resized: Polygon, frame: PlanFrame) => void;
-  // Each move of an outline handle, from the first that leaves the press, with what is held and the
-  // draft; undefined when it ends. The draft shows only its area, so the side controls count the lengths;
-  // the reply is where those controls now sit on screen, so the area label keeps clear of them.
   readonly onResizing: (resizing: { target: ResizeTarget; draft: Polygon } | undefined) => readonly ScreenBox[];
   readonly onStateChanged: () => void;
 }
 
 interface Resize extends Snapping {
-  outline: Polygon; // as at the press
+  outline: Polygon;
   target: ResizeTarget;
-  // From the pointer to the grabbed edge or corner, so it does not jump to the pointer.
-  offset: [number, number];
+  grabOffset: [number, number];
   press: Pixel;
   moved: boolean;
 }
@@ -57,7 +51,6 @@ export class OutlineResize {
     return Boolean(this._resize?.moved);
   }
 
-  /** The corner, else the edge, of the selected outline near a pixel: within the snap radius of a mouse, or a finger's reach. */
   targetAt(pixel: Pixel, coarse: boolean, { selected, siteFrame: frame, footprints }: OutlineState = this._state()): ResizeTarget | undefined {
     const footprint = footprints.get(BUILDING);
     if (selected !== BUILDING || !frame || !footprint || !isResizable(footprint)) return undefined;
@@ -79,11 +72,10 @@ export class OutlineResize {
     const [anchorX, anchorY] = frame.toLattice(footprint.coordinates[0][target.index]);
     const [x, y] = this._snap.latticeAt(pixel, frame);
     this._resize = {
-      // The outline's corners line up with the rooms' corners as drawn corners do.
       ...this._snap.drawSnapping(frame, coarse, BUILDING),
       outline: footprint,
       target,
-      offset: [anchorX - x, anchorY - y],
+      grabOffset: [anchorX - x, anchorY - y],
       press: pixel,
       moved: false,
     };
@@ -92,21 +84,18 @@ export class OutlineResize {
 
   move(pixel: Pixel, free: boolean) {
     const resize = this._resize;
-    if (!resize || (!resize.moved && !leftPress(resize.press, pixel))) return;
+    if (!resize || (!resize.moved && !movedToDrag(resize.press, pixel))) return;
     if (!resize.moved) {
       resize.moved = true;
       this._callbacks.onStateChanged();
     }
     const { shape, sources, pointer, options } = this._resized(resize, pixel, free);
     const controls = this._callbacks.onResizing({ target: resize.target, draft: shape });
-    // A ring the save would refuse shows in the warning colour while it is dragged.
     const refused = "refusal" in reshapeChange(resize.frame, BUILDING, resize.outline, shape);
     this._preview.show(shape, { frame: resize.frame, apart: refused, controls });
-    // The outline's own walls that stay are snap guides, so they light up too.
     this._snap.show(resize, { sources, points: resize.frame.ringsOf(shape)[0], pointer, options, own: [] });
   }
 
-  /** Saves the resize and says whether the press became one; a drag back to the start saves nothing. */
   end(pixel: Pixel, free: boolean): boolean {
     const resize = this._resize;
     this._resize = undefined;
@@ -133,8 +122,8 @@ export class OutlineResize {
 
   private _resized(resize: Resize, pixel: Pixel, free: boolean) {
     const [x, y] = this._snap.latticeAt(pixel, resize.frame);
-    const pointer: [number, number] = [x + resize.offset[0], y + resize.offset[1]];
-    const options = this._snap.options(pixel, free, resize);
+    const pointer: [number, number] = [x + resize.grabOffset[0], y + resize.grabOffset[1]];
+    const options = this._snap.optionsAt(pixel, free, resize);
     return { ...resizePolygon(resize.frame, resize.outline, resize.target, pointer, resize.candidates, options), pointer, options };
   }
 }

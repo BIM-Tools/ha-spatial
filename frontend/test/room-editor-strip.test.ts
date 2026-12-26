@@ -166,7 +166,6 @@ test("a floor done offers Next floor, lit, which opens the next floor with an ar
   await settle(panel);
   expect(guideText(panel)).toBe("Ground floor done Start a drag just outside Hall to add to it Next floor");
   expect(litControls(panel)).toEqual(["Next floor"]);
-  // With no room left to place, the last one keeps its add band.
   expect(activeChip(panel)).toBe("Hall");
   buttonNamed(panel, "Next floor")!.click();
   await settle(panel);

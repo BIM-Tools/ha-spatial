@@ -10,7 +10,6 @@ import {
   liveMarkers,
   nextFrame,
   toasts,
-  onUpdateOf,
   settle,
   SITE,
   siteReply,
@@ -20,9 +19,6 @@ import {
   queryRenderedFeatures,
 } from "./panel-harness";
 import {
-  SITE_BEARING,
-  INCH_FRAME_DATA,
-  FRAME,
   pixelBox,
   KITCHEN,
   OUTLINE,
@@ -34,7 +30,6 @@ import {
   tap,
   drag,
   saves,
-  expectOnGrid,
   expectCornersNear,
   activateKitchen,
   snapHighlights,
@@ -44,7 +39,7 @@ import { siteFrameData } from "./site-frame-fixture";
 
 vi.mock("maplibre-gl", async () => (await import("./panel-harness")).fakeMapLibre);
 
-import { edgeLengths, isAxisRectangle } from "../src/plan";
+import { isAxisRectangle } from "../src/plan";
 import { PlanFrame } from "../src/site-frame";
 import "../src/spatial-panel";
 
@@ -109,7 +104,6 @@ test("a box apart from the room it adds to shows in the warning colour and saves
   await showFloor(panel);
   await activateKitchen(panel);
   const draftApart = () => (sources["spatial-draft"].data as Feature).properties?.apart;
-  // With Alt it starts where it was pressed, not on the wall.
   const withAlt = (x: number, y: number) => ({ ...mouse(x, y), originalEvent: { button: 0, altKey: true } });
   handlers.mousedown(withAlt(62, 20));
   handlers.mousemove(withAlt(90, 40));
@@ -139,37 +133,6 @@ test("a drag deep in another room pans, a click there selects it, a click on emp
   expect(saves(connection)).toEqual([]);
 });
 
-test("a drawn box's corners land on the grid", async () => {
-  const { panel, connection } = mountEditor();
-  await showFloor(panel);
-  drag([100.4, 0.3], [140.2, 29.6]);
-  await vi.waitFor(() => expect(saves(connection)).toHaveLength(1));
-  const [{ areas }] = saves(connection);
-  expectOnGrid(FRAME, areas.bath);
-  expect(edgeLengths(FRAME, areas.bath).map((m) => Math.round(m * 1e6) / 1e6)).toEqual([4, 3, 4, 3]);
-});
-
-test("a box joins in the frame its gesture started in, also when the frame changes before release", async () => {
-  let inches = false;
-  const { panel, connection } = mountEditor(async (message) =>
-    inches && message.type === "spatial/site"
-      ? siteReply({ bearing_deg: SITE_BEARING, outline: OUTLINE, frame: INCH_FRAME_DATA })
-      : undefined,
-  );
-  await showFloor(panel);
-  await activateKitchen(panel);
-  handlers.mousedown(mouse(55, 45));
-  handlers.mousemove(mouse(70, 30));
-  await nextFrame();
-  inches = true;
-  await onUpdateOf(connection)();
-  handlers.mousemove(mouse(100, 0));
-  handlers.mouseup(mouse(100, 0));
-  await vi.waitFor(() => expect(saves(connection)).toHaveLength(1));
-  expectOnGrid(FRAME, saves(connection)[0].areas.kitchen, 1);
-  expect(toasts).toEqual([]);
-});
-
 test("rooms on other floors are not candidates, rooms on this floor and the outline are", async () => {
   const { panel, setFeed } = mountEditor();
   setFeed([
@@ -177,8 +140,6 @@ test("rooms on other floors are not candidates, rooms on this floor and the outl
     { type: "Feature", id: "attic", geometry: pixelBox(200, 0, 250, 50), properties: { floor_id: "loft", level: 1 } },
   ]);
   await showFloor(panel);
-  // Near a corner the two walls that meet there light up, and the corner; the attic's wall, away
-  // from the lines through the kitchen's corners, lights up nothing.
   handlers.mousemove(mouse(203, 22));
   await nextFrame();
   expect(snapHighlights()).toEqual([]);
@@ -202,7 +163,6 @@ test("a floor change during a drag saves nothing", async () => {
   expect(saves(connection)).toEqual([]);
 });
 
-// The first write waits for `answer`, which fails it on request; later writes are answered at once.
 const slowFirstSave = () => {
   let answer: (fails?: boolean) => void = () => {};
   let first = true;

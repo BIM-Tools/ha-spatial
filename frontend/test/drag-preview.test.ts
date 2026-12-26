@@ -11,7 +11,6 @@ import { siteFrameData } from "./site-frame-fixture";
 
 const FRAME = PlanFrame.fromSite(siteFrameData([5, 52], 20));
 
-// Two rooms that share the wall at x = 200.
 const PLAN: FloorPlan = {
   rooms: new Map([
     ["left", rectangle([0, 0], [200, 100])],
@@ -24,7 +23,6 @@ const PLAN: FloorPlan = {
 const wall = { from: [200, 0] as LatticePoint, to: [200, 100] as LatticePoint };
 const stretch = (to: number): Gesture => ({ kind: "stretch", areaId: "left", sides: [{ side: wall, to }], exact: false });
 
-// Each feature as its role, its room and the x range it covers.
 const marked = (features: readonly Feature[]) =>
   features.map(({ properties, geometry }) => {
     const xs = (geometry as Polygon).coordinates.flat().map((at) => FRAME.toLattice(at)[0]);

@@ -26,7 +26,6 @@ const kitchen = box(200, 0, 400, 340);
 const plan = floor({ living, kitchen });
 const right = { from: [200, 0], to: [200, 340] } as const;
 
-// The outcome of a gesture that must change something.
 const done = (of: FloorPlan, gesture: Gesture): Outcome => {
   const result = applyGesture(of, gesture);
   if (typeof result === "string") throw new Error(result);
@@ -37,7 +36,6 @@ const stretch = (of: FloorPlan, to: number, exact = false, side: Side = right) =
 const drawing = (areaId: string, start: LatticePoint, end: LatticePoint, exact = false): Gesture => ({ kind: "box", areaId, start, end, exact });
 const draw = (of: FloorPlan, areaId: string, start: LatticePoint, end: LatticePoint, exact = false) => done(of, drawing(areaId, start, end, exact));
 
-// The plan with an outcome applied.
 const after = (of: FloorPlan, outcome: Outcome): Map<string, Rings> => {
   const rooms = new Map(of.rooms);
   for (const [id, rings] of outcome.shapes) {
@@ -47,7 +45,6 @@ const after = (of: FloorPlan, outcome: Outcome): Map<string, Rings> => {
   return rooms;
 };
 
-// The rules of `validate_lattice_polygon` a ring can break by itself, written out apart from the code under test.
 function expectStorable(rings: Rings) {
   for (const corners of rings) {
     expect(corners.length).toBeGreaterThanOrEqual(3);
@@ -65,13 +62,11 @@ function expectStorable(rings: Rings) {
   }
 }
 
-// The area of what a turf boolean returns, 0 for nothing.
 const areaOfGeometry = (geometry: Polygon | MultiPolygon | undefined) => {
   const parts = !geometry ? [] : geometry.type === "Polygon" ? [geometry.coordinates] : geometry.coordinates;
   return parts.reduce((sum, part) => sum + areaOf(part.map((closed) => closed.slice(0, -1).map(([x, y]) => [x, y] as const))), 0);
 };
 
-// No room of a floor with an outline crosses it, as `outline_relation` decides.
 function expectNoCrossing(rooms: Map<string, Rings>, outline: Rings | undefined) {
   if (!outline) return;
   for (const rings of rooms.values()) {
@@ -97,7 +92,6 @@ function expectValid(of: FloorPlan, outcome: Outcome) {
   expectNoCrossing(after(of, outcome), of.outline);
 }
 
-// The area of every changed room, 0 when covered.
 const areas = (outcome: Outcome) =>
   Object.fromEntries([...outcome.shapes].map(([id, rings]) => [id, rings ? areaOf(rings) : 0]));
 
@@ -135,7 +129,6 @@ describe("applyGesture", () => {
     expect([outcome.covered, outcome.split]).toEqual([covered, split]);
   });
 
-  // The cut leaves two parts of 25000, and the boolean returns the one with the higher bottom first.
   test("of two equal parts of a split the one with the lower bottom stays", () => {
     const hooked = ring([0, -25], [200, -25], [200, 100], [50, 100], [50, 150], [250, 150], [250, -50], [300, -50], [300, 200], [0, 200]);
     expect(draw(floor({ kitchen: hooked }), "toilet", [-20, 100], [60, 150]).shapes.get("kitchen")![0]).toContainEqual([300, -50]);
@@ -315,9 +308,7 @@ describe("applyGesture", () => {
 
   test("500 seeded drags inside a slanted outline leave a floor that can be stored", () => {
     let seed = 1;
-    // Park and Miller's minimal standard generator, so a failure repeats.
     const random = (low: number, high: number) => low + ((seed = (seed * 48271) % 2147483647) % (high - low + 1));
-    // Walls a few units off the grid, as an import to the millimetre leaves them.
     const outline = ring([0, 0], [460, 0], [400, 340], [0, 340]);
     const start = floor(
       { a: box(0, 0, 201, 163), b: box(201, 0, 398, 163), c: box(0, 163, 130, 340), d: box(130, 163, 271, 339), e: box(271, 163, 398, 340) },

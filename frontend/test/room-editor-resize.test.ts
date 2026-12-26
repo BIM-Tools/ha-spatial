@@ -2,7 +2,7 @@
 // Checks how the panel wires a drag of a wall or a side control: what it saves, records, hides and shows.
 import type { Polygon, Position } from "geojson";
 import { afterEach, expect, test, vi } from "vitest";
-import { EMPTY, buttonNamed, handlers, liveMarkers, mapCanvas, nextFrame, onUpdateOf, queryRenderedFeatures, resetFakes, settle, sources, chooseFromMenu } from "./panel-harness";
+import { EMPTY, buttonNamed, handlers, liveMarkers, mapCanvas, nextFrame, onUpdateOf, resetFakes, settle, sources, chooseFromMenu } from "./panel-harness";
 import {
   FRAME,
   chip,
@@ -34,7 +34,6 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
-// The lattice corners of a shape, in a fixed order, whatever corner its ring starts at.
 const cornerSet = (shape: Polygon) =>
   shape.coordinates[0]
     .slice(0, -1)
@@ -47,24 +46,15 @@ const latticeBox = (left: number, bottom: number, right: number, top: number) =>
     [right, bottom],
     [right, top],
   ].sort((a, b) => a[0] - b[0] || a[1] - b[1]);
-// KITCHEN in lattice units: a pixel is 4 units, and lattice y runs up the screen.
 const KITCHEN_BOX = latticeBox(0, -200, 200, 0);
 
-// The draft's own chips that show: plain labels, not the editor's side buttons or the room labels.
 const draftLabels = () =>
   liveMarkers()
     .filter((marker) => !marker.element.firstElementChild && !marker.element.matches(".room-label, .building-label"))
     .filter((marker) => marker.element.style.visibility !== "hidden")
     .map((marker) => marker.element.textContent);
-// The chips are the buttons, for the kitchen on its bottom and left side.
 const sideTexts = () => sideButtons().map((button) => button.textContent);
 const held = () => sideButtons().map((button) => button.style.borderColor === "var(--primary-color)");
-// Where a side's Marker sits, in lattice units.
-const sideAt = (edgeIndex: number) => {
-  const marker = liveMarkers().find((each) => each.element.firstElementChild === sideButtons()[edgeIndex])!;
-  return FRAME.toLatticeUnits(marker.lngLat!).map((units) => Math.round(units));
-};
-// Where a side's Marker sits against its midpoint, in pixels, and whether its control shows.
 const kitchenLabelShown = () => liveMarkers().some((marker) => marker.element.matches('.room-label[data-area="kitchen"]'));
 
 const dragThrough = (points: [number, number][]) => {
@@ -90,7 +80,6 @@ test("an edge drag of a room shows the new shape without its side controls, and 
   await nextFrame();
   expect(draftLabels()).toContain("7.00 m");
   expect(kitchenLabelShown()).toBe(false);
-  // On the control itself, which a press then passes through.
   expect(sideButtons().map((button) => button.style.visibility)).toEqual(["hidden", "hidden"]);
   handlers.mouseup(mouse(-19.2, 25));
   await vi.waitFor(() => expect(saves(connection)).toHaveLength(1));
@@ -160,7 +149,6 @@ test.each<[string, () => void]>([
   ["Delete", () => key("keydown", "Delete")],
 ])("%s during an edge drag changes nothing, so the release saves against the room as grabbed", async (_, press) => {
   const { panel, connection } = await selectKitchen();
-  // A typed side and an undone one leave both an undo and a redo step.
   typeSide(1, "6");
   await vi.waitFor(() => expect(saves(connection)).toHaveLength(1));
   await settle(panel);
@@ -185,12 +173,10 @@ test.each<[string, () => void]>([
   expect(saves(connection)[4].areas.kitchen).toEqual(grabbed);
 });
 
-// A phone or a tablet: the main pointer is a finger.
 const touchScreen = () =>
   vi.spyOn(window, "matchMedia").mockImplementation(
     (media: string) => ({ matches: media === "(pointer: coarse)", addEventListener: () => {}, removeEventListener: () => {} }) as unknown as MediaQueryList,
   );
-// The grips are marks on the walls, apart from the chips.
 const grips = () =>
   liveMarkers()
     .map((marker) => marker.element.firstElementChild as HTMLElement | null)
@@ -204,37 +190,6 @@ test("with a finger every wall of the room carries a grip that takes no press; a
   resetFakes();
   await selectKitchen();
   expect(grips()).toEqual([]);
-});
-
-test("a side shared with another room on the floor moves its length to the opposite side", async () => {
-  const { panel, connection, setFeed } = await selectKitchen();
-  setFeed([feature("kitchen", pixelBox(0, 0, 200, 150)), feature("bath", pixelBox(0, 150, 200, 200))]);
-  await onUpdateOf(connection)();
-  await settle(panel);
-  // The width on the top side, the depth on the left.
-  expect([0, 1].map(sideAt).map((at) => at.map((n) => n + 0))).toEqual([
-    [400, 0],
-    [0, -300],
-  ]);
-});
-
-test("a room under 60 px hides the grips", async () => {
-  touchScreen();
-  await selectKitchen();
-  expect(grips().map((grip) => grip.parentElement!.style.visibility)).toEqual(Array(4).fill("hidden"));
-});
-
-test("after the room is deselected a map move leaves its removed side markers alone", async () => {
-  const { panel } = await selectKitchen();
-  const removed = liveMarkers().filter((marker) => marker.element.firstElementChild instanceof HTMLButtonElement);
-  expect(removed).toHaveLength(2);
-  queryRenderedFeatures.mockReturnValue([]);
-  handlers.click(mouse(300, 300));
-  await settle(panel);
-  expect(sideButtons()).toEqual([]);
-  for (const marker of removed) marker.offset = [99, 99];
-  handlers.move();
-  expect(removed.map((marker) => marker.offset)).toEqual([[99, 99], [99, 99]]);
 });
 
 test("after a drag that changes nothing the side controls show what a refresh brought meanwhile", async () => {

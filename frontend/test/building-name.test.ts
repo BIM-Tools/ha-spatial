@@ -30,7 +30,6 @@ const OUTLINE: Polygon = {
 
 type Message = Parameters<Reply>[0];
 
-// One floor without rooms, so the outline names itself on the map and the building pill is active.
 const mountHome = (locationName: string, isAdmin = true, overrides: Reply = async () => undefined) => {
   const reply: Reply = async (message) => {
     const overridden = await overrides(message);
@@ -88,7 +87,6 @@ test("without a location name the building is called Building", async () => {
 test("an admin renames the building like a room, which renames the location in Home Assistant", async () => {
   const { panel, connection } = mountHome("Home");
   await showGroundFloor(panel);
-  // The first click selects the Building, the second renames it.
   buildingPill(panel).click();
   await settle(panel);
   buildingPill(panel).click();

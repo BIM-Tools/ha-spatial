@@ -2,21 +2,17 @@
 
 import type { FeatureCollection } from "geojson";
 
-/** MapLibre's worker next to the panel bundle, with the bundle's `?v=`, which covers the worker. */
 export const workerUrl = (panelUrl: string): string => {
   const url = new URL("maplibre-gl-worker.js", panelUrl);
   url.search = new URL(panelUrl).search;
   return url.href;
 };
 
-/** MapLibre bearing that puts the site's x-axis (the picked wall) horizontal, pointing right. */
 export const mapBearing = (bearingDeg: number): number => (((bearingDeg - 90) % 360) + 360) % 360;
 
-/** Home Assistant's shipped vector style, served by its frontend. */
 export const styleUrl = (darkMode: boolean): string =>
   `/static/map/${darkMode ? "dark" : "light"}.json`;
 
-// The parts of Home Assistant's `hass` object that decide between light and dark.
 export interface ThemeState {
   themes: {
     darkMode?: boolean;
@@ -28,14 +24,9 @@ export interface ThemeState {
 }
 
 /**
- * Whether Home Assistant shows its dark mode. Home Assistant can hand over its themes before it
- * has resolved `darkMode` (it skips that while its configuration has not arrived), so an unset
- * `darkMode` is resolved here as _applyTheme in home-assistant/frontend
- * src/state/themes-mixin.ts, release 20260930.3, does:
+ * Port of how _applyTheme resolves darkMode in home-assistant/frontend src/state/themes-mixin.ts, release 20260930.3:
  * https://github.com/home-assistant/frontend/blob/20260930.3/src/state/themes-mixin.ts
  * Copyright Home Assistant contributors, Apache License 2.0.
- *
- * Limit: recovery and safe mode, which force the default theme, are not followed.
  */
 export const darkModeOf = ({ themes, selectedTheme }: ThemeState, darkPreferred: boolean): boolean => {
   if (themes.darkMode !== undefined) return themes.darkMode;
@@ -61,9 +52,6 @@ const TOKEN_HEADER = "X-Map-Tiles-Token";
  * src/data/map_tiles.ts, release 20260930.3:
  * https://github.com/home-assistant/frontend/blob/20260930.3/src/data/map_tiles.ts
  * Copyright Home Assistant contributors, Apache License 2.0.
- *
- * MapLibre hands tile URLs to a worker, which has no document to resolve a
- * relative URL against, so the result has to be absolute.
  */
 export const withMapTilesToken = (
   url: string,
@@ -90,16 +78,11 @@ export interface FloorLevel {
   level: number | null;
 }
 
-/** Orders floors by level: floors without a level after those with one, no floor (`null`) last. */
 export const byLevel = (a: FloorLevel, b: FloorLevel) => {
   const group = (floor: FloorLevel) => (floor.floor_id === null ? 2 : floor.level === null ? 1 : 0);
   return group(a) - group(b) || (a.level ?? 0) - (b.level ?? 0);
 };
 
-/**
- * Distinct `properties.floor_id` of the features, by level. Several floors may
- * share a level; they keep feed order.
- */
 export const floorsByLevel = (collection: FeatureCollection): (string | null)[] => {
   const levelOf = new Map<string | null, number | null>();
   for (const feature of collection.features) {
@@ -111,11 +94,6 @@ export const floorsByLevel = (collection: FeatureCollection): (string | null)[] 
     .map((floor) => floor.floor_id);
 };
 
-/**
- * Custom: the padding that frames a house in the map's free area, from what the guide and the strip take
- * from the top and bottom: 16 px under the guide, 24 px over the strip, 48 px at the sides. With no strip
- * the bottom keeps the same 16 px gutter as the top.
- */
 export const freeAreaPadding = ({ top, bottom }: { top: number; bottom: number }) => ({
   top: top + 16,
   bottom: bottom ? bottom + 24 : 16,

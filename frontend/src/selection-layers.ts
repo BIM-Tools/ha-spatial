@@ -8,13 +8,10 @@ import type { LayerColours } from "./map-paint";
 import { EMPTY } from "./panel-state";
 
 export interface SelectionView {
-  // The selected room or Building; undefined on All and without a selection.
   areaId: string | undefined;
   footprint: Polygon | undefined;
-  // The map's outline as the guide's question, or as a snap guide.
   offered: Polygon | undefined;
   guide: Polygon | undefined;
-  // The wall a typed length will move.
   moving: Position[] | undefined;
 }
 
@@ -24,17 +21,14 @@ const buildingVisibility = ({ areaId }: SelectionView): "visible" | "none" => (a
 
 const wallData = (ends?: Position[]): FeatureCollection => (ends ? { type: "FeatureCollection", features: [lineString(ends)] } : EMPTY);
 
-// The corners of the outer ring.
 const cornerData = (footprint?: Polygon): FeatureCollection => ({
   type: "FeatureCollection",
   features: (footprint?.coordinates[0].slice(0, -1) ?? []).map((corner) => point(corner)),
 });
 
-/** The selected room or Building, strongly filled and edged, with round handles on its corners. */
 export function addSelectionLayers(map: MapLibreMap, colours: LayerColours, view: SelectionView) {
   const filter = activeFilter(view);
   const building = { visibility: buildingVisibility(view) };
-  // Under the rooms, so they stay readable on an active Building.
   map.addLayer(
     {
       id: "spatial-active-building-fill",
@@ -81,7 +75,6 @@ export function addSelectionLayers(map: MapLibreMap, colours: LayerColours, view
     id: "spatial-handles",
     type: "circle",
     source: "spatial-handles",
-    // 12 px across: a 4 px radius inside a 2 px ring.
     paint: { ...colours["spatial-handles"], "circle-radius": 4, "circle-stroke-width": 2 },
   });
 }

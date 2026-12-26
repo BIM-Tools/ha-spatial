@@ -1,11 +1,14 @@
 // Decides what one drag does to every room of a floor, so the dragged room wins and every outcome can be stored.
+// Custom: these rules are the editor's own; booleans are turf's.
+// Limits: slanted room walls cannot be stretched; rooms reaching up from another floor are not pushed; at a slanted
+// outline a corner cut there is not a corner of the outline or of a room beyond it, so facade and adjacency can be lost.
 
 import booleanPointInPolygon from "@turf/boolean-point-in-polygon";
 import {
   type LatticeEdge,
   type Rings,
   type Side,
-  along,
+  projectionAlong,
   areaOf,
   axisOf,
   boundsOf,
@@ -23,50 +26,44 @@ import { NOISE, hasFloor, isStorable, largest, merge, rectangle, sameShape, subt
 import type { Refusal } from "./units";
 
 export interface FloorPlan {
-  rooms: ReadonlyMap<string, Rings>; // the shapes at drag start
+  rooms: ReadonlyMap<string, Rings>;
   outline: Rings | undefined;
   unitsPerStep: number;
-  minWidthUnits: number; // at or under this a leftover has no floor inside its walls
+  minWidthUnits: number;
 }
 
-/** A side and the coordinate across it that it goes to. */
 export interface MovedSide {
   side: Side;
   to: number;
 }
 
-/** With `exact`, as with Alt or a typed size, no neighbour follows and no leftover joins the dragged room. */
 export type Gesture =
-  | { kind: "box"; areaId: string; start: LatticePoint; end: LatticePoint; exact: boolean } // joins a shape the area has
+  | { kind: "box"; areaId: string; start: LatticePoint; end: LatticePoint; exact: boolean }
   | { kind: "move"; areaId: string; delta: LatticePoint; exact: boolean }
   | { kind: "stretch"; areaId: string; sides: readonly MovedSide[]; exact: boolean };
 
 export interface Outcome {
-  areaId: string; // the dragged room
-  shapes: ReadonlyMap<string, Rings | null>; // changed rooms only, null when covered
-  lost: ReadonlyMap<string, readonly Rings[]>; // per neighbour, for the hatch and the chip
-  gained: ReadonlyMap<string, readonly Rings[]>; // per neighbour that followed
+  areaId: string;
+  shapes: ReadonlyMap<string, Rings | null>;
+  lost: ReadonlyMap<string, readonly Rings[]>;
+  gained: ReadonlyMap<string, readonly Rings[]>;
   covered: readonly string[];
   split: readonly string[];
-  gaps: readonly MovedSide[]; // of an exact inward stretch: what each neighbour shared, and where it went
+  gaps: readonly MovedSide[];
 }
 
-/** Why a gesture gives no outcome; on `unstorable` the last outcome still holds. */
 export type NoChange = "unchanged" | "too_small" | "no_floor" | "apart" | "unstorable";
 
-/** Whether the person is told why nothing changes. */
 export const isRefusal = (result: NoChange): result is Extract<NoChange, Refusal> =>
   result === "too_small" || result === "no_floor" || result === "apart";
 
 const point = (across: 0 | 1, value: number, other: number): LatticePoint => (across === 0 ? [value, other] : [other, value]);
 
-// The strip between a stretch of a side, from `start` to `end` along it, and the coordinate `to`.
 export const stripOf = (side: Side, to: number, start: number, end: number): Rings => {
   const { across } = axisOf(side);
   return rectangle(point(across, side.from[across], start), point(across, to, end));
 };
 
-// Custom. `to`, stopped one step before the nearest wall of the room that faces the side from inside.
 function stopBeforeOpposite(rings: Rings, side: Side, to: number, step: number): number {
   const { across, inward } = axisOf(side);
   const [start, end] = spanOf(side);
@@ -84,7 +81,6 @@ interface Dragged {
   vacated: MovedSide[];
 }
 
-// Custom. The dragged room as the gesture alone would leave it.
 function draggedShape(plan: FloorPlan, gesture: Gesture): Dragged | NoChange {
   const shape = plan.rooms.get(gesture.areaId);
   if (gesture.kind === "box") {
@@ -103,7 +99,6 @@ function draggedShape(plan: FloorPlan, gesture: Gesture): Dragged | NoChange {
   const vacated: MovedSide[] = [];
   const moved: { corner: LatticePoint; across: 0 | 1; to: number }[] = [];
   for (const stretch of gesture.sides) {
-    // A corner drag: an end shared with a side already stretched went along with it.
     const follow = (corner: LatticePoint) =>
       moved.reduce((at, one) => (one.corner[0] === corner[0] && one.corner[1] === corner[1] ? point(one.across, one.to, at[1 - one.across]) : at), corner);
     const side = { from: follow(stretch.side.from), to: follow(stretch.side.to) };
@@ -120,7 +115,6 @@ function draggedShape(plan: FloorPlan, gesture: Gesture): Dragged | NoChange {
   return { parts, vacated };
 }
 
-// Custom. The part of the shapes inside the outline, or outside it.
 function clip(parts: readonly Rings[], outline: Rings | undefined, inside: boolean): Rings[] {
   if (!outline || !parts.length) return [...parts];
   if (!inside) return subtract(parts, [outline]);
@@ -129,12 +123,10 @@ function clip(parts: readonly Rings[], outline: Rings | undefined, inside: boole
   return subtract(parts, [oriented(beyond), ...outline.slice(1).map((hole) => oriented([hole]))]);
 }
 
-// Custom. Whether most of a shape lies inside the outline.
 const isInside = (rings: Rings, outline: Rings | undefined) => !outline || areaOf(clip([rings], outline, false)) < areaOf([rings]) / 2;
 
 const covers = (outline: Rings, at: readonly [number, number]) => booleanPointInPolygon([at[0], at[1]], toFeature(outline));
 
-// Custom. Which side of the outline the gesture started on. A shape the area has decides: it may not cross the outline.
 function startsInside(plan: FloorPlan, gesture: Gesture): boolean {
   const { outline } = plan;
   const current = plan.rooms.get(gesture.areaId);
@@ -143,22 +135,19 @@ function startsInside(plan: FloorPlan, gesture: Gesture): boolean {
   if (gesture.kind !== "box") return true;
   const { start, end } = gesture;
   const walls = outline.flatMap(edgesOf);
-  // From a start on a wall, look half a unit the way the box was drawn.
   const nudged = [start[0] + Math.sign(end[0] - start[0]) / 2, start[1] + Math.sign(end[1] - start[1]) / 2] as const;
   const probe = [start, nudged].find((at) => !walls.some((wall) => onSegment(at, wall))) ?? nudged;
   return covers(outline, probe);
 }
 
-/** A pushed or pulled neighbour on its way to its outcome. */
 interface Neighbour {
   parts: Rings[];
   leftovers: Rings[];
   split: boolean;
-  minWidth: number; // 0 for a room that had no floor inside its walls at drag start: it stays while anything is left
+  minWidth: number;
   followed: boolean;
 }
 
-// Custom. Splits what is left of a neighbour into the part that stays and the parts with no floor to keep.
 function keep(plan: FloorPlan, parts: readonly Rings[], before: Neighbour): Neighbour {
   const wide = parts.filter((part) => hasFloor(part, plan, before.minWidth));
   const main = largest(wide);
@@ -170,7 +159,6 @@ function keep(plan: FloorPlan, parts: readonly Rings[], before: Neighbour): Neig
   };
 }
 
-// Custom. The stretches of a side that walls of a room run along from the other side, as spans along it.
 const sharedSpans = (rings: Rings, side: Side): [number, number][] => {
   const { across } = axisOf(side);
   return sidesOf(rings)
@@ -178,7 +166,6 @@ const sharedSpans = (rings: Rings, side: Side): [number, number][] => {
     .map((other) => [Math.max(spanOf(side)[0], spanOf(other)[0]), Math.min(spanOf(side)[1], spanOf(other)[1])]);
 };
 
-// Custom. What a neighbour shared of each side that moved in, running the way the side does.
 const gapsOf = (neighbours: readonly Rings[], vacated: readonly MovedSide[]): Outcome["gaps"] =>
   vacated.flatMap(({ side, to }) => {
     const { across, along } = axisOf(side);
@@ -189,23 +176,18 @@ const gapsOf = (neighbours: readonly Rings[], vacated: readonly MovedSide[]): Ou
       .map(([start, end]) => ({ side: { from: at(forward ? start : end), to: at(forward ? end : start) }, to }));
   });
 
-// Custom. The neighbour gets the vacated strip along the stretch of wall it shares with the side.
 function pulled(plan: FloorPlan, rings: Rings, was: Rings, dragged: Rings, vacated: readonly MovedSide[]): Rings[] {
   const gains = vacated.flatMap(({ side, to }) => {
     const others = vacated.filter((other) => other.side !== side).map((other) => stripOf(other.side, other.to, ...spanOf(other.side)));
     return sharedSpans(rings, side).flatMap(([start, end]) =>
-      // Where two vacated strips meet in a corner, neither neighbour gets it.
       subtract([stripOf(side, to, start, end)], others),
     );
   });
-  // Before the outline is asked about, which most rooms need not be.
   if (!gains.length) return [];
-  // A strip can reach past a slanted wall of the dragged room; only floor that room had is vacated.
   const hadFloor = subtract(gains, subtract(gains, [was]));
   return subtract(clip(hadFloor, plan.outline, isInside(rings, plan.outline)), [dragged]);
 }
 
-// Custom. The nearest lattice point, on the given side of the outline.
 function rounded(at: LatticePoint, outline: Rings | undefined, inside: boolean): LatticePoint {
   if (Number.isInteger(at[0]) && Number.isInteger(at[1])) return at;
   const candidates = [Math.floor(at[0]), Math.ceil(at[0])]
@@ -216,16 +198,14 @@ function rounded(at: LatticePoint, outline: Rings | undefined, inside: boolean):
   return candidates.find((candidate) => walls.some((wall) => onSegment(candidate, wall)) || covers(outline, candidate) === inside) ?? candidates[0];
 }
 
-// Custom. Whether a point off the lattice lies on an edge, between its ends.
 const isOnEdge = (at: LatticePoint, edge: LatticeEdge) => {
   const [from, to] = edge;
   const length = lengthOf(edge);
-  const position = along(at, edge);
+  const position = projectionAlong(at, edge);
   const off = Math.abs((to[0] - from[0]) * (at[1] - from[1]) - (to[1] - from[1]) * (at[0] - from[0]));
   return position > NOISE * length && position < length * (length - NOISE) && off < NOISE * length;
 };
 
-// Custom. A point off the lattice on a slanted wall is a corner of every room on that wall, so they keep sharing it.
 const withCorners = (rings: Rings, points: readonly LatticePoint[]): Rings =>
   rings.map((ring) =>
     edgesOf(ring).flatMap(([from, to]) => {
@@ -235,15 +215,13 @@ const withCorners = (rings: Rings, points: readonly LatticePoint[]): Rings =>
     }),
   );
 
-/** What every step of one gesture reads. */
 interface Drag {
   plan: FloorPlan;
   gesture: Gesture;
-  inside: boolean; // of the outline
-  originals: ReadonlyMap<string, Rings>; // the other rooms at drag start
+  inside: boolean;
+  originals: ReadonlyMap<string, Rings>;
 }
 
-// The width a room needs to keep floor: none for one that had no floor at drag start.
 const floorWidth = (plan: FloorPlan, areaId: string) => {
   const current = plan.rooms.get(areaId);
   return current && !hasFloor(current, plan) ? 0 : plan.minWidthUnits;
@@ -257,7 +235,6 @@ const untouched = (drag: Drag, areaId: string, parts: Rings[]): Neighbour => ({
   followed: false,
 });
 
-// Every room the dragged one overlaps gives way.
 function pushNeighbours(drag: Drag, dragged: Rings): Map<string, Neighbour> {
   const neighbours = new Map<string, Neighbour>();
   for (const [id, rings] of drag.originals) {
@@ -268,7 +245,6 @@ function pushNeighbours(drag: Drag, dragged: Rings): Map<string, Neighbour> {
   return neighbours;
 }
 
-// Rooms that shared a wall with a side that moved in follow it, from one step on.
 function pullNeighbours(drag: Drag, neighbours: Map<string, Neighbour>, dragged: Rings, vacated: readonly MovedSide[]) {
   const { plan, gesture } = drag;
   const followable = vacated.filter(({ side, to }) => Math.abs(to - side.from[axisOf(side).across]) >= plan.unitsPerStep);
@@ -283,21 +259,18 @@ function pullNeighbours(drag: Drag, neighbours: Map<string, Neighbour>, dragged:
   }
 }
 
-// Undefined when trimming leaves nothing of the dragged room.
 function trimAll(drag: Drag, neighbours: Map<string, Neighbour>, dragged: Rings): Rings | undefined {
   const { unitsPerStep } = drag.plan;
   for (const [id, neighbour] of neighbours) {
     if (!neighbour.parts.length) continue;
     const parts = trimmed(neighbour.parts[0], unitsPerStep);
     const next = keep(drag.plan, parts, neighbour);
-    // What the trim cut off; a smaller part of a split is not a leftover.
     const cut = subtract([neighbour.parts[0]], parts);
     neighbours.set(id, { ...next, leftovers: [...next.leftovers, ...cut] });
   }
   return largest(trimmed(dragged, unitsPerStep));
 }
 
-// Custom. The dragged room takes each leftover it can hold without breaking a ring rule.
 function joinLeftovers(drag: Drag, neighbours: ReadonlyMap<string, Neighbour>, dragged: Rings): Rings {
   const { plan, gesture, inside } = drag;
   if (gesture.exact) return dragged;
@@ -311,7 +284,6 @@ function joinLeftovers(drag: Drag, neighbours: ReadonlyMap<string, Neighbour>, d
   return result;
 }
 
-// Custom. Puts every changed room, and every room that gains a corner from one, back on the lattice.
 function roundCorners(drag: Drag, neighbours: ReadonlyMap<string, Neighbour>, dragged: Rings): Map<string, Rings | null> {
   const { plan, gesture, inside, originals } = drag;
   const changed = new Map<string, Rings | null>([[gesture.areaId, dragged]]);
@@ -324,7 +296,6 @@ function roundCorners(drag: Drag, neighbours: ReadonlyMap<string, Neighbour>, dr
     if (!rings) continue;
     const original = originals.get(id);
     const side = original ? isInside(original, plan.outline) : inside;
-    // A room beyond the outline takes no corner from it: rounded to the other side, it would cross the outline.
     const points = offLattice.filter((at) => side === inside || !walls.some((wall) => isOnEdge(at, wall)));
     changed.set(
       id,
@@ -350,7 +321,6 @@ function outcomeOf(
     const result = rings && tidy(rings);
     if (result && current && sameShape(result, tidy(current))) continue;
     if (result && !isStorable(result, plan.unitsPerStep)) return "unstorable";
-    // A dragged room with no floor inside its walls would be refused.
     if (result && id === gesture.areaId && !hasFloor(result, plan, floorWidth(plan, id))) return "no_floor";
     shapes.set(id, result ?? null);
     const neighbour = neighbours.get(id);
@@ -358,7 +328,6 @@ function outcomeOf(
     const before = [originals.get(id)!];
     const now = result ? [result] : [];
     const gone = subtract(before, now);
-    // A neighbour that was not pulled cannot have gained.
     const won = neighbour.followed ? subtract(now, before) : [];
     if (gone.length) lost.set(id, gone);
     if (won.length) gained.set(id, won);
@@ -375,15 +344,6 @@ function outcomeOf(
   };
 }
 
-/**
- * Custom. What a gesture does to the rooms of a floor, always from their shapes at drag start: the
- * dragged room wins, the outline clips it, rooms it meets give way and, on an inward stretch, follow.
- * Every shape returned passes the ring rules of the integration and none overlaps another (rounding
- * at a slanted wall aside). Says why when there is no storable change. Turf booleans throughout.
- * Known limits: slanted room walls cannot be stretched; rooms reaching up from another floor are not
- * pushed; at a slanted outline a corner cut there is not a corner of the outline or of a room beyond
- * it, so facade and adjacency along that wall can be lost.
- */
 export function applyGesture(given: FloorPlan, gesture: Gesture): Outcome | NoChange {
   const plan: FloorPlan = {
     ...given,

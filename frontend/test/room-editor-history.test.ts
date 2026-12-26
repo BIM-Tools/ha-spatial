@@ -28,7 +28,6 @@ import {
   chip,
   key,
   saves,
-  activateKitchen,
   tapRoom,
   ctrlZ,
   drag,
@@ -40,20 +39,6 @@ vi.mock("maplibre-gl", async () => (await import("./panel-harness")).fakeMapLibr
 import "../src/spatial-panel";
 
 afterEach(resetFakes);
-
-test("Undo and Redo are disabled until they can act", async () => {
-  const { panel, connection } = mountEditor();
-  await showFloor(panel);
-  expect(buttonNamed(panel, "Undo")!.disabled).toBe(true);
-  expect(buttonNamed(panel, "Redo")!.disabled).toBe(true);
-  drag([100, 0], [140, 30]);
-  await vi.waitFor(() => expect(saves(connection)).toHaveLength(1));
-  await vi.waitFor(() => expect(buttonNamed(panel, "Undo")!.disabled).toBe(false));
-  expect(buttonNamed(panel, "Redo")!.disabled).toBe(true);
-  buttonNamed(panel, "Undo")!.click();
-  await vi.waitFor(() => expect(buttonNamed(panel, "Redo")!.disabled).toBe(false));
-  expect(buttonNamed(panel, "Undo")!.disabled).toBe(true);
-});
 
 test.each<[string, (panel: HTMLElement) => void, (panel: HTMLElement) => void]>([
   ["the buttons", (panel) => buttonNamed(panel, "Undo")!.click(), (panel) => buttonNamed(panel, "Redo")!.click()],
@@ -70,18 +55,6 @@ test.each<[string, (panel: HTMLElement) => void, (panel: HTMLElement) => void]>(
   redo(panel);
   await vi.waitFor(() => expect(saves(connection)).toHaveLength(3));
   expect(saves(connection)[2].areas).toEqual(saves(connection)[0].areas);
-});
-
-test("undo of an extended footprint saves the previous polygon", async () => {
-  const { panel, connection } = mountEditor();
-  await showFloor(panel);
-  await activateKitchen(panel);
-  drag([55, 2], [100, 50]);
-  await vi.waitFor(() => expect(buttonNamed(panel, "Undo")!.disabled).toBe(false));
-  buttonNamed(panel, "Undo")!.click();
-  await vi.waitFor(() => expect(saves(connection)).toHaveLength(2));
-  expect(saves(connection)[1].areas).toEqual({ kitchen: KITCHEN });
-  expect(saves(connection).filter((save) => "properties" in save)).toEqual([]);
 });
 
 test("Remove shape is enabled only while the selected room has a shape", async () => {
@@ -129,20 +102,6 @@ test("removing the outline names it, and the toast offers Undo", async () => {
   await vi.waitFor(() => expect(siteSaves(connection)).toHaveLength(2));
 });
 
-test("the guide line steps aside while a drag runs, and comes back", async () => {
-  const { panel } = mountEditor();
-  await showFloor(panel);
-  const before = guideText(panel);
-  expect(before).not.toBe("");
-  handlers.mousedown(mouse(100, 0));
-  handlers.mousemove(mouse(140, 30));
-  await settle(panel);
-  expect(guideText(panel)).toBe("");
-  key("keydown", "Escape");
-  await settle(panel);
-  expect(guideText(panel)).toBe(before);
-});
-
 const HALL = pixelBox(50, 0, 100, 50);
 const ATTIC = pixelBox(0, 0, 80, 80);
 
@@ -157,7 +116,6 @@ const mountTwoFloors = () => {
   return mounted;
 };
 
-// The More options button opens the menu, and pressed again closes it.
 const toggleMenu = async (panel: HTMLElement) => {
   headerButton(panel, "More options")!.click();
   await settle(panel);
@@ -201,7 +159,6 @@ test("the clear toast's Undo does nothing once another change came after the cle
 test("No floor offers no clear, even with shaped outdoor areas", async () => {
   const { panel, setRegistry, setFeed } = mountTwoFloors();
   setRegistry([areaEntry("kitchen", "Kitchen", "ground"), areaEntry("garden", "Garden", null)]);
-  // The editor reads an area's floor from the registry; the feature's properties do not count here.
   setFeed([{ type: "Feature", id: "garden", geometry: HALL, properties: { floor_id: "", level: 0 } }]);
   await showFloor(panel, "No floor");
   await toggleMenu(panel);

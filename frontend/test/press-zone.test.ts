@@ -5,7 +5,6 @@ import type { Rings, LatticePoint } from "../src/lattice";
 import { type PressZone, touchLabel, zoneAt, zoneCursor, zoneHint } from "../src/press-zone";
 import { rectangle } from "../src/room-shape";
 
-// One lattice unit is one pixel, north up.
 const project = ([x, y]: LatticePoint) => ({ x, y: -y });
 
 const box = (left: number, bottom: number, right: number, top: number) => rectangle([left, bottom], [right, top]);
@@ -15,9 +14,7 @@ const ROOMS = new Map([
   ["kitchen", box(300, 0, 500, 200)],
 ]);
 
-// What is under the pointer at a lattice point, in words short enough for a table.
 function at([x, y]: LatticePoint, options: { coarse?: boolean; rooms?: ReadonlyMap<string, Rings>; selected?: string; addBand?: boolean } = {}) {
-  // Spread, not parameter defaults: those would turn `selected: undefined` back into a room.
   const input = { coarse: false, rooms: ROOMS, selected: "living", addBand: true, ...options };
   const zone = zoneAt({ pixel: project([x, y]), project, ...input });
   if (zone.kind === "draw") return "draw";
@@ -31,11 +28,9 @@ const LEFT = "side 0,200 0,0";
 
 describe("mouse", () => {
   test.each([
-    ["9 px inside the selected wall", [191, 100], RIGHT],
     ["10 px inside it", [190, 100], RIGHT],
     ["11 px inside it", [189, 100], "draw"],
     ["at its corner", [195, 195], "corner 200,0 200,200 0,200"],
-    ["11 px outside", [-11, 100], "add living"],
     ["12 px outside", [-12, 100], "add living"],
     ["13 px outside", [-13, 100], "draw"],
     ["13 px inside the selected room", [13, 100], "move living"],

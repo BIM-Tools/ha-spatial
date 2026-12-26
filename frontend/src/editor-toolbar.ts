@@ -7,12 +7,10 @@ import { phoneBar, pillButtons, selectedFill } from "./styles";
 class SpatialEditorToolbar extends LitElement {
   static properties = {
     aligning: { attribute: false },
-    // All floors is a view only: every button is off.
     disabled: { type: Boolean },
     canUndo: { attribute: false },
     canRedo: { attribute: false },
     canRemove: { attribute: false },
-    // Align is offered here until the site has a direction; after that the header menu offers it.
     align: { type: Boolean },
     bar: { type: Boolean, reflect: true },
   };
@@ -132,7 +130,6 @@ class SpatialEditorToolbar extends LitElement {
     return this.bar ? html`<span class="pill">${icon}</span>` : icon;
   }
 
-  // Labelled on the phone bar, icon-only with an aria-label on the floating toolbar.
   private _action(type: "undo" | "redo" | "remove", label: string, icon: string, enabled: boolean, name = label) {
     const disabled = this.disabled || !enabled;
     return this.bar

@@ -46,7 +46,6 @@ test("sideLabels and areaLabel show feet and inches and square feet in US custom
   expect(areaLabel(INCHES, inchBox, US_UNITS)).toBe("129 ft²");
 });
 
-// Counter-clockwise from the bottom left: bottom, right, top, left.
 const RECTANGLE: LatticePoint[] = [
   [0, 0],
   [200, 0],
@@ -119,7 +118,6 @@ test.each<[string, LatticePoint[]]>([
   expect(result.change.before).toEqual({ building: null });
   const shape = result.change.after.building!;
   expect(booleanClockwise(shape.coordinates[0])).toBe(false);
-  // 4 m by 1.5 m and 2 m by 1.5 m.
   expect(area(shape)).toBeCloseTo(9, 1);
 });
 
@@ -134,7 +132,6 @@ test.each<[string, LatticePoint[], string]>([
 
 const SLANTED_OUTLINE = shapeOf(METRIC, [[0, 0], [160, 0], [166, 120], [0, 120]]);
 
-// A dragged corner or edge reshapes the outline as it is, a straight corner included; the ring rules are ringChange's.
 test.each<[string, LatticePoint[], string | undefined]>([
   ["a ring with a corner on a straight line", [[0, 0], [160, 0], [160, 60], [160, 120], [0, 120]], undefined],
   ["a ring with a side under one grid step", [[0, 0], [160, 0], [160, 120], [2, 120], [0, 120]], "too_small"],
@@ -145,13 +142,11 @@ test.each<[string, LatticePoint[], string | undefined]>([
   expect(reshapeChange(METRIC, "building", SLANTED_OUTLINE, after)).toEqual(expected);
 });
 
-// The building's outer ring in lattice units, then the offered outline's corners, or undefined for no offer.
 test.each<[string, PlanFrame, [number, number][], LatticePoint[] | undefined]>([
   ["a rectangle moves 150 mm in on each side", METRIC, [[0, 0], [400, 0], [400, 320], [0, 320]], [[6, 6], [394, 6], [394, 314], [6, 314]]],
   ["an L keeps its inner corner", METRIC, [[0, 0], [400, 0], [400, 160], [200, 160], [200, 320], [0, 320]], [[6, 6], [394, 6], [394, 154], [194, 154], [194, 314], [6, 314]]],
   ["a 45 degree wall stays diagonal", METRIC, [[0, 0], [400, 0], [400, 200], [280, 320], [0, 320]], [[6, 6], [394, 6], [394, 198], [278, 314], [6, 314]]],
   ["walls within 3 degrees of an axis are straightened onto it", METRIC, [[0, 0.5], [200, 1.5], [400, 0], [404, 320], [0, 318]], [[6, 7], [396, 7], [396, 313], [6, 313]]],
-  // One map tile unit is about 0.37 m (14.7 lattice units) at 52 degrees north.
   [
     "a stair step of one map tile unit and a short wall 5 degrees off are straightened onto the axes",
     METRIC,
@@ -160,7 +155,6 @@ test.each<[string, PlanFrame, [number, number][], LatticePoint[] | undefined]>([
   ],
   ["a wall a little over one map tile unit across, 5 degrees off over 4 m, stays diagonal", METRIC, [[0, 0], [400, 0], [415, 160], [415, 320], [0, 320]], [[6, 6], [395, 6], [409, 160], [409, 314], [6, 314]]],
   ["a 5 cm jog in a long wall straightens into one line", METRIC, [[0, 0], [100, 0], [100, 2], [400, 2], [400, 320], [0, 320]], [[6, 7], [394, 7], [394, 314], [6, 314]]],
-  // Jogs under 0.5 m (20 lattice units) merge into the longer neighbouring side's line; longer ones stay.
   ["a 30 cm jog merges into the longer side before it", METRIC, [[0, 0], [300, 0], [300, 12], [400, 12], [400, 320], [0, 320]], [[6, 6], [394, 6], [394, 314], [6, 314]]],
   ["a 30 cm jog merges into the longer side after it", METRIC, [[0, 0], [100, 0], [100, 12], [400, 12], [400, 320], [0, 320]], [[6, 18], [394, 18], [394, 314], [6, 314]]],
   ["a 60 cm jog stays", METRIC, [[0, 0], [300, 0], [300, 24], [400, 24], [400, 320], [0, 320]], [[6, 6], [294, 6], [294, 30], [394, 30], [394, 314], [6, 314]]],
@@ -179,7 +173,6 @@ test.each<[string, PlanFrame, [number, number][], LatticePoint[] | undefined]>([
 ])("mapOutline: %s", (_name, frame, corners, expected) => {
   const outline = mapOutline(frame, shapeOf(frame, corners));
   const ring = outline && latticeOf(frame, outline)[0].slice(0, -1);
-  // The ring may start at any corner; compare it from the expected first one.
   const start = ring ? ring.findIndex(([x, y]) => x === expected?.[0][0] && y === expected?.[0][1]) : 0;
   expect(ring && [...ring.slice(start), ...ring.slice(0, start)]).toEqual(expected);
 });

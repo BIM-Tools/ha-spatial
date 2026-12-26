@@ -1,4 +1,5 @@
 // Plan geometry on the site lattice: rings of corners, side lengths, the changes they make, and the outline a map building offers.
+// Custom: the map outline clean-up and the ring rules; booleans are turf's.
 
 import difference from "@turf/difference";
 import { polygon } from "@turf/helpers";
@@ -12,43 +13,29 @@ type Ring = LatticePoint[];
 
 const outerCorners = (frame: PlanFrame, shape: Polygon): Ring => frame.ringsOf(shape)[0];
 
-/** Outer ring edge lengths in metres. */
 export function edgeLengths(frame: PlanFrame, shape: Polygon): number[] {
   const corners = outerCorners(frame, shape);
   return corners.map((corner, index) => lengthOf([corner, corners[(index + 1) % corners.length]]) * frame.unitM);
 }
 
-// The map shows the outer face of a building's walls; the outline lies on their axis.
-const MAP_OUTLINE_INSET_M = 0.15;
-// A map wall within 3 degrees of a site axis, or at most one map tile unit across it, is taken to lie
-// on it; the rest is noise in the map.
-const STRAIGHTEN_TANGENT = Math.tan((3 * Math.PI) / 180);
+const OUTER_FACE_TO_WALL_AXIS_M = 0.15;
+const MAP_NOISE_TANGENT = Math.tan((3 * Math.PI) / 180);
 const EQUATOR_M = 40075016.686;
-// A step shorter than this between two near-parallel sides is a jog, merged before the outline is offered.
 const JOG_MAX_M = 0.5;
-// Two sides are near-parallel when the sine of the angle between them is under this (about 20 degrees).
 const JOG_PARALLEL_SINE = 0.35;
 
-// Home Assistant's map tiles carry buildings at zoom 14 at most, 4096 units across a tile, so a map
-// corner is only known to one such unit: a short wall reads several degrees crooked or as a stair step.
+// Vector map tiles carry buildings up to zoom 14, 4096 units across.
 const mapTileUnitM = (latitude: number): number => (EQUATOR_M * Math.cos((latitude * Math.PI) / 180)) / 2 ** 14 / 4096;
 
 type FloatRing = [number, number][];
 
-// The site axis an edge runs along, 0 for x and 1 for y, or undefined for a diagonal: within 3 degrees
-// of it, or at most `tileUnits` across it from end to end.
 const nearAxisOf = (from: LatticePoint, to: LatticePoint, tileUnits: number): 0 | 1 | undefined => {
   const [dx, dy] = [Math.abs(to[0] - from[0]), Math.abs(to[1] - from[1])];
-  if (dy <= dx && (dy <= dx * STRAIGHTEN_TANGENT || dy <= tileUnits)) return 0;
-  if (dx <= dy && (dx <= dy * STRAIGHTEN_TANGENT || dx <= tileUnits)) return 1;
+  if (dy <= dx && (dy <= dx * MAP_NOISE_TANGENT || dy <= tileUnits)) return 0;
+  if (dx <= dy && (dx <= dy * MAP_NOISE_TANGENT || dx <= tileUnits)) return 1;
   return undefined;
 };
 
-/**
- * Custom. Drops the corner that ends an edge shorter than `shortest`, one at a time until none is
- * left or fewer than three corners remain, so a jog of map noise or a tile seam between two parallel
- * walls leaves one wall to straighten. Limit: a real recess under one grid step disappears.
- */
 function withoutShortEdges(corners: FloatRing, shortest: number): FloatRing {
   let ring = corners;
   for (;;) {
@@ -58,14 +45,6 @@ function withoutShortEdges(corners: FloatRing, shortest: number): FloatRing {
   }
 }
 
-/**
- * Custom. Merges each jog, an edge shorter than `longest` that joins two near-parallel sides running the same
- * way and that is not itself near-parallel to them, so the two sides become one straight side. The longer
- * neighbouring side keeps its line (the earlier one on a tie); the other side, with the corner at its far end,
- * moves along the jog onto it, so the wall beyond keeps its direction. One jog at a time until none is left;
- * a merge that would leave fewer than four corners, a ring that crosses itself or a new jog is skipped.
- * Limit: a jog on a diagonal pair of sides within 20 degrees of parallel is merged the same way.
- */
 function withoutJogs(corners: FloatRing, longest: number): FloatRing {
   const skipped = new Set<string>();
   for (;;) {
@@ -83,13 +62,11 @@ function withoutJogs(corners: FloatRing, longest: number): FloatRing {
     if (found < 0) return corners;
     const [from, to] = [at(found), at(found + 1)];
     const pLonger = lengthOf([at(found - 1), from]) >= lengthOf([to, at(found + 2)]);
-    // Indices of the two corners the jog drops, and of the far corner that moves by the jog.
     const [dropped, moved, by] = pLonger
       ? [[found, found + 1], found + 2, [from[0] - to[0], from[1] - to[1]]]
       : [[found, found + 1], found - 1, [to[0] - from[0], to[1] - from[1]]];
     const merged = corners.map((c, i): [number, number] => (i === (moved + count) % count ? [c[0] + by[0], c[1] + by[1]] : c));
     const result = merged.filter((_, i) => !dropped.map((d) => d % count).includes(i));
-    // The moved corner's other edge must not become a jog itself, or merging cascades through real recesses.
     const movedAt = result.findIndex((c) => c[0] === corners[(moved + count) % count][0] + by[0] && c[1] === corners[(moved + count) % count][1] + by[1]);
     const rest = result[(movedAt + (pLonger ? 1 : -1) + result.length) % result.length];
     const shortened = lengthOf([result[movedAt], rest]) < longest;
@@ -98,12 +75,6 @@ function withoutJogs(corners: FloatRing, longest: number): FloatRing {
   }
 }
 
-/**
- * Custom. Each run of consecutive edges that `nearAxisOf` puts on the same site axis becomes one
- * straight line on that axis: its corners take the length-weighted mean of the run's coordinate across the
- * axis. Only that coordinate moves, so a corner between an x run and a y run takes one from each;
- * diagonal edges keep their corners, apart from what a neighbouring run moves.
- */
 function straighten(corners: FloatRing, tileUnits: number): FloatRing {
   const count = corners.length;
   const axes = corners.map((corner, index) => nearAxisOf(corner, corners[(index + 1) % count], tileUnits));
@@ -132,14 +103,6 @@ function straighten(corners: FloatRing, tileUnits: number): FloatRing {
 
 const closedRing = (corners: FloatRing): Position[] => [...corners, corners[0]];
 
-/**
- * The ring moved `distance` inward, as GEOS buffers by a negative distance with square end caps: the
- * ring minus a band of width twice `distance` centred on every edge and a square of that side, along
- * the site axes, centred on every corner. Axis corners get an exact mitre, diagonal ones a close
- * bevel; parts narrower than twice `distance` disappear. Custom only in the construction of the bands
- * and squares; the boolean difference is polyclip-ts through turf. The largest part by area, without
- * holes, or undefined when nothing is left.
- */
 function insetShell(corners: FloatRing, distance: number): FloatRing | undefined {
   const band = (from: [number, number], to: [number, number]) => {
     const length = lengthOf([from, to]);
@@ -157,24 +120,16 @@ function insetShell(corners: FloatRing, distance: number): FloatRing | undefined
   return shells.reduce((largest, shell) => (Math.abs(doubleArea(shell)) > Math.abs(doubleArea(largest)) ? shell : largest));
 }
 
-/**
- * The outline copied from a map building: the outer ring of its own shape (courtyards dropped),
- * without edges under one grid step, with walls within 3 degrees of a site axis or at most one map
- * tile unit across it straightened onto it, moved 150 mm inward (its largest part when the inset splits it) and rounded to the lattice.
- * It may have fewer or more corners than the map's. Undefined when nothing is left, or when the
- * rounded ring has an edge under one grid step or edges that cross or touch.
- */
 export function mapOutline(frame: PlanFrame, building: Polygon): Polygon | undefined {
   const corners: FloatRing = building.coordinates[0].slice(0, -1).map((corner) => frame.toLatticeUnits(corner));
   const kept = withoutJogs(withoutShortEdges(corners, frame.unitsPerStep), JOG_MAX_M / frame.unitM);
   if (kept.length < 3) return undefined;
   const tileUnits = mapTileUnitM(building.coordinates[0][0][1]) / frame.unitM;
-  const inset = insetShell(straighten(kept, tileUnits), MAP_OUTLINE_INSET_M / frame.unitM);
+  const inset = insetShell(straighten(kept, tileUnits), OUTER_FACE_TO_WALL_AXIS_M / frame.unitM);
   if (!inset) return undefined;
   const outline = withoutSpareCorners(inset.map(([x, y]) => [Math.round(x) + 0, Math.round(y) + 0]));
   if (outline.length < 3) return undefined;
   const edgesLongEnough = outline.every((from, index) => lengthOf([from, outline[(index + 1) % outline.length]]) >= frame.unitsPerStep);
-  // Rounding to the lattice can bring two parts of the ring together that the inset kept apart.
   if (!edgesLongEnough || !isSimpleRing(outline)) return undefined;
   return frame.polygonOf([outline]);
 }
@@ -192,10 +147,8 @@ export function sideLabels(
   });
 }
 
-/** Where an edge of an axis rectangle lies in the site-aligned view, in which lattice x runs right and y up. */
 export type AxisSide = "bottom" | "right" | "top" | "left";
 
-/** The place of each edge of an axis rectangle, given by its four lattice corners, by its start corner. */
 export function axisSides(corners: readonly LatticePoint[]): AxisSide[] {
   const left = Math.min(...corners.map(([x]) => x));
   const bottom = Math.min(...corners.map(([, y]) => y));
@@ -206,7 +159,6 @@ export function axisSides(corners: readonly LatticePoint[]): AxisSide[] {
   });
 }
 
-// Whether an axis edge lies on one of `walls` over more than a point.
 const sharesWall = ([from, to]: LatticeEdge, walls: readonly LatticeEdge[]): boolean => {
   const across = from[0] === to[0] ? 0 : 1;
   const along = across === 0 ? 1 : 0;
@@ -219,12 +171,6 @@ const sharesWall = ([from, to]: LatticeEdge, walls: readonly LatticeEdge[]): boo
   );
 };
 
-/**
- * Custom. Per edge of an axis rectangle (its four lattice corners), whether it carries the length of
- * its axis. Opposite sides have the same length, so each length shows once: on the side of
- * the pair that shares no stretch of wall with `roomEdges`, the other rooms of the floor, so it never
- * covers a neighbour; when both or neither do, on the bottom for the width and the left for the depth.
- */
 export function sideHandles(corners: readonly LatticePoint[], roomEdges: readonly LatticeEdge[]): boolean[] {
   const sides = axisSides(corners);
   const shared = corners.map((from, index) => sharesWall([from, corners[(index + 1) % corners.length]], roomEdges));
@@ -234,28 +180,23 @@ export function sideHandles(corners: readonly LatticePoint[], roomEdges: readonl
   return sides.map((side) => carriers.includes(side));
 }
 
-/** Gross area of a draft, holes taken out; saved areas come from the integration. */
 export function areaLabel(frame: PlanFrame, shape: Polygon, units: HassUnits): string {
   const squareUnits = areaOf([frame.ringsOf(shape)]);
   return formatArea(squareUnits * frame.unitM * frame.unitM, units);
 }
 
-// The extent of the outer ring along the site axes, in lattice units.
 const latticeBounds = (frame: PlanFrame, shape: Polygon) => boundsOf(outerCorners(frame, shape));
 
-/** Where the area label goes: the middle of the shape's bounding box on the plan. */
 export function centreOf(frame: PlanFrame, shape: Polygon): Position {
   const { left, bottom, right, top } = latticeBounds(frame, shape);
   return frame.fromLattice([(left + right) / 2, (bottom + top) / 2]);
 }
 
-/** The width and depth of the shape along the site axes, in metres. */
 export function overallSize(frame: PlanFrame, shape: Polygon): [number, number] {
   const { left, bottom, right, top } = latticeBounds(frame, shape);
   return [(right - left) * frame.unitM, (top - bottom) * frame.unitM];
 }
 
-/** One ring of four corners whose edges all run along the site axes. */
 export function isAxisRectangle(frame: PlanFrame, shape: Polygon): boolean {
   const corners = outerCorners(frame, shape);
   return (
@@ -268,7 +209,6 @@ export function isAxisRectangle(frame: PlanFrame, shape: Polygon): boolean {
   );
 }
 
-/** What saving a gesture changes, or why it saves nothing. */
 export type ChangeOrRefusal = { change: Change } | { refusal: Refusal };
 
 const footprintChange = (areaId: string, before: Polygon | null, after: Polygon | null): Change => ({
@@ -276,22 +216,16 @@ const footprintChange = (areaId: string, before: Polygon | null, after: Polygon 
   after: { [areaId]: after },
 });
 
-/** The corners of an open ring with `point` added; a repeat of the last corner, as from a double click, adds nothing. */
 export function addCorner(corners: readonly LatticePoint[], point: LatticePoint): LatticePoint[] {
   const last = corners[corners.length - 1];
   return last && last[0] === point[0] && last[1] === point[1] ? [...corners] : [...corners, point];
 }
 
-/** Whether a click at `pointer`, in lattice units, lands on the first corner of an open ring, within `radius`. */
 export function closesRing(corners: readonly LatticePoint[], pointer: readonly [number, number], radius: number): boolean {
   const [first] = corners;
   return first !== undefined && Math.hypot(pointer[0] - first[0], pointer[1] - first[1]) <= radius;
 }
 
-/**
- * A ring of clicked corners becomes the area's first shape, counter-clockwise; refused with fewer
- * than three corners, a side under one grid step, or sides that cross or touch.
- */
 export function ringChange(frame: PlanFrame, areaId: string, corners: readonly LatticePoint[]): ChangeOrRefusal {
   if (corners.length < 3) return { refusal: "too_few_corners" };
   const ring = [...corners];
@@ -301,17 +235,11 @@ export function ringChange(frame: PlanFrame, areaId: string, corners: readonly L
   return { change: footprintChange(areaId, null, frame.polygonOf([ring])) };
 }
 
-// Why a ring cannot be a shape: a side under one grid step, or sides that cross or touch.
 function ringRefusal(frame: PlanFrame, ring: Ring): Refusal | undefined {
   if (ring.some((corner, index) => lengthOf([corner, ring[(index + 1) % ring.length]]) < frame.unitsPerStep)) return "too_small";
   return isSimpleRing(ring) ? undefined : "crossing";
 }
 
-/**
- * A dragged corner or edge reshapes the footprint; refused when its outer ring gets a side under one
- * grid step or sides that cross or touch. A corner left on a straight line stays: the integration drops
- * it when it stores the shape.
- */
 export function reshapeChange(frame: PlanFrame, areaId: string, before: Polygon, after: Polygon): ChangeOrRefusal {
   const refusal = ringRefusal(frame, outerCorners(frame, after));
   return refusal ? { refusal } : { change: footprintChange(areaId, before, after) };

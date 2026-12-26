@@ -1,4 +1,5 @@
 // Turns a press and the pointer after it, or a typed length, into one gesture, so what an edit does is decided apart from the map.
+// Custom: these are the editor's own drag rules; no library has them.
 
 import type { Polygon } from "geojson";
 import { type Rings, type Side, axisOf, nearestOnSegment, oriented, overlapAlong, sidesOf, spanOf, type LatticePoint } from "./lattice";
@@ -8,47 +9,39 @@ import { type FloorPlan, type Gesture, type NoChange, type Outcome, applyGesture
 import { MIN_WIDTH_UNITS, type PlanFrame } from "./site-frame";
 import { type SnapCandidates, type SnapOptions, type SnapSource, snapLine, snapMove, snapPoint } from "./snap";
 
-/** A point in lattice units, not rounded. */
 type Point = readonly [number, number];
 
 export interface DragInput {
-  zone: PressZone; // as pressed
-  areaId: string; // of a box: the next room when drawing, the selected room when adding
+  zone: PressZone;
+  areaId: string;
   press: Point;
   pointer: Point;
-  plan: FloorPlan; // at drag start
-  candidates: SnapCandidates; // at the press: for a box the drawn ones, else without the dragged room
+  plan: FloorPlan;
+  candidates: SnapCandidates;
   options: Omit<SnapOptions, "free">;
   alt: boolean;
 }
 
 export interface DragGesture {
   gesture: Gesture;
-  sources: SnapSource[]; // what lights up
+  sources: SnapSource[];
 }
 
-/**
- * Custom. The point on a shape's walls nearest `point`: where a piece to add starts, as the band
- * it is pressed in reaches further out than a snap does.
- */
 export function onNearestWall(point: Point, rings: Rings): [number, number] {
   const onSides = sidesOf(rings).map(({ from, to }) => nearestOnSegment(point, [from, to]));
   const away = ([x, y]: [number, number]) => Math.hypot(x - point[0], y - point[1]);
   return onSides.reduce((nearest, at) => (away(at) < away(nearest) ? at : nearest));
 }
 
-/** Custom. What a drag from the pressed zone does, snapped unless Alt; undefined for a pan, which the map takes. */
 export function dragGesture({ zone, areaId, press, pointer, plan, candidates, options, alt }: DragInput): DragGesture | undefined {
   const snapping: SnapOptions = { ...options, free: alt };
   const by: Point = [pointer[0] - press[0], pointer[1] - press[1]];
-  // A grabbed point of a wall moves as far as the pointer, so the wall does not jump to the pointer.
   const carried = ([x, y]: LatticePoint): Point => [x + by[0], y + by[1]];
   switch (zone.kind) {
     case "pan":
       return undefined;
     case "draw":
     case "add": {
-      // With Alt it starts where it was pressed, so it can leave a gap.
       const from = zone.kind === "add" && !alt ? onNearestWall(press, plan.rooms.get(zone.areaId)!) : press;
       const start = snapPoint(from, candidates, snapping).point;
       const { point: end, sources } = snapPoint(pointer, candidates, snapping);
@@ -72,7 +65,6 @@ export function dragGesture({ zone, areaId, press, pointer, plan, candidates, op
   }
 }
 
-/** What a drag or a typed length starts from: the floor's shaped rooms, turned one way, and the outline. */
 export function floorPlanOf(
   frame: PlanFrame,
   areaIds: readonly string[],
@@ -89,17 +81,11 @@ export function floorPlanOf(
   };
 }
 
-/** A side that takes a typed length, and the wall that length moves. */
 export interface TypedSide {
   side: Side;
   wall: Side;
 }
 
-/**
- * Custom. The wall a typed length of the axis side `side` moves: the one at its right end for a width, at
- * its bottom end for a depth; the one at the other end when that lies on the outline and this one does not.
- * Undefined when both ends run into slanted walls.
- */
 export function movedSide(rings: Rings, side: Side, outline: Rings | undefined): Side | undefined {
   const { along } = axisOf(side);
   const [low, high] = spanOf(side);
@@ -113,10 +99,6 @@ export function movedSide(rings: Rings, side: Side, outline: Rings | undefined):
   return free ?? walls[0];
 }
 
-/**
- * Custom. A typed length of `side`, in lattice units: `wall`, which `movedSide` gave, goes there without pulling a
- * neighbour along. `stopped` when it did not get that far, by the outline or by a wall across.
- */
 export function applyLength(plan: FloorPlan, areaId: string, { side, wall }: TypedSide, units: number): { result: Outcome | NoChange; stopped?: "outline" | "wall" } {
   const { along } = axisOf(side);
   const { across, inward } = axisOf(wall);

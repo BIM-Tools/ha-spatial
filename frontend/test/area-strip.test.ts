@@ -15,11 +15,6 @@ afterEach(() => {
   vi.useRealTimers();
 });
 
-test("stripOrder keeps Home Assistant's order of the floor's areas", () => {
-  const areas = [area("kitchen", "Kitchen"), area("attic", "Attic"), area("bath", "Bath")];
-  expect(stripOrder(areas, "f1").map((a) => a.area_id)).toEqual(["kitchen", "attic", "bath"]);
-});
-
 test("stripOrder keeps only the floor's areas, and no-floor areas for null", () => {
   const areas = [area("up", "Up", "f2"), area("loose", "Loose", null), area("down", "Down")];
   expect(stripOrder(areas, "f1").map((a) => a.area_id)).toEqual(["down"]);

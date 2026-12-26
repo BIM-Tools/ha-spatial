@@ -20,7 +20,7 @@ import {
 import { siteFrameData } from "./site-frame-fixture";
 
 const FRAME = PlanFrame.fromSite(siteFrameData([5, 52], 20));
-const OPTIONS = { radius: 3, gridUnits: 4, free: false };
+const OPTIONS = { radiusUnits: 3, gridUnits: 4, free: false };
 const FREE = { ...OPTIONS, free: true };
 
 const shapeOf = (...rings: LatticePoint[][]) => FRAME.polygonOf(rings);
@@ -29,7 +29,6 @@ const wall = (edge: LatticeEdge): SnapSource => ({ kind: "edge", edge });
 const corner = (at: LatticePoint): SnapSource => ({ kind: "corner", at });
 const aligned = (edge: LatticeEdge): SnapSource => ({ kind: "aligned", edge });
 
-// A room, a second room up and to the right of it, and an outline wall just left of the first.
 const PLAN = candidatesOf(FRAME, [shapeOf(boxRing(0, 0, 40, 40)), shapeOf(boxRing(43, 60, 80, 100))], shapeOf(boxRing(-2, -40, 200, 200)));
 const RIGHT: LatticeEdge = [
   [40, 0],
@@ -65,7 +64,6 @@ test.each<[string, number, [number, number], number, SnapSource[]]>([
   expect(snapLine(value, 0, PLAN, OPTIONS, along)).toEqual({ value: expected, sources });
 });
 
-// A room, the outline wall left of it at -6 and the map's building, its walls at -3 and 102.
 const GUIDED = candidatesOf(FRAME, [shapeOf(boxRing(0, 0, 40, 40))], shapeOf(boxRing(-6, -40, 200, 200)), shapeOf(boxRing(-3, -40, 102, 100)));
 
 test.each<[string, number, number, SnapSource[]]>([
@@ -94,7 +92,6 @@ test.each<[string, [number, number], LatticePoint, SnapSource[]]>([
 });
 
 test("snapPoint lights a corner that sets both axes once, as a dot", () => {
-  // The top of a triangle: its two diagonal walls never count, its corner does.
   const triangle = candidatesOf(FRAME, [shapeOf([[0, 0], [20, 0], [10, 30]])], undefined);
   expect(snapPoint([10.8, 29.1], triangle, OPTIONS)).toEqual({ point: [10, 30], sources: [corner([10, 30])] });
 });
@@ -107,14 +104,12 @@ test.each<[string, () => unknown, unknown]>([
   expect(snap()).toEqual(expected);
 });
 
-// A room with its right wall at x 1, and one with its right wall on the grid, at x 0.
 const OFF_GRID = candidatesOf(FRAME, [shapeOf(boxRing(-40, 0, 1, 40))], undefined);
 const ON_GRID = candidatesOf(FRAME, [shapeOf(boxRing(-40, 0, 0, 40))], undefined);
 const WALL_AT_1: LatticeEdge = [
   [1, 0],
   [1, 40],
 ];
-// A second wall one unit right of the grid line at 4, and the same wall as the map's building and as an axis line.
 const BOTH_SIDES = candidatesOf(FRAME, [shapeOf(boxRing(-40, 0, 0, 40)), shapeOf(boxRing(5, 0, 40, 40))], undefined);
 const MAP_AT_1 = candidatesOf(FRAME, [], undefined, shapeOf(boxRing(-40, 0, 1, 40)));
 
@@ -129,21 +124,19 @@ test.each<[string, SnapCandidates, number, number, SnapSource[]]>([
   expect(snapLine(value, 0, candidates, OPTIONS, [17, 17])).toEqual({ value: expected, sources });
 });
 
-// The room's left corners lie at x 4.
 test("snapMove closes a gap under one grid step", () => {
   expect(snapMove([boxRing(4, 8, 12, 16)], [0.4, 0], OFF_GRID, OPTIONS)).toEqual({ delta: [-3, 0], sources: [wall(WALL_AT_1)] });
 });
 
 test("snapLine off a guide stays on the outline the grid puts it on, past a room wall under a step away", () => {
   const candidates = candidatesOf(FRAME, [shapeOf(boxRing(-40, 0, 1, 40))], shapeOf(boxRing(-60, -40, 4, 80)));
-  expect(snapLine(4.4, 0, candidates, { ...OPTIONS, radius: 0.3 }, [17, 17])).toEqual({ value: 4, sources: [] });
+  expect(snapLine(4.4, 0, candidates, { ...OPTIONS, radiusUnits: 0.3 }, [17, 17])).toEqual({ value: 4, sources: [] });
 });
 
 test("Alt leaves a gap under one grid step", () => {
   expect(snapLine(5.1, 0, OFF_GRID, FREE, [17, 17])).toEqual({ value: 5, sources: [] });
 });
 
-// Two rooms that meet along y 17 to 40 at x 17, so their walls make an inner corner at [17, 17].
 const BESIDE = candidatesOf(FRAME, [shapeOf(boxRing(17, -40, 40, 40)), shapeOf(boxRing(-40, 17, 17, 40))], undefined);
 const BESIDE_LEFT: LatticeEdge = [
   [17, 40],
@@ -218,7 +211,6 @@ test("candidatesOf includes inner rings", () => {
   ]);
 });
 
-// A square building.
 const SQUARE_BUILDING = candidatesOf(FRAME, [], shapeOf(boxRing(0, 0, 100, 100)));
 const BUILDING_TOP: LatticeEdge = [
   [100, 100],
@@ -272,7 +264,6 @@ test.each<[string, string | undefined, Polygon[], Polygon | undefined]>([
   ["without the moved room", "kitchen", [BATH], HOUSE],
   ["without the moved outline", BUILDING, [KITCHEN, BATH], undefined],
 ])("snapCandidatesFor takes %s", (_name, exclude, rooms, outline) => {
-  // The floor lists an area without a footprint too, which adds nothing.
   const floorAreaIds = ["kitchen", "hall", "bath"];
   expect(snapCandidatesFor(FRAME, floorAreaIds, FOOTPRINTS, exclude)).toEqual(candidatesOf(FRAME, rooms, outline));
 });
@@ -289,7 +280,6 @@ test("withOpenRing lines a corner up with the corners placed so far, however far
 });
 
 const EMPTY_PLAN = candidatesOf(FRAME, [], undefined);
-// A room from 10 to 40, and the map's building with a wall at x 101.
 const ROOM_AND_MAP = candidatesOf(FRAME, [shapeOf(boxRing(10, 10, 40, 40))], undefined, shapeOf(boxRing(-50, -50, 101, 300)));
 
 test.each<[string, SnapCandidates, LatticePoint[], [number, number], LatticePoint, SnapSource[]]>([

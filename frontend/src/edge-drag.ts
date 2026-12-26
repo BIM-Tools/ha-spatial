@@ -1,13 +1,13 @@
 // Reshapes the outline by one of its edges or corners, snapped like a drawn box.
+// Custom: no library drags a ring this way. Limits: the outer ring only; a diagonal edge snaps to nothing.
 
 import type { Polygon, Position } from "geojson";
 import { isAxisRectangle } from "./plan";
 import type { LatticePoint } from "./lattice";
-import { type Pixel, type ResizeTarget, toSegment } from "./screen";
+import { type Pixel, type ResizeTarget, distanceToSegment } from "./screen";
 import type { PlanFrame } from "./site-frame";
 import { type SnapCandidates, type SnapOptions, type SnapSource, snapLine, snapPoint, withAxisLinesThrough } from "./snap";
 
-/** A resized shape, what lights up, and whether it differs from the shape it started as. */
 export interface Resized {
   shape: Polygon;
   sources: SnapSource[];
@@ -18,20 +18,8 @@ type Project = (position: Position) => Pixel;
 
 const span = (a: number, b: number): [number, number] => [Math.min(a, b) + 0, Math.max(a, b) + 0];
 
-/** Whether the edges and corners of the outline can be dragged: in any shape of one ring. */
 export const isResizable = (outline: Polygon) => outline.coordinates.length === 1;
 
-/**
- * Custom. Drags corner `index` of a shape's outer ring to where `snapPoint` puts the pointer, so its two
- * edges follow (on an axis rectangle the edges stay on their axes), or edge `index` (from that corner to
- * the next) across itself: an edge along a site axis lands where `snapLine` puts it, any other moves along
- * its normal by the pointer's distance from its line, rounded to the lattice, both corners by the same
- * offset so it stays parallel. Besides the usual
- * candidates, both snap to the site axis lines through the ring's corners that stay
- * (`withAxisLinesThrough`), so a slanted wall's corner lands on the line of the others. Nothing stops it, so
- * the ring may come out crossing itself or with a short edge: the save refuses those (`reshapeChange`).
- * Known limits: the outer ring only; a diagonal edge snaps to nothing.
- */
 export function resizePolygon(
   frame: PlanFrame,
   shape: Polygon,
@@ -43,7 +31,6 @@ export function resizePolygon(
   const corners = frame.ringsOf(shape)[0];
   const count = corners.length;
   const at = (offset: number) => (index + offset + count) % count;
-  // The candidates with the lines through the corners that stay, from `first` on up to the moved ones.
   const keptFrom = (first: number) =>
     withAxisLinesThrough(
       candidates,
@@ -56,7 +43,6 @@ export function resizePolygon(
     const snapped = snapPoint(pointer, keptFrom(at(1)), options);
     offset = [snapped.point[0] - corners[index][0], snapped.point[1] - corners[index][1]];
     moved[index] = snapped.point;
-    // A rectangle stays one: its two walls at the corner come along.
     if (isAxisRectangle(frame, shape)) {
       for (const near of [at(-1), at(1)]) {
         const [x, y] = corners[near];
@@ -83,7 +69,6 @@ export function resizePolygon(
   return { shape: frame.polygonOf([moved]), sources, changed: offset[0] !== 0 || offset[1] !== 0 };
 }
 
-// The index of the nearest entry within `radiusPx`, else undefined.
 const nearest = (distances: number[], radiusPx: number) => {
   let best: number | undefined;
   distances.forEach((distance, index) => {
@@ -92,7 +77,6 @@ const nearest = (distances: number[], radiusPx: number) => {
   return best;
 };
 
-/** The corner of the shape's outer ring nearest `pixel` on screen within `radiusPx`, else the nearest edge. */
 export function resizeTargetAt(pixel: Pixel, shape: Polygon, project: Project, radiusPx: number): ResizeTarget | undefined {
   const corners = shape.coordinates[0].slice(0, -1).map(project);
   const corner = nearest(
@@ -101,7 +85,7 @@ export function resizeTargetAt(pixel: Pixel, shape: Polygon, project: Project, r
   );
   if (corner !== undefined) return { kind: "corner", index: corner };
   const edge = nearest(
-    corners.map((from, index) => toSegment(pixel, from, corners[(index + 1) % corners.length])),
+    corners.map((from, index) => distanceToSegment(pixel, from, corners[(index + 1) % corners.length])),
     radiusPx,
   );
   return edge === undefined ? undefined : { kind: "edge", index: edge };
