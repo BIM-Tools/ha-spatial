@@ -31,15 +31,29 @@ describe("mouse", () => {
     ["10 px inside it", [190, 100], RIGHT],
     ["11 px inside it", [189, 100], "draw"],
     ["at its corner", [195, 195], "corner 200,0 200,200 0,200"],
-    ["12 px outside", [-12, 100], "add living"],
-    ["13 px outside", [-13, 100], "draw"],
+    ["8 px outside", [-8, 100], LEFT],
+    ["9 px outside", [-9, 100], "add living"],
+    ["28 px outside", [-28, 100], "add living"],
+    ["29 px outside", [-29, 100], "draw"],
     ["13 px inside the selected room", [13, 100], "move living"],
     ["12 px inside another room", [488, 100], "draw"],
     ["13 px inside another room", [487, 100], "pan kitchen"],
     ["on no room", [250, 300], "draw"],
   ] as const)("%s", (_, point, zone) => expect(at(point)).toBe(zone));
 
-  test("outside without the add band", () => expect(at([-11, 100], { addBand: false })).toBe("draw"));
+  test("1 px outside without the add band", () => expect(at([-1, 100], { addBand: false })).toBe("draw"));
+
+  test.each([
+    ["in the gap before it", 10, -9, "add living"],
+    ["on it, 12 px from the selected room", 10, -22, "draw"],
+    ["on it, 13 px into it", 10, -23, "pan neighbour"],
+    ["touching, 8 px into it", 0, -8, LEFT],
+    ["touching, 12 px into it", 0, -12, "add living"],
+    ["touching, 13 px into it", 0, -13, "pan neighbour"],
+  ] as const)("a shorter add band over a neighbour: %s", (_, gap, x, zone) => {
+    const rooms = new Map([...ROOMS, ["neighbour", box(-200 - gap, 0, -gap, 200)]]);
+    expect(at([x, 100], { rooms })).toBe(zone);
+  });
 
   test("nothing selected", () => {
     expect(at([195, 100], { selected: undefined })).toBe("draw");
@@ -122,6 +136,11 @@ describe("shapes", () => {
     ]);
     expect(at([98, 98], { rooms })).toBe("draw");
     expect(at([105, 105], { rooms })).toBe("add living");
+  });
+
+  test("a room of 40 px is still moved by its middle", () => {
+    const rooms = new Map([["living", box(0, 0, 40, 40)]]);
+    expect([at([10, 20], { rooms }), at([13, 20], { rooms }), at([27, 27], { rooms })]).toEqual(["side 0,40 0,0", "move living", "move living"]);
   });
 
   test("a room narrower than 20 px gives only handles inside", () => {

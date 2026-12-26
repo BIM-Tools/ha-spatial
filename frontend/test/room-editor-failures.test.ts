@@ -89,7 +89,7 @@ test.each<[string, Step, (panel: Panel) => void, Step, boolean]>([
       await activateKitchen(panel);
     },
     () => {
-      drag([55, 2], [100, 50]);
+      drag([59, 2], [100, 50]);
     },
     expectStoredKitchen,
     false,

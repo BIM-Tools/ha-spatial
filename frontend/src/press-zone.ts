@@ -29,8 +29,8 @@ interface Names {
   next: string | undefined;
 }
 
-const MOUSE_REACH_PX = { inside: 10, outside: 0, addTo: 12 };
-const TOUCH_REACH_PX = { inside: 22, outside: 22, addTo: 46 };
+const MOUSE_REACH_PX = { inside: 10, outside: 8, addFrom: 0, addTo: 28, addToOverOtherRoom: 12 };
+const TOUCH_REACH_PX = { inside: 22, outside: 22, addFrom: 22, addTo: 46, addToOverOtherRoom: 46 };
 const DRAW_BAND_PX = 12;
 
 const isAlongAxis = ({ from, to }: Side) => from[0] === to[0] || from[1] === to[1];
@@ -48,6 +48,7 @@ export function zoneAt({ pixel, coarse, rooms, selected, addBand, project }: Zon
   const room = selected === undefined ? undefined : rooms.get(selected);
   const inside = room !== undefined && isInside(room);
   const walls = room && wallsOf(room);
+  const otherRoomHere = [...rooms].find(([id, shape]) => id !== selected && isInside(shape))?.[0];
   const outside = addBand ? reach.outside : 0;
   if (selected !== undefined && walls) {
     const [nearest, ...others] = walls
@@ -60,10 +61,11 @@ export function zoneAt({ pixel, coarse, rooms, selected, addBand, project }: Zon
       return { kind: "corner", areaId: selected, sides: met.from === nearest.to ? [nearest, met] : [met, nearest] };
     }
     const away = Math.min(...walls.map(({ distance }) => distance));
-    if (addBand && !inside && away > reach.outside && away <= reach.addTo) return { kind: "add", areaId: selected };
+    const addTo = otherRoomHere === undefined ? reach.addTo : reach.addToOverOtherRoom;
+    if (addBand && !inside && away > reach.addFrom && away <= addTo) return { kind: "add", areaId: selected };
   }
 
-  const areaId = inside ? selected : [...rooms].find(([id, shape]) => id !== selected && isInside(shape))?.[0];
+  const areaId = inside ? selected : otherRoomHere;
   if (areaId === undefined) return { kind: "draw" };
   const nearby = areaId === selected ? walls! : wallsOf(rooms.get(areaId)!);
   if (nearby.some(({ distance }) => distance <= DRAW_BAND_PX)) return { kind: "draw" };
