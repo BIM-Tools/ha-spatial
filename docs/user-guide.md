@@ -60,10 +60,10 @@ Rooms do not overlap: the one you drag wins.
 | Cover it, or leave only such a part | Loses its drawing; draw it again |
 | Cut it in two | Keeps the largest piece |
 | Pull a wall in, away from it | Grows after it |
-| Move a room away from it | Stays |
+| Move a room away from it | Stays; takes the floor back if yours lay inside it without touching its outer walls |
 | Hold **Alt** | Still makes way, but never grows: pulling a wall in leaves a gap |
 
-A message says what happened and offers **Undo**. A room that made way does not grow back when you move yours away.
+A message says what happened and offers **Undo**.
 
 ### Type a length
 

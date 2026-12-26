@@ -41,7 +41,7 @@ test.each<[string, Partial<Outcome>, string | undefined]>([
   ["one split", { split: ["hall"] }, "Hall kept its largest piece"],
   ["two split", { split: ["kitchen", "hall"] }, "Kitchen and Hall kept their largest piece"],
   ["one made room", { lost: rooms("kitchen") }, "Kitchen made room for Living room"],
-  ["one grew", { gained: rooms("kitchen") }, "Kitchen grew with Living room"],
+  ["one grew", { gained: rooms("kitchen") }, "Kitchen grew"],
   ["covered before all else", { covered: ["toilet"], split: ["hall"], lost: rooms("kitchen"), gained: rooms("kitchen") }, "Toilet is back in the rooms to place"],
   ["split before made room", { split: ["hall"], lost: rooms("kitchen"), gained: rooms("kitchen") }, "Hall kept its largest piece"],
   ["made room before grew", { lost: rooms("kitchen"), gained: rooms("hall") }, "Kitchen made room for Living room"],
@@ -71,15 +71,15 @@ describe("dragChips", () => {
   });
 
   test.each<[string[], string]>([
-    [["kitchen"], "Kitchen follows"],
-    [["kitchen", "hall"], "Kitchen and Hall follow"],
-    [["kitchen", "toilet", "hall"], "Kitchen, Toilet and Hall follow"],
-  ])("rooms %j that follow share one chip on the dragged room", (ids, text) => {
+    [["kitchen"], "Kitchen grows"],
+    [["kitchen", "hall"], "Kitchen and Hall grow"],
+    [["kitchen", "toilet", "hall"], "Kitchen, Toilet and Hall grow"],
+  ])("rooms %j that grow share one chip on the dragged room", (ids, text) => {
     expect(chips({ gained: rooms(...ids) })).toEqual([{ areaId: "living", kind: "follow", text }]);
   });
 
   test("a room that also lost floor is named only in its own chip", () => {
-    expect(texts({ lost: rooms("kitchen"), gained: rooms("kitchen", "hall") })).toEqual(["Kitchen −1.00 m²", "Hall follows"]);
+    expect(texts({ lost: rooms("kitchen"), gained: rooms("kitchen", "hall") })).toEqual(["Kitchen −1.00 m²", "Hall grows"]);
     expect(texts({ lost: rooms("kitchen"), gained: rooms("kitchen") })).toEqual(["Kitchen −1.00 m²"]);
   });
 
