@@ -57,6 +57,7 @@ const mountInteraction = (
       saving: isSaving(),
       selected: undefined,
       addBand: false,
+      drawInsideRooms: false,
       next: "hall",
       siteBearing: 30,
       siteFrame: frame(),

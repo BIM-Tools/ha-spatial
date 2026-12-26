@@ -35,13 +35,13 @@ Pick its floor (**All** is view only). The pointer shows what a drag will do.
 | --- | --- | --- |
 | Empty floor | Draws the next room | Deselects |
 | Wall of another room | Draws the next room beside it | Selects it |
-| Inside another room | Pans the map | Selects it |
+| Inside another room | Pans the map; draws after a click on an undrawn name in the bottom row | Selects it |
 | Inside the selected room | Moves it | |
 | Wall or corner of the selected room | Stretches it | |
 | Just outside the selected room | Draws the next room, or [adds a piece](#add-a-piece-to-a-room) | |
 | Length on the selected room | | [Type it](#type-a-length) |
 
-- Bottom row: your home, then the floor's areas. Dashed square: not drawn yet. Click one to draw it next.
+- Bottom row: your home, then the floor's areas. Dashed square: not drawn yet. Click one to draw it next, also inside another room.
 - Click a highlighted name again to rename it. The first one renames your Home Assistant location.
 - Drags snap to walls and corners, else to 10 cm (4 in). **Alt** gives 2.5 cm (1 in).
 - A room must be wider than 30 cm (6 in).
@@ -127,7 +127,7 @@ A quick drag pans. To draw, hold first.
 
 | Touch | Does |
 | --- | --- |
-| Hold on empty floor or another room's wall until the ring is full, then drag | Draws a room |
+| Hold on empty floor or another room's wall until the ring is full, then drag; after a tap on an undrawn name, also inside another room | Draws a room |
 | Hold inside the selected room, then drag | Moves it |
 | Hold just outside a room you just drew, then drag | Draws the next room |
 | Hold a little outside a room you tapped, then drag | Adds a piece |

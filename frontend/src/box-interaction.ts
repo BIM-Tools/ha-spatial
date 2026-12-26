@@ -27,6 +27,7 @@ export interface EditorSnapshot {
   readonly saving: boolean;
   readonly selected: string | undefined;
   readonly addBand: boolean;
+  readonly drawInsideRooms: boolean;
   readonly next: string;
   readonly siteBearing: number;
   readonly siteFrame: PlanFrame | undefined;
@@ -512,9 +513,9 @@ export class BoxInteraction implements TouchTarget {
   };
 
   private _zoneAt(pixel: Pixel, frame: PlanFrame, coarse: boolean, state = this._callbacks.snapshot()): PressZone {
-    const { selected, addBand } = state;
+    const { selected, addBand, drawInsideRooms } = state;
     const { rooms } = this._floorPlan(frame, state);
-    return zoneAt({ pixel, coarse, rooms, selected, addBand, project: this._projectOn(frame) });
+    return zoneAt({ pixel, coarse, rooms, selected, addBand, drawInsideRooms, project: this._projectOn(frame) });
   }
 
   private _boxStart(zone: PressZone, pixel: Pixel, free: boolean, coarse: boolean, frame: PlanFrame, state: EditorSnapshot): Position {
