@@ -5,7 +5,7 @@ import type { Polygon } from "geojson";
 import { type Rings, type Side, axisOf, nearestOnSegment, oriented, overlapAlong, sidesOf, spanOf, type LatticePoint } from "./lattice";
 import { BUILDING } from "./areas";
 import type { PressZone } from "./press-zone";
-import { type FloorPlan, type Gesture, type NoChange, type Outcome, applyGesture } from "./room-push";
+import { type FloorPlan, type Gesture, type NoChange, type Outcome, applyGesture, stopBeforeOpposite } from "./room-push";
 import { MIN_WIDTH_UNITS, type PlanFrame } from "./site-frame";
 import { type SnapCandidates, type SnapOptions, type SnapSource, snapLine, snapMove, snapPoint } from "./snap";
 
@@ -33,10 +33,36 @@ export function onNearestWall(point: Point, rings: Rings): [number, number] {
   return onSides.reduce((nearest, at) => (away(at) < away(nearest) ? at : nearest));
 }
 
+function withCornersOfReshapedRoom(candidates: SnapCandidates, rings: Rings, sides: readonly Side[], step: number): SnapCandidates {
+  const moving = new Set(sides.flatMap(({ from, to }) => [String(from), String(to)]));
+  const still = rings.flat().filter((corner) => !moving.has(String(corner)));
+  const linesAcross = (axis: 0 | 1) =>
+    sides
+      .filter((side) => axisOf(side).across === axis)
+      .flatMap((side) => {
+        const [low, high] = spanOf(side);
+        const { along, inward } = axisOf(side);
+        const wallsNotSharedAtPress = [...candidates.roomEdges, ...candidates.outlineEdges].filter(([from, to]) => from[axis] === to[axis] && from[axis] !== side.from[axis]);
+        const leavesSliver = (value: number) =>
+          wallsNotSharedAtPress.some(([from, to]) => {
+            const gap = (value - from[axis]) * inward;
+            return gap > 0 && gap < step && Math.min(from[along], to[along]) < high && Math.max(from[along], to[along]) > low;
+          });
+        const away = (corner: LatticePoint) => Math.max(low - corner[along], corner[along] - high);
+        const longestGuideFirst = (one: LatticePoint, other: LatticePoint) => away(other) - away(one);
+        return still
+          .filter((corner) => stopBeforeOpposite(rings, side, corner[axis], step) === corner[axis] && !leavesSliver(corner[axis]))
+          .sort(longestGuideFirst);
+      })
+      .filter((corner, index, all) => all.findIndex((other) => other[axis] === corner[axis]) === index);
+  return { ...candidates, reshapedRoomCornersByAxis: [linesAcross(0), linesAcross(1)] };
+}
+
 export function dragGesture({ zone, areaId, press, pointer, plan, candidates, options, alt }: DragInput): DragGesture | undefined {
   const snapping: SnapOptions = { ...options, free: alt };
   const by: Point = [pointer[0] - press[0], pointer[1] - press[1]];
   const carried = ([x, y]: LatticePoint): Point => [x + by[0], y + by[1]];
+  const reshaping = (areaId: string, sides: readonly Side[]) => withCornersOfReshapedRoom(candidates, plan.rooms.get(areaId)!, sides, plan.unitsPerStep);
   switch (zone.kind) {
     case "pan":
       return undefined;
@@ -50,11 +76,11 @@ export function dragGesture({ zone, areaId, press, pointer, plan, candidates, op
     case "side": {
       const { side } = zone;
       const { across } = axisOf(side);
-      const { value, sources } = snapLine(carried(side.from)[across], across, candidates, snapping, spanOf(side));
+      const { value, sources } = snapLine(carried(side.from)[across], across, reshaping(zone.areaId, [side]), snapping, spanOf(side));
       return { gesture: { kind: "stretch", areaId: zone.areaId, sides: [{ side, to: value }], exact: alt }, sources };
     }
     case "corner": {
-      const { point, sources } = snapPoint(carried(zone.sides[0].to), candidates, snapping);
+      const { point, sources } = snapPoint(carried(zone.sides[0].to), reshaping(zone.areaId, zone.sides), snapping);
       const sides = zone.sides.map((side) => ({ side, to: point[axisOf(side).across] }));
       return { gesture: { kind: "stretch", areaId: zone.areaId, sides, exact: alt }, sources };
     }
