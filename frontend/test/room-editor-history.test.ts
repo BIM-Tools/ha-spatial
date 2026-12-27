@@ -34,6 +34,7 @@ import {
   ctrlZ,
   drag,
   mouse,
+  failFirstSave,
 } from "./room-editor-fixture";
 
 vi.mock("maplibre-gl", async () => (await import("./panel-harness")).fakeMapLibre);
@@ -158,6 +159,14 @@ test("the clear toast's Undo does nothing once another change came after the cle
   expect(saves(connection)).toHaveLength(2);
 });
 
+const turnedByAnotherClient = async (connection: ReturnType<typeof mountEditor>["connection"]) => {
+  const read = connection.sendMessagePromise.getMockImplementation()!;
+  connection.sendMessagePromise.mockImplementation(async (message) =>
+    message.type === "spatial/site" ? siteReply({ bearing_deg: SITE_BEARING + 5, outline: OUTLINE }) : read(message),
+  );
+  await onUpdateOf(connection)();
+};
+
 test.each([
   [
     "this panel's Align",
@@ -170,13 +179,7 @@ test.each([
   ],
   [
     "another client",
-    async ({ connection }: ReturnType<typeof mountTwoFloors>) => {
-      const read = connection.sendMessagePromise.getMockImplementation()!;
-      connection.sendMessagePromise.mockImplementation(async (message) =>
-        message.type === "spatial/site" ? siteReply({ bearing_deg: SITE_BEARING + 5, outline: OUTLINE }) : read(message),
-      );
-      await onUpdateOf(connection)();
-    },
+    ({ connection }: ReturnType<typeof mountTwoFloors>) => turnedByAnotherClient(connection),
   ],
 ])("a new site bearing from %s leaves nothing to undo", async (_name, turn) => {
   const mounted = mountTwoFloors();
@@ -186,6 +189,16 @@ test.each([
   await vi.waitFor(() => expect(buttonNamed(panel, "Undo")!.disabled).toBe(false));
   await turn(mounted);
   await vi.waitFor(() => expect(buttonNamed(panel, "Undo")!.disabled).toBe(true));
+});
+
+test("a new site bearing closes the Retry of a failed save", async () => {
+  const { panel, connection } = mountEditor(failFirstSave());
+  await showFloor(panel);
+  await tapRoom(panel, "kitchen");
+  key("keydown", "Delete");
+  await vi.waitFor(() => expect(toasts.at(-1)?.action?.text).toBe("Retry"));
+  await turnedByAnotherClient(connection);
+  await vi.waitFor(() => expect(toasts.at(-1)).toMatchObject({ id: toasts[0].id, duration: 0 }));
 });
 
 test("No floor offers no clear, even with shaped outdoor areas", async () => {

@@ -414,17 +414,18 @@ test("with a newer change after it, an earlier toast's Undo leaves the draft too
   expect(saves(mounted.connection)).toHaveLength(2);
 });
 
-test.each<[string, Polygon[], Polygon | null]>([
-  ["a pushed neighbour changed", [pixelBox(0, 0, 60, 50)], OUTLINE],
-  ["a pushed neighbour went", [], OUTLINE],
-  ["the outline changed", [KITCHEN], pixelBox(0, 100, 100, 210)],
-  ["the outline went", [KITCHEN], null],
-])("a reload where %s drops the draft and sends nothing", async (_name, kitchen, outline) => {
+test.each<[string, Polygon[], Polygon | null, number]>([
+  ["a pushed neighbour changed", [pixelBox(0, 0, 60, 50)], OUTLINE, SITE_BEARING],
+  ["a pushed neighbour went", [], OUTLINE, SITE_BEARING],
+  ["the outline changed", [KITCHEN], pixelBox(0, 100, 100, 210), SITE_BEARING],
+  ["the outline went", [KITCHEN], null, SITE_BEARING],
+  ["the site bearing changed", [KITCHEN], OUTLINE, SITE_BEARING + 5],
+])("a reload where %s drops the draft and sends nothing", async (_name, kitchen, outline, bearing) => {
   let site: object | undefined;
   const mounted = await allPlaced(async ({ type }) => (type === "spatial/site" ? site : undefined));
   await draw(mounted, true);
   mounted.setFeed(kitchen.map(kitchenFeature));
-  site = siteReply({ bearing_deg: SITE_BEARING, outline, frame: FRAME_DATA });
+  site = siteReply({ bearing_deg: bearing, outline, frame: FRAME_DATA });
   await onUpdateOf(mounted.connection)();
   await settle(mounted.panel);
   expectDropped(mounted);

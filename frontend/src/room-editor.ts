@@ -104,6 +104,8 @@ export class RoomEditor {
 
   forgetHistory() {
     this._history.clear();
+    this._closeFailureToast();
+    this._interaction?.discardKeptDrop();
     this._host.requestUpdate();
   }
 
