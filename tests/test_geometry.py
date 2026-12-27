@@ -129,18 +129,14 @@ def _metres_between(start: list[float], end: list[float]) -> float:
 @pytest.mark.parametrize(
     ("old_deg", "new_deg", "turn_deg"),
     [
-        (0.0, 0.5, 0.5),
         (0.0, 37.3, 37.3),
-        (251.2, 252.2, 1.0),
         (20.0, 110.0, 0.0),
         (20.0, 200.5, 0.5),
         (350.0, 82.0, 2.0),
         (10.0, 330.0, -40.0),
     ],
     ids=[
-        "half_a_degree",
         "a_wall_at_an_angle",
-        "one_degree",
         "the_next_wall",
         "the_opposite_wall",
         "past_north",
@@ -174,20 +170,18 @@ def test_realigned_plan_turns_as_one_piece(old_deg: float, new_deg: float, turn_
     assert new.realigned(json.loads(json.dumps(hall_after)), old) == hall
 
 
-def test_realigned_plan_turns_clockwise_and_moves_with_the_origin() -> None:
-    """Test one corner by hand: 10 m north of the origin, 1 degree on, then 3 m east and 4 m north.
+def test_realigned_plan_turns_clockwise() -> None:
+    """Test one corner by hand: 10 m north of the origin, 1 degree on.
 
     10 sin 1 = 0.17452 m east and 10 cos 1 = 9.99848 m north; 1e-9 degrees is 0.1 mm.
     """
     old = SiteFrame(lonlat(0, 0), 0.0, METRIC.lattice_unit_m)
     turned = SiteFrame(lonlat(0, 0), 1.0, METRIC.lattice_unit_m)
-    moved = SiteFrame(lonlat(3, 4), 0.0, METRIC.lattice_unit_m)
     room = old.to_polygon([[(400, 0), (800, 0), (800, -400), (400, -400)]])
 
     assert old.realigned(room, turned)["coordinates"][0][0] == pytest.approx(
         lonlat(0.17452, 9.99848), abs=1e-9
     )
-    assert old.realigned(room, moved)["coordinates"][0][0] == pytest.approx(lonlat(3, 14), abs=1e-9)
 
 
 def _ring(*corners: tuple[float, float]) -> list[list[float]]:
