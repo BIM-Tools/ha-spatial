@@ -358,12 +358,13 @@ class SpatialCoordinator:
     def _realigned(self, site_fields: dict[str, Any]) -> tuple[Site, dict[str, dict[str, Any]]]:
         """Return the site and the stored footprints as a change of site fields leaves them.
 
-        A new frame carries the plan: when the bearing changes, or the change gives
+        Custom. A new frame carries the plan: when the bearing changes, or the change gives
         another origin, every stored footprint and the stored outline keep their
         lattice corners under the new frame (SiteFrame.realigned), so no room
         changes shape or leaves its neighbours. An outline the change writes is
         given under the new frame already and stays as sent. A cleared or defaulted
-        origin moves nothing, as it follows the plan itself.
+        origin moves nothing by itself, though a store without an origin that gets a
+        new outline and bearing in one write is read on the new default origin.
         """
         site_after = self._site_after(site_fields)
         polygons = {area_id: entry["polygon"] for area_id, entry in self.store.areas.items()}
