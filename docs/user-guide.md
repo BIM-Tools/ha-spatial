@@ -103,7 +103,7 @@ Press **New area**, name it and draw it. Or, with every room drawn, drag on empt
 ## Undo, saving and starting again
 
 - A failed save says why, or offers **Retry**.
-- **Undo** and **Redo** work until you leave or reload the page, or the alignment changes. A new area stays in Home Assistant.
+- **Undo** and **Redo** work until you leave or reload the page, or the alignment of a drawn plan changes. A new area stays in Home Assistant.
 - Undo overwrites changes made meanwhile on another device.
 - The three dots menu:
 
