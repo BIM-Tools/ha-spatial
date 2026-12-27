@@ -1484,7 +1484,7 @@ class SpatialPanel extends LitElement {
     const newBearing = fields.bearing_deg;
     this._state.bearing = newBearing;
     this.hass!.connection.sendMessagePromise({ type: "spatial/site/update", ...fields }).then(() => {
-      this._editor?.forgetHistory();
+      if (!fields.origin) this._editor?.forgetHistory();
       saved();
     }, (err) => {
       console.error(err);

@@ -239,6 +239,13 @@ test("Start over removes every footprint and the site's fields in one save, back
   expect(siteSaves(connection)).toEqual([]);
   await vi.waitFor(() => expect(toastMessages()).toEqual(["Started over"]));
   expect(guideText(panel)).toMatch(/^Click your home/);
+  queryRenderedFeatures.mockReturnValue([{ geometry: pixelBox(0, 100, 100, 200) }]);
+  const [lng, lat] = pixelBox(0, 100, 100, 200).coordinates[0][0];
+  handlers.click({ point: { x: 1, y: 2 }, lngLat: { lng, lat } });
+  await settle(panel);
+  handlers.click({ point: { x: 1, y: 2 }, lngLat: { lng, lat } });
+  await vi.waitFor(() => expect(siteSaves(connection)).toHaveLength(1));
+  await settle(panel);
   toasts[0].action!.action();
   await vi.waitFor(() => expect(saves(connection)).toHaveLength(2));
   expect(saves(connection)[1]).toEqual({
