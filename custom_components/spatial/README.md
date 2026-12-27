@@ -148,7 +148,7 @@ Admin-only panel `/spatial`, card `custom:spatial-map-card`, source in [frontend
 | Holes | "A hole must lie inside the outline", "A hole must not lie inside another hole", "Holes must not split the area" |
 | Angle | "A corner must be between 45 and 315 degrees" |
 | Edge | "An edge must be at least one grid step" (10 cm, or 4 in) |
-| Straight corners | Dropped on read; stored as written |
+| Straight corners | Dropped on read; stored as written; dropped when the plan moves |
 | Adjacency | Wall axes, outer and inner rings, coincide on the lattice over at least 0.3 m on a floor both occupy |
 | Without a floor | Site-level rooms are adjacent only to each other |
 | Holes and adjacency | A room filling a hole is adjacent to the room around it |

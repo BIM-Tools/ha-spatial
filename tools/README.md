@@ -32,3 +32,4 @@ A GeoJSON FeatureCollection in WGS84.
 - A feature's floor that neither exists nor is in `floors[]` counts as no floor.
 - Existing areas move to the floor in the file; without one they are taken off their floor.
 - All footprints and the site go in one `spatial/area/update_geometries` call, so footprints are read in the file's frame.
+- With `site`, stored rooms the file does not hold move with the grid.

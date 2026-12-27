@@ -109,7 +109,7 @@ Press **New area**, name it and draw it. Or, with every room drawn, drag on empt
 
 | Entry | Does |
 | --- | --- |
-| Change alignment | Turns the map to another wall you click; the plan turns with it, by at most 45 degrees, and Undo starts empty. Fix a wrong alignment by aligning again |
+| Change alignment | Turns the map to another wall you click; the plan turns with it, by at most 45 degrees. Fix a wrong alignment by aligning again |
 | Clear (floor name) | Removes all rooms on this floor |
 | Start over | Removes all rooms, the outline and the alignment. Areas, floors and home location stay |
 
