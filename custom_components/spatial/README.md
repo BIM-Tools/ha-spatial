@@ -27,7 +27,7 @@ tools: which room holds a point, which rooms are neighbours.
 | Removed origin | The site is read on the default origin |
 | Grid and lattice | 10 cm drawing grid (4 in with the US customary unit system) along the bearing from the origin; lattice a quarter step: 2.5 cm, or 1 in |
 | Plane | One per site, from origin, bearing and the WGS84 radii at the origin's latitude |
-| Stored coordinates | Exactly as written. Every read snaps them to the lattice, derives from those points and returns them; snapping again changes nothing |
+| Stored coordinates | As written, until a new origin or bearing moves the plan. Every read snaps them to the lattice, derives from those points and returns them; snapping again changes nothing |
 | New origin or bearing | The plan moves with the grid in that write: footprints and outline keep their lattice points; a missing bearing is north; a removed origin moves nothing |
 | Turn of the moved plan | At most 45 degrees: whole right angles are taken out |
 | Shapes in the same write | Stored as sent |
