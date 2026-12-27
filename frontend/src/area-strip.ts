@@ -2,51 +2,19 @@
 
 import { mdiCheck, mdiPlus } from "@mdi/js";
 import { LitElement, css, html, nothing } from "lit";
+import { type AreaEntry, BUILDING } from "./areas";
 import { selectedFill, shapeFill } from "./styles";
 
-export interface AreaEntry {
-  area_id: string;
-  name: string;
-  floor_id: string | null;
-}
-
-// Never a registry id.
-export const BUILDING = "#building";
-
 const LONG_PRESS_MS = 500;
-
-/** The floor's areas in Home Assistant's own order, which the user sets in the area settings. */
-export const stripOrder = (areas: AreaEntry[], floorId: string | null): AreaEntry[] =>
-  areas.filter((area) => area.floor_id === floorId);
-
-export const nextActive = (order: AreaEntry[], linkedAreaIds: Set<string>): string | undefined =>
-  order.find((area) => !linkedAreaIds.has(area.area_id))?.area_id;
-
-// Same comparison as Home Assistant's normalize_name (homeassistant/helpers/normalized_name_base_registry.py).
-const normalize = (name: string) => name.toLowerCase().replace(/\s/g, "");
-
-/** The area to draw next: the outline first, as it frames the rooms, then the first area without a footprint; with every area drawn the outline. */
-export const firstToDraw = (order: AreaEntry[], linkedAreaIds: Set<string>): string =>
-  (linkedAreaIds.has(BUILDING) && nextActive(order, linkedAreaIds)) || BUILDING;
-
-export const newAreaName = (existingNames: string[]): string => {
-  const taken = new Set(existingNames.map(normalize));
-  let n = 1;
-  while (taken.has(normalize(`Room ${n}`))) n++;
-  return `Room ${n}`;
-};
 
 class SpatialAreaStrip extends LitElement {
   static properties = {
     order: { attribute: false },
     linked: { attribute: false },
     active: { attribute: false },
-    // The area whose pill is a name field, or "".
     renaming: { attribute: false },
     hovered: { attribute: false },
-    // All floors is a view only: the strip shows the building alone.
     allFloors: { type: Boolean },
-    // Home Assistant's location name; only an admin may rename it.
     buildingName: { attribute: false },
     buildingRenamable: { type: Boolean },
   };
@@ -167,7 +135,6 @@ class SpatialAreaStrip extends LitElement {
       color: var(--primary-text-color);
       cursor: pointer;
     }
-    /* A 44 px target around the small round button. */
     .save::after {
       content: "";
       position: absolute;
@@ -197,8 +164,7 @@ class SpatialAreaStrip extends LitElement {
   declare buildingRenamable: boolean;
 
   private _pressTimer?: ReturnType<typeof setTimeout>;
-  // A long press already renamed; the click that ends it must not select or rename again.
-  private _pressedLong = false;
+  private _didLongPress = false;
 
   constructor() {
     super();
@@ -219,13 +185,12 @@ class SpatialAreaStrip extends LitElement {
     const building = { area_id: BUILDING, name: this.buildingName, floor_id: null };
     return html`${this._pillOrField(building)}<span class="divider"></span>${this.order.map((area) =>
         this._pillOrField(area),
-      )}<button class="pill new" @click=${() => this._fire("area-create")} @keydown=${this._arrows}>
+      )}<button class="pill new" @click=${() => this._fire("area-create")} @keydown=${this._moveFocusByArrow}>
         <ha-svg-icon .path=${mdiPlus}></ha-svg-icon>New area
       </button>`;
   }
 
   updated(changed: Map<string, unknown>) {
-    // On a phone the strip scrolls, and the next area to draw, or a new one, may be out of view.
     if (changed.has("active") || changed.has("renaming")) {
       this.shadowRoot!
         .querySelector('[aria-pressed="true"], .rename')
@@ -255,7 +220,7 @@ class SpatialAreaStrip extends LitElement {
       ?data-hovered=${areaId === this.hovered}
       title=${linked ? nothing : "No shape yet"}
       @click=${() => this._tap(areaId)}
-      @keydown=${this._arrows}
+      @keydown=${this._moveFocusByArrow}
       @mouseenter=${() => this._fire("area-hover", { areaId })}
       @mouseleave=${() => this._fire("area-hover", { areaId: undefined })}
       @pointerdown=${(event: PointerEvent) => this._pressStart(event, areaId)}
@@ -291,28 +256,27 @@ class SpatialAreaStrip extends LitElement {
   }
 
   private _tap(areaId: string) {
-    if (this._pressedLong) {
-      this._pressedLong = false;
+    if (this._didLongPress) {
+      this._didLongPress = false;
       return;
     }
     if (areaId === this.active && this._renamable(areaId)) this._fire("area-rename-start", { areaId });
     else this._fire("area-select", { areaId });
   }
 
-  // A long press renames on a touch screen, where clicking the active pill again is easy to miss.
   private _pressStart(event: PointerEvent, areaId: string) {
     this._pressEnd();
-    this._pressedLong = false;
+    this._didLongPress = false;
     if (event.pointerType !== "touch" || !this._renamable(areaId)) return;
     this._pressTimer = setTimeout(() => {
-      this._pressedLong = true;
+      this._didLongPress = true;
       this._fire("area-rename-start", { areaId });
     }, LONG_PRESS_MS);
   }
 
   private _pressEnd = () => clearTimeout(this._pressTimer);
 
-  private _arrows = (event: KeyboardEvent) => {
+  private _moveFocusByArrow = (event: KeyboardEvent) => {
     if (event.key !== "ArrowLeft" && event.key !== "ArrowRight") return;
     const buttons = [...this.shadowRoot!.querySelectorAll<HTMLButtonElement>("button.pill")];
     const step = (event.key === "ArrowRight") === (getComputedStyle(this).direction !== "rtl") ? 1 : -1;

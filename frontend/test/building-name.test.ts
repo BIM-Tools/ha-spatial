@@ -30,7 +30,6 @@ const OUTLINE: Polygon = {
 
 type Message = Parameters<Reply>[0];
 
-// One floor without rooms, so the outline names itself on the map and the building pill is active.
 const mountHome = (locationName: string, isAdmin = true, overrides: Reply = async () => undefined) => {
   const reply: Reply = async (message) => {
     const overridden = await overrides(message);
@@ -90,6 +89,8 @@ test("an admin renames the building like a room, which renames the location in H
   await showGroundFloor(panel);
   buildingPill(panel).click();
   await settle(panel);
+  buildingPill(panel).click();
+  await settle(panel);
   const field = nameField(panel)!;
   expect(field.value).toBe("Home");
   field.value = "Cottage";
@@ -108,6 +109,8 @@ test("a failed building rename offers Retry", async () => {
   });
   vi.spyOn(console, "error").mockImplementationOnce(() => {});
   await showGroundFloor(panel);
+  buildingPill(panel).click();
+  await settle(panel);
   buildingPill(panel).click();
   await settle(panel);
   nameField(panel)!.value = "Cottage";

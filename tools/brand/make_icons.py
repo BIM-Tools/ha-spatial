@@ -65,11 +65,11 @@ def svg(body: str) -> str:
 
 
 def tile(c: dict[str, str]) -> str:
-    # Unique clip id per theme so two tiles inlined in one page cannot clash.
-    clip = f"tile-{c['ground'][1:]}"
+    clip_id_unique_per_theme = f"tile-{c['ground'][1:]}"
     return svg(
-        f'<defs><clipPath id="{clip}"><rect width="512" height="512" rx="96"/></clipPath></defs>\n'
-        f'<g clip-path="url(#{clip})">\n'
+        f'<defs><clipPath id="{clip_id_unique_per_theme}">'
+        '<rect width="512" height="512" rx="96"/></clipPath></defs>\n'
+        f'<g clip-path="url(#{clip_id_unique_per_theme})">\n'
         f'<rect width="512" height="512" fill="{c["ground"]}"/>\n'
         f"{MAP_GROUND.format(**c)}\n"
         "</g>\n"

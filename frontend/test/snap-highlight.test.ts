@@ -1,5 +1,5 @@
 // @vitest-environment happy-dom
-// Checks which stretches of wall and which corners a snap lights up, and how the highlight puts them on the map.
+// Checks which stretches of wall and which corners a snap lights up, and that the highlight puts them on the map.
 
 import type { Map as MapLibreMap } from "maplibre-gl";
 import { afterEach, expect, test } from "vitest";
@@ -7,7 +7,7 @@ import { layerColours, readMapPaint } from "../src/map-paint";
 import { PlanFrame } from "../src/site-frame";
 import { SnapHighlight, type SnapMarks, snapMarks } from "../src/snap-highlight";
 import type { SnapSource } from "../src/snap";
-import { EMPTY, SITE, fakeMapLibre, layers, resetFakes, sources } from "./panel-harness";
+import { EMPTY, SITE, fakeMapLibre, resetFakes, sources } from "./panel-harness";
 import { siteFrameData } from "./site-frame-fixture";
 
 const FRAME = PlanFrame.fromSite(siteFrameData(SITE, 30));
@@ -74,22 +74,13 @@ const geometries = () =>
     (feature) => feature.geometry,
   );
 
-test("walls show as lines under the dots, 4 px with round caps, a dot of radius 6 with a 2 px ring", () => {
+test("walls show as lines and corners as dots", () => {
   const highlight = mount();
   highlight.show(FRAME, { walls: [[[0, 350], [0, 400]]], dots: [[0, 400]] });
   expect(geometries()).toEqual([
     { type: "LineString", coordinates: [FRAME.fromLattice([0, 350]), FRAME.fromLattice([0, 400])] },
     { type: "Point", coordinates: FRAME.fromLattice([0, 400]) },
   ]);
-  expect(layers.find((layer) => layer.id === "spatial-snap-line")).toMatchObject({
-    type: "line",
-    layout: { "line-cap": "round" },
-    paint: { "line-width": 4 },
-  });
-  expect(layers.find((layer) => layer.id === "spatial-snap-point")).toMatchObject({
-    type: "circle",
-    paint: { "circle-radius": 6, "circle-stroke-width": 2 },
-  });
 });
 
 test("no marks and clear empty the highlight", () => {

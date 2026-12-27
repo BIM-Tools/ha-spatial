@@ -1,7 +1,8 @@
 """Finds a house by its address, for owners whose house is not under Home Assistant's home.
 
 Queries and results are personal data: nothing here logs them, keeps them after the
-request, or puts them in an exception message.
+request, or puts them in an exception message. A search server is judged by the form of its
+host, not by what the name resolves to.
 """
 
 from __future__ import annotations
@@ -20,7 +21,7 @@ from homeassistant.helpers.aiohttp_client import async_get_clientsession
 from homeassistant.util.hass_dict import HassKey
 
 from .const import (
-    ADDRESS_SEARCH_BIAS_DEG,
+    ADDRESS_SEARCH_HALF_BOX_DEG,
     ADDRESS_SEARCH_INTERVAL_S,
     ADDRESS_SEARCH_LIMIT,
     ADDRESS_SEARCH_TIMEOUT_S,
@@ -34,25 +35,16 @@ DATA_ADDRESS_SEARCH: HassKey[AddressSearch] = HassKey(f"{DOMAIN}_address_search"
 
 
 def search_server(options: Mapping[str, Any]) -> str:
-    """Return the server set in a config entry's options, or the public one when none is."""
     server: str = options.get(CONF_ADDRESS_SEARCH_SERVER, DEFAULT_ADDRESS_SEARCH_SERVER)
     return server
 
 
 def is_allowed_search_server(url: str) -> bool:
-    """Return whether a server URL may be used: https anywhere, plain http only on the LAN.
-
-    Custom. A host counts as local when it is a private, loopback or link-local IP address,
-    ends in `.local`, or is a single label such as `nominatim`. Names are judged by their
-    form, not by what they resolve to: a public name that points into the LAN is refused for
-    http, and a single label that a search domain makes public is accepted.
-    """
     if any(character.isspace() for character in url):
         return False
     try:
         parts = urlsplit(url)
-        # Reading the port raises ValueError when it is not a number.
-        _ = parts.port
+        _raises_unless_port_is_numeric = parts.port
     except ValueError:
         return False
     host = parts.hostname
@@ -70,15 +62,10 @@ def is_allowed_search_server(url: str) -> bool:
 
 
 class AddressSearchError(HomeAssistantError):
-    """The search server could not be reached or gave no usable answer."""
+    pass
 
 
 def parse_results(payload: Any) -> list[dict[str, Any]]:
-    """Return the places of a Nominatim jsonv2 answer, skipping entries without a position.
-
-    Each place has `label`, `lat`, `lon` and `bbox` (`[west, south, east, north]`, or
-    null). Nominatim sends numbers as strings and its box as south, north, west, east.
-    """
     if not isinstance(payload, list):
         raise AddressSearchError("The search server gave an unreadable answer")
     places = []
@@ -102,32 +89,28 @@ def parse_results(payload: Any) -> list[dict[str, Any]]:
 
 
 class AddressSearch:
-    """Sends address searches one at a time, at most one per second, as Nominatim asks."""
-
     def __init__(self, hass: HomeAssistant) -> None:
-        """Start without a previous request."""
         self._hass = hass
-        self._lock = Lock()
+        self._one_request_at_a_time = Lock()
         self._last_request: float | None = None
 
     def _params(self, query: str) -> dict[str, str]:
-        """Return the search parameters: the query, the language, and a bias towards home."""
-        # Rounded, so the box centre does not give the home location away.
-        lon = round(self._hass.config.longitude, 1)
-        lat = round(self._hass.config.latitude, 1)
-        bias = ADDRESS_SEARCH_BIAS_DEG
+        coarse_home_lon = round(self._hass.config.longitude, 1)
+        coarse_home_lat = round(self._hass.config.latitude, 1)
+        half = ADDRESS_SEARCH_HALF_BOX_DEG
         return {
             "q": query,
             "format": "jsonv2",
             "limit": str(ADDRESS_SEARCH_LIMIT),
             "accept-language": self._hass.config.language,
-            # Without bounded=1 the box only ranks results near home first.
-            "viewbox": f"{lon - bias},{lat + bias},{lon + bias},{lat - bias}",
+            "viewbox": (
+                f"{coarse_home_lon - half},{coarse_home_lat + half},"
+                f"{coarse_home_lon + half},{coarse_home_lat - half}"
+            ),
         }
 
     async def async_search(self, query: str) -> list[dict[str, Any]]:
-        """Return up to five places for a query, or raise AddressSearchError."""
-        async with self._lock:
+        async with self._one_request_at_a_time:
             if self._last_request is not None:
                 wait = ADDRESS_SEARCH_INTERVAL_S - (monotonic() - self._last_request)
                 if wait > 0:
@@ -138,7 +121,6 @@ class AddressSearch:
                 self._last_request = monotonic()
 
     async def _async_request(self, query: str) -> list[dict[str, Any]]:
-        """Send one request; errors keep their reason but never the query or the URL."""
         session = async_get_clientsession(self._hass)
         entries = self._hass.config_entries.async_entries(DOMAIN)
         server = search_server(entries[0].options if entries else {})
@@ -162,7 +144,6 @@ class AddressSearch:
 
 
 def address_search(hass: HomeAssistant) -> AddressSearch:
-    """Return the one address search of this Home Assistant, so the rate limit holds for all."""
     if DATA_ADDRESS_SEARCH not in hass.data:
         hass.data[DATA_ADDRESS_SEARCH] = AddressSearch(hass)
     return hass.data[DATA_ADDRESS_SEARCH]

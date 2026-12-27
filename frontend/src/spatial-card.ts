@@ -1,10 +1,9 @@
 // Puts the rooms map on dashboards. Home Assistant loads this on every page, so it stays
 // small: the panel bundle, with MapLibre, loads only when a card is created.
 
-// A literal, not an import of room-values: a shared module would make the card, which loads on every page, pull a chunk.
+// Not imported from room-values: a shared module would make this card, loaded on every page, pull a chunk.
 const COLOUR_BY = ["brightness", "temperature"];
 
-/** The panel bundle next to the card, with the same `?v=` as its registration, so both share one module. */
 export const panelUrl = (cardUrl: string): string => {
   const url = new URL("spatial-panel.js", cardUrl);
   url.search = new URL(cardUrl).search;
@@ -23,8 +22,6 @@ class SpatialMapCard extends HTMLElement {
     return {};
   }
 
-  // Only colour_by: the form's selectors cannot say "all" or an unset show_map, so those two stay in YAML.
-  // Home Assistant's form editor keeps keys outside the schema: ha-form merges its change into the old data.
   static getConfigForm() {
     return {
       schema: [
@@ -84,7 +81,6 @@ class SpatialMapCard extends HTMLElement {
     this._panel.hass = hass;
   }
 
-  // Home Assistant sets "panel" in a panel view.
   set layout(layout: string | undefined) {
     this.toggleAttribute("panel-layout", layout === "panel");
   }

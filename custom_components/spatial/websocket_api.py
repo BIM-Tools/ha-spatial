@@ -19,7 +19,7 @@ from .const import (
     ERR_CONFLICT,
     ERR_SEARCH_FAILED,
     EVENT_SPATIAL_UPDATED,
-    SITE_FIELD_NAMES,
+    WRITABLE_SITE_FIELDS,
 )
 from .coordinator import SpatialCoordinator
 from .geometry import validate_polygon
@@ -31,21 +31,14 @@ BEARING_OR_NONE = vol.Any(
 LON_LAT = vol.ExactSequence([cv.longitude, cv.latitude])
 
 
-def _footprint(value: Any) -> dict[str, Any]:
-    """Validate an area polygon and keep the reason in the error message.
-
-    Voluptuous replaces the message of a plain ValueError with "not a valid
-    value". Listed before None in vol.Any, whose error is that of the first
-    validator, so the reason reaches the client.
-    """
+def _polygon_keeping_reason(value: Any) -> dict[str, Any]:
     try:
         return validate_polygon(value)
     except ValueError as err:
         raise vol.Invalid(str(err)) from err
 
 
-def _whole_number(value: Any) -> int:
-    """Return value if it is an int; voluptuous's int also lets True and False through."""
+def _int_but_not_bool(value: Any) -> int:
     if isinstance(value, bool) or not isinstance(value, int):
         raise vol.Invalid("Expected a whole number")
     return value
@@ -53,7 +46,7 @@ def _whole_number(value: Any) -> int:
 
 ROOM_PROPERTIES = vol.All(
     {
-        vol.Optional("floors_up"): vol.All(_whole_number, vol.Range(min=0)),
+        vol.Optional("floors_up"): vol.All(_int_but_not_bool, vol.Range(min=0)),
         vol.Optional("on_facade_override"): vol.Any(None, bool),
     },
     vol.Length(min=1),
@@ -62,13 +55,12 @@ ROOM_PROPERTIES = vol.All(
 SITE_FIELDS = {
     vol.Optional("bearing_deg"): BEARING_OR_NONE,
     vol.Optional("origin"): vol.Any(None, LON_LAT),
-    vol.Optional("outline"): vol.Any(_footprint, None),
+    vol.Optional("outline"): vol.Any(_polygon_keeping_reason, None),
 }
 
 
 @callback
 def async_register_websocket_commands(hass: HomeAssistant) -> None:
-    """Register the websocket commands."""
     websocket_api.async_register_command(hass, ws_geojson)
     websocket_api.async_register_command(hass, ws_query_point)
     websocket_api.async_register_command(hass, ws_adjacent_areas)
@@ -81,7 +73,6 @@ def async_register_websocket_commands(hass: HomeAssistant) -> None:
 
 
 def _coordinator(hass: HomeAssistant) -> SpatialCoordinator:
-    """Return the coordinator of the loaded config entry."""
     if not (entries := hass.config_entries.async_loaded_entries(DOMAIN)):
         raise HomeAssistantError("Spatial is not loaded")
     coordinator: SpatialCoordinator = entries[0].runtime_data
@@ -91,7 +82,6 @@ def _coordinator(hass: HomeAssistant) -> SpatialCoordinator:
 def _area_exists(
     hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any]
 ) -> bool:
-    """Return True if msg["area_id"] exists, else send a not_found error."""
     if ar.async_get(hass).async_get_area(msg["area_id"]) is not None:
         return True
     connection.send_error(msg["id"], websocket_api.ERR_NOT_FOUND, "Area not found")
@@ -109,12 +99,8 @@ def _apply_unless_changed(
     expected_area_revs: dict[str, str | None],
     expected_site_rev: str | None,
 ) -> dict[str, float] | None:
-    """Apply one change and return the m² set, or send an error and return None.
-
-    A conflict is reported before a problem with the geometry, as the client
-    worked on old data. Without expected revs the last writer wins.
-    """
     coordinator = _coordinator(hass)
+    # Before the geometry check: on stale data the client needs the conflict, not a geometry error.
     if changed := coordinator.conflicts(expected_area_revs, expected_site_rev):
         connection.send_error(msg_id, ERR_CONFLICT, f"Changed meanwhile: {', '.join(changed)}")
         return None
@@ -129,7 +115,6 @@ def _room_property_problems(
     polygons: dict[str, dict[str, Any] | None],
     room_properties: dict[str, dict[str, Any]],
 ) -> list[str]:
-    """Return why room properties cannot be set: no footprint, or floors that do not exist."""
     problems = []
     for area_id, fields in sorted(room_properties.items()):
         if area_id in polygons:
@@ -150,7 +135,6 @@ def _room_property_problems(
 def ws_geojson(
     hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any]
 ) -> None:
-    """Return area footprints as a GeoJSON FeatureCollection."""
     connection.send_result(msg["id"], _coordinator(hass).get_geojson(msg.get("floor_id")))
 
 
@@ -166,7 +150,6 @@ def ws_geojson(
 def ws_query_point(
     hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any]
 ) -> None:
-    """Return the area containing a coordinate."""
     area_id = _coordinator(hass).query_point(msg["lon"], msg["lat"], msg.get("floor_id"))
     connection.send_result(msg["id"], {"area_id": area_id})
 
@@ -178,7 +161,6 @@ def ws_query_point(
 def ws_adjacent_areas(
     hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any]
 ) -> None:
-    """Return the areas adjacent to an area."""
     if _area_exists(hass, connection, msg):
         area_ids = _coordinator(hass).adjacent_areas(msg["area_id"])
         connection.send_result(msg["id"], {"area_ids": area_ids})
@@ -187,7 +169,7 @@ def ws_adjacent_areas(
 @websocket_api.websocket_command(
     {
         vol.Required("type"): "spatial/area/update_geometries",
-        vol.Optional("areas", default={}): {str: vol.Any(_footprint, None)},
+        vol.Optional("areas", default={}): {str: vol.Any(_polygon_keeping_reason, None)},
         vol.Optional("properties", default={}): {str: ROOM_PROPERTIES},
         vol.Optional("site"): vol.All(SITE_FIELDS, vol.Length(min=1)),
         vol.Optional("expected_rev"): {str: vol.Any(None, str)},
@@ -199,12 +181,6 @@ def ws_adjacent_areas(
 def ws_update_area_geometries(
     hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any]
 ) -> None:
-    """Set (polygon) or remove (null) footprints, room properties and site fields in one change.
-
-    Everything is checked first: if any area (written or expected) is unknown, any
-    room property cannot be set, or any expected rev differs from the current one,
-    nothing changes. Without expected revs the last writer wins.
-    """
     if not msg["areas"] and not msg["properties"] and "site" not in msg:
         connection.send_error(
             msg["id"], websocket_api.ERR_INVALID_FORMAT, "Give areas, properties and/or site"
@@ -260,7 +236,6 @@ def ws_update_area_geometries(
 def ws_update_floor(
     hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any]
 ) -> None:
-    """Set the elevation and/or height of a floor; null clears one, omitted ones are kept."""
     if fr.async_get(hass).async_get_floor(msg["floor_id"]) is None:
         connection.send_error(msg["id"], websocket_api.ERR_NOT_FOUND, "Floor not found")
         return
@@ -276,10 +251,6 @@ def ws_update_floor(
 def ws_site(
     hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any]
 ) -> None:
-    """Return the site centre, bearing (null until the first Align), origin, outline and rev.
-
-    It also carries `api_version`, so a client learns the contract from its first read.
-    """
     connection.send_result(msg["id"], {**_coordinator(hass).get_site(), "api_version": API_VERSION})
 
 
@@ -295,8 +266,7 @@ def ws_site(
 def ws_update_site(
     hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any]
 ) -> None:
-    """Set the bearing (clockwise from north), grid origin and/or outline; null removes one."""
-    fields: dict[str, Any] = {key: msg[key] for key in SITE_FIELD_NAMES if key in msg}
+    fields: dict[str, Any] = {key: msg[key] for key in WRITABLE_SITE_FIELDS if key in msg}
     if not fields:
         connection.send_error(
             msg["id"], websocket_api.ERR_INVALID_FORMAT, "Give bearing_deg, origin and/or outline"
@@ -321,11 +291,6 @@ def ws_update_site(
 def ws_subscribe(
     hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any]
 ) -> None:
-    """Send an empty event on every change, until `unsubscribe_events`.
-
-    Home Assistant lets non-admin users subscribe only to an allowlist of bus
-    events, so dashboards follow changes through this command instead.
-    """
 
     @callback
     def forward(event: Event) -> None:
@@ -346,11 +311,6 @@ def ws_subscribe(
 async def ws_address_search(
     hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any]
 ) -> None:
-    """Return up to five places for an address, sent to the search server only on this call.
-
-    The length is checked here, not in the schema: Home Assistant logs a schema error
-    with the value, and the query is personal data.
-    """
     query = msg["query"].strip()
     if not 3 <= len(query) <= 200:
         connection.send_error(

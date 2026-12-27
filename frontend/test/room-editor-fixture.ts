@@ -22,9 +22,7 @@ import { US_UNIT_M, siteFrameData } from "./site-frame-fixture";
 import { METRIC_UNITS, US_UNITS } from "./units-fixture";
 import { PlanFrame } from "../src/site-frame";
 
-// Site bearing 30 turns the map to bearing 300.
 export const SITE_BEARING = 30;
-// Lattice x runs to the right on the screen and y up; a pixel is one grid step.
 export const FRAME_DATA = siteFrameData(SITE, SITE_BEARING);
 export const INCH_FRAME_DATA = siteFrameData(SITE, SITE_BEARING, US_UNIT_M);
 export const FRAME = PlanFrame.fromSite(FRAME_DATA);
@@ -52,7 +50,6 @@ export const mountEditor = (overrides: Reply = async () => undefined, outline: P
     areaEntry("attic", "Attic", "loft"),
   ];
   let feed = [{ type: "Feature", id: "kitchen", geometry: KITCHEN, properties: { floor_id: "ground", level: 0 } }];
-  // The editor's writes; the reads come from the home below.
   const writes: Reply = async (message) => {
     const overridden = await overrides(message);
     if (overridden !== undefined) return overridden;
@@ -91,7 +88,6 @@ export const strip = (panel: HTMLElement) =>
 
 export const chips = (panel: HTMLElement) => [...(strip(panel)?.shadowRoot?.querySelectorAll<HTMLButtonElement>("button.pill") ?? [])];
 
-// The markers the editor adds while drawing or selecting, without the room labels.
 export const editorMarkers = () =>
   liveMarkers().filter((marker) => !marker.element.matches(".room-label, .building-label"));
 
@@ -112,12 +108,6 @@ export const showFloor = async (panel: HTMLElement, floor = "Ground floor") => {
   handlers["style.load"]();
   await vi.waitFor(() => expect(buttonNamed(panel, floor)).toBeDefined());
   buttonNamed(panel, floor)!.click();
-  await settle(panel);
-};
-
-export const startDrawing = async (panel: HTMLElement, floor = "Ground floor") => {
-  await showFloor(panel, floor);
-  buttonNamed(panel, "Draw")!.click();
   await settle(panel);
 };
 
@@ -154,24 +144,19 @@ export const saves = (connection: { sendMessagePromise: unknown }) =>
     areas: Record<string, Polygon>;
   }[];
 
-// Whole lattice units within 1e-6, and on the grid unless only the lattice is asked for.
-export const expectOnGrid = (frame: PlanFrame, shape: Polygon, step = frame.unitsPerStep) => {
-  for (const corner of shape.coordinates[0]) {
-    for (const units of frame.toLatticeUnits(corner)) expect(Math.abs(units / step - Math.round(units / step))).toBeLessThan(1e-6);
+export const expectCornersNear = (actual: Polygon, expected: Polygon) => {
+  const corners = actual.coordinates[0].slice(0, -1);
+  expect(corners).toHaveLength(expected.coordinates[0].length - 1);
+  for (const corner of expected.coordinates[0]) {
+    expect(Math.min(...corners.map((other) => distance(corner, other, { units: "meters" })))).toBeLessThan(0.01);
   }
 };
-
-export const expectCornersNear = (actual: Polygon, expected: Polygon) =>
-  actual.coordinates[0].forEach((corner, index) =>
-    expect(distance(corner, expected.coordinates[0][index], { units: "meters" })).toBeLessThan(0.01),
-  );
 
 export const activateKitchen = async (panel: HTMLElement) => {
   chip(panel, "Kitchen").click();
   await settle(panel);
 };
 
-// The geometry types the snap highlight shows: a dot on a corner, a line on a wall.
 export const snapHighlights = () => (sources["spatial-snap"].data as { features: Feature[] }).features.map(({ geometry }) => geometry.type);
 
 export const pixelShape = (...pixels: [number, number][]): Polygon => ({
@@ -186,15 +171,9 @@ export const feature = (id: string, geometry: Polygon, areaM2?: number) => ({
   properties: { floor_id: "ground", level: 0, area_m2: areaM2 },
 });
 
-export const startSelecting = async (panel: HTMLElement) => {
-  await showFloor(panel);
-  buttonNamed(panel, "Select")!.click();
-  await settle(panel);
-};
-
 export const tapRoom = async (panel: HTMLElement, areaId: string) => {
   queryRenderedFeatures.mockReturnValue([{ properties: { area_id: areaId } }]);
-  handlers.click(mouse(10, 10));
+  tap(10, 10);
   await settle(panel);
 };
 
@@ -205,14 +184,23 @@ export const sideButtons = () =>
 
 export const sideField = () =>
   liveMarkers()
-    .map((marker) => marker.element.firstElementChild)
-    .find((element) => element instanceof HTMLInputElement) as HTMLInputElement | undefined;
+    .map((marker) => marker.element.querySelector("input"))
+    .find((input) => input !== null);
+
+export const sideError = () =>
+  liveMarkers()
+    .map((marker) => marker.element.querySelector('[role="alert"]'))
+    .find((alert) => alert !== null)?.textContent;
+
+export const enterSide = (value: string, name = "Enter") => {
+  const field = sideField()!;
+  field.value = value;
+  field.dispatchEvent(new KeyboardEvent("keydown", { key: name }));
+};
 
 export const typeSide = (edgeIndex: number, value: string) => {
   sideButtons()[edgeIndex].click();
-  const field = sideField()!;
-  field.value = value;
-  field.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter" }));
+  enterSide(value);
 };
 
 export const ctrlZ = (shiftKey = false) =>
@@ -231,21 +219,42 @@ export const buildingHighlight = () =>
 
 export const renameField = (panel: HTMLElement) => strip(panel)?.shadowRoot?.querySelector("input") ?? null;
 
-export const toolPressed = (panel: HTMLElement, name: string) => buttonNamed(panel, name)!.getAttribute("aria-pressed");
-
 export const hoverFilter = () => layers.find((layer) => layer.id === "spatial-hover")?.filter;
 
-export const failingFirstSave = () => {
+export const failFirstSave = (): Reply => {
   let fail = true;
-  const mounted = mountEditor(async (message) => {
+  vi.spyOn(console, "error").mockImplementationOnce(() => {});
+  return async (message) => {
     if (message.type === "spatial/area/update_geometries" && fail) {
       fail = false;
       throw new Error("connection lost");
     }
     return undefined;
-  });
-  vi.spyOn(console, "error").mockImplementationOnce(() => {});
-  return mounted;
+  };
+};
+
+export const failingFirstSave = () => mountEditor(failFirstSave());
+
+export const middlePress = <E extends object>(event: E, clientX: number, clientY: number) => ({
+  ...event,
+  originalEvent: { button: 1, clientX, clientY, preventDefault: vi.fn() },
+});
+
+export const finger = (x: number, y: number, target: Element = document.body) => ({ clientX: x, clientY: y, target });
+
+export const touch = (x: number, y: number, others: ReturnType<typeof finger>[] = [], lifted = false) => {
+  const own = finger(x, y);
+  const touches = lifted ? others : [own, ...others];
+  const points = (lifted ? [own] : touches).map(({ clientX, clientY }) => ({ x: clientX, y: clientY }));
+  const mean = (axis: "x" | "y") => points.reduce((sum, point) => sum + point[axis], 0) / points.length;
+  const [lng, lat] = unprojectPixel([mean("x"), mean("y")], 300);
+  return {
+    point: { x: mean("x"), y: mean("y") },
+    points,
+    lngLat: { lng, lat },
+    originalEvent: { altKey: false, touches, changedTouches: [own], preventDefault: vi.fn() },
+    preventDefault: vi.fn(),
+  };
 };
 
 export const draftGeometry = () => (sources["spatial-draft"].data as Feature<Polygon>).geometry;

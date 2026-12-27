@@ -22,7 +22,6 @@ from .common import FRAME, call, lonlat, rect, set_frame, setup_entry
 
 @pytest.fixture(autouse=True)
 async def setup_integration(hass: HomeAssistant) -> MockConfigEntry:
-    """Set up Spatial with two areas."""
     areas = ar.async_get(hass)
     areas.async_create("Kitchen")
     areas.async_create("Garden")
@@ -32,10 +31,6 @@ async def setup_integration(hass: HomeAssistant) -> MockConfigEntry:
 async def test_site_defaults_to_home_location(
     hass: HomeAssistant, hass_ws_client: WebSocketGenerator
 ) -> None:
-    """Test without footprints the site is the home location, with no direction until Align.
-
-    The result also names the websocket contract, version 1.
-    """
     client = await hass_ws_client(hass)
     msg = await call(client, type="spatial/site")
     assert msg["result"] == {
@@ -53,7 +48,6 @@ async def test_site_defaults_to_home_location(
 async def test_site_centre_is_the_middle_of_all_footprints_else_the_outline(
     hass: HomeAssistant, hass_ws_client: WebSocketGenerator
 ) -> None:
-    """Test the centre is the middle of the outline's bounds until footprints decide it."""
     client = await hass_ws_client(hass)
     await set_frame(hass, hass_ws_client)
     await call(client, type="spatial/site/update", outline=rect(0, 0, 10, 8))
@@ -66,7 +60,7 @@ async def test_site_centre_is_the_middle_of_all_footprints_else_the_outline(
     assert msg["success"], msg
 
     msg = await call(client, type="spatial/site")
-    lon, lat = lonlat(10, -1.5)  # x from 0 to 20, y from -6 to 3
+    lon, lat = lonlat(10, -1.5)
     assert msg["result"]["lon"] == pytest.approx(lon, abs=1e-9)
     assert msg["result"]["lat"] == pytest.approx(lat, abs=1e-9)
 
@@ -74,7 +68,6 @@ async def test_site_centre_is_the_middle_of_all_footprints_else_the_outline(
 async def test_site_centre_follows_footprint_edits(
     hass: HomeAssistant, hass_ws_client: WebSocketGenerator
 ) -> None:
-    """Test the centre moves when a footprint changes or is removed."""
     client = await hass_ws_client(hass)
     await set_frame(hass, hass_ws_client)
     await call(client, type="spatial/area/update_geometries", areas={"kitchen": rect(0, 0, 4, 3)})
@@ -94,7 +87,6 @@ async def test_site_centre_follows_footprint_edits(
 async def test_site_survives_a_reload(
     hass: HomeAssistant, hass_ws_client: WebSocketGenerator, setup_integration: MockConfigEntry
 ) -> None:
-    """Test bearing, origin and outline survive a reload; without footprints the origin is home."""
     client = await hass_ws_client(hass)
     msg = await call(client, type="spatial/site/update", bearing_deg=12.5)
     assert msg["success"], msg
@@ -156,7 +148,6 @@ async def test_site_survives_a_reload(
 async def test_update_site_validates(
     hass: HomeAssistant, hass_ws_client: WebSocketGenerator, fields: dict[str, Any]
 ) -> None:
-    """Test invalid input is rejected, including the removed lon and lat."""
     client = await hass_ws_client(hass)
     msg = await call(client, type="spatial/site/update", **fields)
     assert msg["error"]["code"] == "invalid_format"
@@ -165,7 +156,6 @@ async def test_update_site_validates(
 async def test_update_site_requires_admin(
     hass: HomeAssistant, hass_ws_client: WebSocketGenerator, hass_admin_user: MockUser
 ) -> None:
-    """Test non-admin users cannot set the bearing but can read the site."""
     hass_admin_user.groups = []
     client = await hass_ws_client(hass)
     msg = await call(client, type="spatial/site/update", bearing_deg=10.0)
@@ -192,10 +182,6 @@ async def test_legacy_stored_site_loads(
     legacy_site: dict[str, float | None] | None,
     bearing_deg: float | None,
 ) -> None:
-    """Test stored data loads: no bearing means not aligned, a stored 0 stays a direction.
-
-    Every site gets an origin, here the home location as there is nothing drawn.
-    """
     hass_storage[DOMAIN] = {
         "version": 1,
         "key": DOMAIN,
@@ -224,7 +210,6 @@ async def test_legacy_footprint_is_measured_from_its_own_corner(
     hass_storage: dict[str, Any],
     setup_integration: MockConfigEntry,
 ) -> None:
-    """Test a footprint stored before origins existed is measured from its first corner."""
     hass_storage[DOMAIN] = {
         "version": 1,
         "key": DOMAIN,
@@ -260,7 +245,6 @@ async def test_site_field_cleared_with_null(
     kept: str,
     kept_value: Any,
 ) -> None:
-    """Test null removes one site field and leaves the others alone."""
     client = await hass_ws_client(hass)
     await set_frame(hass, hass_ws_client)
     await call(client, type="spatial/site/update", bearing_deg=30.0, outline=rect(0, 0, 10, 8))
@@ -276,7 +260,6 @@ async def test_site_field_cleared_with_null(
 async def test_site_update_with_current_rev_writes(
     hass: HomeAssistant, hass_ws_client: WebSocketGenerator
 ) -> None:
-    """Test a write based on the current site rev succeeds."""
     client = await hass_ws_client(hass)
     rev = (await call(client, type="spatial/site"))["result"]["rev"]
     msg = await call(client, type="spatial/site/update", origin=lonlat(0, 0), expected_rev=rev)
@@ -289,7 +272,6 @@ async def test_site_update_with_current_rev_writes(
 async def test_site_update_with_stale_rev_changes_nothing(
     hass: HomeAssistant, hass_ws_client: WebSocketGenerator
 ) -> None:
-    """Test a write based on an old site rev returns conflict and fires no event."""
     client = await hass_ws_client(hass)
     await call(client, type="spatial/site/update", bearing_deg=30.0)
     before = (await call(client, type="spatial/site"))["result"]
@@ -311,7 +293,6 @@ async def test_site_update_with_stale_rev_changes_nothing(
 
 
 def _to_lattice(frame: dict[str, Any], position: list[float]) -> tuple[float, float]:
-    """Apply a published frame to a [lon, lat] position with plain arithmetic."""
     a, b = frame["to_lattice"][0]
     c, d = frame["to_lattice"][1]
     dlon, dlat = position[0] - frame["origin"][0], position[1] - frame["origin"][1]
@@ -321,7 +302,6 @@ def _to_lattice(frame: dict[str, Any], position: list[float]) -> tuple[float, fl
 async def test_site_publishes_a_frame_that_maps_stored_corners_to_lattice_units(
     hass: HomeAssistant, hass_ws_client: WebSocketGenerator
 ) -> None:
-    """Test every corner read back is a whole number of lattice units in the published frame."""
     client = await hass_ws_client(hass)
     await call(client, type="spatial/site/update", origin=FRAME["origin"], bearing_deg=30.0)
     await call(client, type="spatial/area/update_geometries", areas={"kitchen": rect(0, 0, 4, 3)})
@@ -340,7 +320,6 @@ async def test_site_publishes_a_frame_that_maps_stored_corners_to_lattice_units(
 async def test_the_published_frame_measures_like_vincenty(
     hass: HomeAssistant, hass_ws_client: WebSocketGenerator
 ) -> None:
-    """Test a 4 m edge measures the same in lattice units times unit_m as by Vincenty."""
     client = await hass_ws_client(hass)
     await call(client, type="spatial/site/update", origin=FRAME["origin"], bearing_deg=30.0)
     await call(client, type="spatial/area/update_geometries", areas={"kitchen": rect(0, 0, 4, 3)})
@@ -357,7 +336,6 @@ async def test_the_published_frame_measures_like_vincenty(
 async def test_a_fresh_site_publishes_home_and_north(
     hass: HomeAssistant, hass_ws_client: WebSocketGenerator
 ) -> None:
-    """Test without writes the frame is at home, facing north, on the metric lattice."""
     client = await hass_ws_client(hass)
     frame = (await call(client, type="spatial/site"))["result"]["frame"]
     assert frame["origin"] == [hass.config.longitude, hass.config.latitude]
@@ -369,7 +347,6 @@ async def test_a_fresh_site_publishes_home_and_north(
 async def test_the_published_lattice_follows_the_unit_system_read_live(
     hass: HomeAssistant, hass_ws_client: WebSocketGenerator
 ) -> None:
-    """Test switching to US customary on a live client moves the lattice to inches."""
     client = await hass_ws_client(hass)
     metric = (await call(client, type="spatial/site"))["result"]["frame"]
     hass.config.units = US_CUSTOMARY_SYSTEM

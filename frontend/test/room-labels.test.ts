@@ -11,7 +11,6 @@ import { RoomLabels, labelSpace, labelStep } from "../src/room-labels";
 
 afterEach(resetFakes);
 
-// A room as a box in screen pixels, from the top-left to the bottom-right corner.
 const pixelRoom = (areaId: string, [x1, y1]: [number, number], [x2, y2]: [number, number], areaM2 = 12.34): Feature<Polygon> => ({
   type: "Feature",
   id: areaId,
@@ -110,8 +109,7 @@ test("the outline is labelled Building only while the floor has no rooms", () =>
 });
 
 test("an L-shaped room's label sits in its widest part, not on its centroid", () => {
-  // A wide bar along the top and a narrow leg down the left; the centroid falls outside both.
-  const rings: [number, number][][] = [
+  const lShapeWithCentroidOutside: [number, number][][] = [
     [
       [0, 0],
       [300, 0],
@@ -122,14 +120,13 @@ test("an L-shaped room's label sits in its widest part, not on its centroid", ()
       [0, 0],
     ],
   ];
-  const { at, width } = labelSpace(rings);
+  const { at, width } = labelSpace(lShapeWithCentroidOutside);
   expect(at[1]).toBeCloseTo(40, -1);
   expect(width).toBeGreaterThanOrEqual(78);
-  expect(labelStep(rings, at, true)).toBe("size");
+  expect(labelStep(lShapeWithCentroidOutside, at, true)).toBe("size");
 });
 
 test("a room turned on screen gets only the step whose space fits inside it", () => {
-  // A 100 px square turned 45 degrees: its full width and height at the centre, but not its corners.
   const diamond: [number, number][][] = [
     [
       [0, 50],
@@ -160,7 +157,6 @@ test("a second-line text replaces the m², is marked live, and goes before the n
   expect(labelOf("living")?.querySelector(".size")?.classList.contains("live")).toBe(true);
 });
 
-// A tiny room pointed at, tapped or active names itself in a chip that the one placement rule puts above it.
 const chipOf = (areaId: string) => labelOf(areaId)?.querySelector<HTMLElement>(".chip");
 
 test.each([
@@ -173,7 +169,6 @@ test.each([
   expect(chipOf("shaft")?.textContent).toBe(chip ? "Shaft" : undefined);
   if (chip) {
     expect(labelOf("shaft")?.querySelector("ha-icon")).toBeNull();
-    // Above the room's box: the chip's centre is higher than the box's centre.
     expect(Number(chipOf("shaft")?.style.getPropertyValue("--chip-y").replace("px", ""))).toBeLessThan(0);
   }
 });

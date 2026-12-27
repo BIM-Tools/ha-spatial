@@ -1,17 +1,15 @@
 // Checks where the chips and names around a shape go on screen: outside its sides, apart, off a small shape, and on screen while drawn.
 import { expect, test } from "vitest";
-import { type ScreenBox, type Size, isSmall, placeLabels, screenShape, viewportOf } from "../src/draft-labels";
-import type { Pixel } from "../src/edge-drag";
+import { isSmall, placeChips, placeLabels } from "../src/draft-labels";
+import { type Pixel, type ScreenBox, type Size, screenShape, viewportOf } from "../src/screen";
 
 type Corners = [number, number][];
 
-// The sides of a ring of screen corners, as the draft gives them.
 const sidesOf = (corners: Corners) =>
   corners.map(([x, y], index) => {
     const [nextX, nextY] = corners[(index + 1) % corners.length];
     return { midpoint: { x: (x + nextX) / 2, y: (y + nextY) / 2 }, edge: { x: nextX - x, y: nextY - y } };
   });
-// Every label is 50 x 22 px: 8 px clear of its edge puts a side label 19 px off a long side and 33 px off a short one.
 const LABEL = { width: 50, height: 22 };
 const up: Pixel = { x: 0, y: -19 };
 const down: Pixel = { x: 0, y: 19 };
@@ -19,13 +17,11 @@ const left: Pixel = { x: -33, y: 0 };
 const right: Pixel = { x: 33, y: 0 };
 const centred: Pixel = { x: 0, y: 0 };
 const RECTANGLE: Corners = [[0, 0], [200, 0], [200, 100], [0, 100]];
-// A side control centred on the left edge of RECTANGLE, as on a resized draft.
 const chipAt = (x: number): ScreenBox => ({ centre: { x, y: 50 }, size: { width: 60, height: 22 } });
 
 const VIEW: Size = { width: 400, height: 300 };
 const NAME = { width: 50, height: 22 };
 const box = (left: number, top: number, right: number, bottom: number): Corners => [[left, top], [right, top], [right, bottom], [left, bottom]];
-// A 100 x 50 px box is small: its chips are 19 px below the bottom side, 33 px right of the right side, 44 px above the box for a name.
 const SMALL = box(100, 100, 200, 150);
 const none = undefined;
 const boxOf = (corners: Corners): Size => {
@@ -76,9 +72,8 @@ test.each<[string, Case]>([
   const areaLabel = { centre: { x: Math.min(...xs) + size.width / 2, y: Math.min(...ys) + size.height / 2 }, size: LABEL };
   const drawn = withSides ? sidesOf(corners) : [];
   const places = placeLabels({ sides: drawn, sideSizes: drawn.map(() => LABEL), box: size, area: areaLabel, controls, name: withName ? NAME : undefined, viewport, drawing });
-  // Adding 0 turns a -0 from a sign flip into 0, which toEqual tells apart.
-  const plain = (offset: Pixel | undefined) => offset && { x: offset.x + 0, y: offset.y + 0 };
-  expect({ sides: places.sides.map(plain), area: plain(places.area), name: plain(places.name) }).toEqual({ sides, area, name });
+  const withoutNegativeZero = (offset: Pixel | undefined) => offset && { x: offset.x + 0, y: offset.y + 0 };
+  expect({ sides: places.sides.map(withoutNegativeZero), area: withoutNegativeZero(places.area), name: withoutNegativeZero(places.name) }).toEqual({ sides, area, name });
 });
 
 test("a label that would overlap an earlier one is hidden", () => {
@@ -97,15 +92,14 @@ test("a side under 48 px on screen gets no label", () => {
   expect(places.sides.map((offset) => offset !== undefined)).toEqual([true, true, true, false, true]);
 });
 
-// A thin triangle whose three sides all run more up and down than across: no side counts as horizontal.
-const THIN: Corners = [[0, 0], [10, 100], [20, 40]];
+const STEEP_SIDED_TRIANGLE: Corners = [[0, 0], [10, 100], [20, 40]];
 
 test.each([
   ["small", false],
   ["drawn", true],
 ])("a %s shape with no side across the screen places no width chip and does not throw", (_, drawing) => {
-  const drawn = sidesOf(THIN);
-  const places = placeLabels({ sides: drawn, sideSizes: drawn.map(() => LABEL), box: boxOf(THIN), area: { centre: { x: 10, y: 50 }, size: LABEL }, drawing, viewport: VIEW });
+  const drawn = sidesOf(STEEP_SIDED_TRIANGLE);
+  const places = placeLabels({ sides: drawn, sideSizes: drawn.map(() => LABEL), box: boxOf(STEEP_SIDED_TRIANGLE), area: { centre: { x: 10, y: 50 }, size: LABEL }, drawing, viewport: VIEW });
   expect(places.sides.filter((offset) => offset !== undefined)).toHaveLength(1);
 });
 
@@ -132,4 +126,21 @@ test.each<[number, number, Size | undefined]>([
   [300, 200, { width: 300, height: 200 }],
 ])("a container of %i x %i px gives the viewport %j", (clientWidth, clientHeight, expected) => {
   expect(viewportOf({ clientWidth, clientHeight } as HTMLElement)).toEqual(expected);
+});
+
+test("chips move off the lengths, the area, each other and the edge of the screen", () => {
+  const corners = box(100, 100, 300, 200);
+  const { sides, box: size, centre } = screenShape(corners.map(([x, y]) => ({ x, y })));
+  const area = { centre, size: LABEL };
+  const wanted = [area, area, { centre: { x: 390, y: 290 }, size: { width: 120, height: 22 } }];
+  const { taken } = placeLabels({ sides, sideSizes: sides.map(() => LABEL), box: size, area, viewport: VIEW });
+  const offsets = placeChips(wanted, taken, VIEW);
+  const boxes = [area, ...wanted.map((chip, index) => ({ ...chip, centre: { x: chip.centre.x + offsets[index].x, y: chip.centre.y + offsets[index].y } }))];
+  for (const [index, one] of boxes.entries()) {
+    for (const other of boxes.slice(index + 1)) {
+      expect(Math.abs(one.centre.x - other.centre.x) >= (one.size.width + other.size.width) / 2 || Math.abs(one.centre.y - other.centre.y) >= 22).toBe(true);
+    }
+    expect(one.centre.x + one.size.width / 2).toBeLessThanOrEqual(VIEW.width);
+    expect(one.centre.y + one.size.height / 2).toBeLessThanOrEqual(VIEW.height);
+  }
 });

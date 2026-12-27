@@ -1,7 +1,8 @@
 // @vitest-environment happy-dom
 // Checks the area strip's ordering helpers and how a user picks, renames and adds areas with its pills.
 import { afterEach, expect, test, vi } from "vitest";
-import { BUILDING, firstToDraw, nextActive, newAreaName, stripOrder, type AreaEntry } from "../src/area-strip";
+import "../src/area-strip";
+import { BUILDING, firstToDraw, newAreaName, stripOrder, type AreaEntry } from "../src/areas";
 
 const area = (area_id: string, name: string, floor_id: string | null = "f1"): AreaEntry => ({
   area_id,
@@ -14,27 +15,19 @@ afterEach(() => {
   vi.useRealTimers();
 });
 
-test("stripOrder keeps Home Assistant's order of the floor's areas", () => {
-  const areas = [area("kitchen", "Kitchen"), area("attic", "Attic"), area("bath", "Bath")];
-  expect(stripOrder(areas, "f1").map((a) => a.area_id)).toEqual(["kitchen", "attic", "bath"]);
-});
-
 test("stripOrder keeps only the floor's areas, and no-floor areas for null", () => {
   const areas = [area("up", "Up", "f2"), area("loose", "Loose", null), area("down", "Down")];
   expect(stripOrder(areas, "f1").map((a) => a.area_id)).toEqual(["down"]);
   expect(stripOrder(areas, null).map((a) => a.area_id)).toEqual(["loose"]);
 });
 
-test("nextActive is the first area without a footprint, and nothing once all have one", () => {
-  const order = [area("a", "A"), area("b", "B")];
-  expect(nextActive(order, new Set(["a"]))).toBe("b");
-  expect(nextActive(order, new Set(["a", "b"]))).toBeUndefined();
-});
-
-test.each<[string, string[], string]>([
-  ["without an outline the outline", ["a"], BUILDING],
+test.each<[string, string[], string | undefined]>([
+  ["on a first visit, with nothing drawn, the outline", [], BUILDING],
+  ["with shapes but no outline the first area without a footprint", ["a"], "b"],
+  ["with shapes elsewhere but none on the floor, the floor's first area", ["z"], "a"],
+  ["with shapes but no outline, every area drawn, nothing", ["a", "b"], undefined],
   ["with an outline the first area without a footprint", [BUILDING, "a"], "b"],
-  ["with every area drawn the outline", [BUILDING, "a", "b"], BUILDING],
+  ["with an outline and every area drawn, nothing", [BUILDING, "a", "b"], undefined],
 ])("firstToDraw is %s", (_name, linked, expected) => {
   expect(firstToDraw([area("a", "A"), area("b", "B")], new Set(linked))).toBe(expected);
 });

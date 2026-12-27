@@ -11,7 +11,6 @@ import { METRIC_UNITS } from "./units-fixture";
 export const mapCreated = vi.fn();
 export const setBearing = vi.fn();
 export const easeTo = vi.fn();
-// A screen for the camera maths; happy-dom lays nothing out.
 Object.defineProperty(document.body, "clientWidth", { value: 390, configurable: true });
 Object.defineProperty(document.body, "clientHeight", { value: 800, configurable: true });
 
@@ -22,13 +21,10 @@ export const zoomIn = vi.fn();
 export const zoomOut = vi.fn();
 export const setStyle = vi.fn();
 export const queryRenderedFeatures = vi.fn((): object[] => []);
-// Whether a flight lands at once; a test that holds it fires `moveend` itself.
 export const camera = { lands: true };
-// Whether the map's style has loaded; MapLibre's getStyle() is undefined until then.
 export const styleState = { loaded: true };
 export let handlers: Record<string, (event?: object) => void> = {};
 export let sources: Record<string, { data: unknown }> = {};
-// The MapLibre feature state of the areas source, by feature id.
 export let featureStates: Record<string, { value?: number }> = {};
 export let layers: {
   id: string;
@@ -38,10 +34,9 @@ export let layers: {
   layout?: Record<string, unknown>;
   paint?: Record<string, unknown>;
 }[] = [];
+export let images = new Map<string, { data: Uint8Array }>();
 export let mapBearingNow = 0;
-// MapLibre's default vertical field of view, until the panel sets another.
 export let mapFieldOfViewNow = 36.87;
-// The canvas of the latest map, whose style carries the cursor.
 export let mapCanvas = document.createElement("canvas");
 
 export interface FakeMarker {
@@ -69,11 +64,9 @@ export let dragPan = handler();
 export let dragRotate = handler();
 export let touchZoomRotate = handler();
 
-// Pixels the view has moved since the map was created.
 export let panned = { x: 0, y: 0 };
 export const panMap = (x: number, y: number) => (panned = { x: panned.x + x, y: panned.y + y });
 
-// Before a pan the site centre is at pixel (0, 0); 0.1 m per pixel, screen up at the map bearing.
 export const METRES_PER_PIXEL = 0.1;
 export const SITE: [number, number] = [5, 52];
 export const unprojectPixel = ([x, y]: [number, number], screenUp = mapBearingNow): [number, number] => {
@@ -87,8 +80,6 @@ export const projectLngLat = ({ lng, lat }: { lng: number; lat: number }) => {
   return { x: pixels * Math.sin(turn) - panned.x, y: -pixels * Math.cos(turn) - panned.y };
 };
 
-// MapLibre tells each rendered feature the tile it came from; here that is the zoom 14 tile of the
-// feature's first position, unless the test names one.
 const TILE_ZOOM = 14;
 const withTile = (feature: object) => {
   const geometry = (feature as { geometry?: { coordinates: unknown } }).geometry;
@@ -100,8 +91,6 @@ const withTile = (feature: object) => {
   return { ...feature, _z: TILE_ZOOM, _x: x, _y: y };
 };
 
-// MapLibre hands every listener the same event, whose preventDefault the later listeners read; a
-// test's own preventDefault spy is still called.
 const mapEvent = (event?: object) => {
   if (!event) return event;
   const own = (event as { preventDefault?: () => void }).preventDefault;
@@ -116,7 +105,6 @@ const mapEvent = (event?: object) => {
   return shared;
 };
 
-// MapLibre needs WebGL; the panel's own behaviour does not.
 export const fakeMapLibre = {
   setWorkerUrl: vi.fn(),
   Marker: class implements FakeMarker {
@@ -132,6 +120,10 @@ export const fakeMapLibre = {
       this.lngLat = lngLat;
       return this;
     }
+    getLngLat() {
+      const [lng, lat] = this.lngLat!;
+      return { lng, lat };
+    }
     getElement() {
       return this.element;
     }
@@ -140,9 +132,11 @@ export const fakeMapLibre = {
       return this;
     }
     addTo() {
+      document.body.append(this.element);
       return this;
     }
     remove() {
+      this.element.remove();
       this.removed = true;
       return this;
     }
@@ -159,6 +153,7 @@ export const fakeMapLibre = {
       sources = {};
       featureStates = {};
       layers = [];
+      images = new Map();
       mapBearingNow = options.bearing ?? 0;
       mapFieldOfViewNow = 36.87;
     }
@@ -200,6 +195,15 @@ export const fakeMapLibre = {
     getSource(id: string) {
       const source = sources[id];
       return source && { setData: (data: unknown) => (source.data = data) };
+    }
+    addImage(id: string, image: { data: Uint8Array }) {
+      images.set(id, image);
+    }
+    hasImage(id: string) {
+      return images.has(id);
+    }
+    updateImage(id: string, image: { data: Uint8Array }) {
+      images.set(id, image);
     }
     addLayer(layer: (typeof layers)[number]) {
       layers.push(layer);
@@ -272,6 +276,7 @@ export const fakeMapLibre = {
     setVerticalFieldOfView(fov: number) {
       mapFieldOfViewNow = fov;
     }
+    panBy() {}
     zoomIn() {
       zoomIn();
     }
@@ -293,7 +298,6 @@ export const fakeMapLibre = {
 
 export const EMPTY = { type: "FeatureCollection", features: [] };
 
-/** A `spatial/geojson` reply with these room features. */
 export const rooms = (...features: object[]) => ({ type: "FeatureCollection", features });
 
 export interface SiteFields {
@@ -302,25 +306,20 @@ export interface SiteFields {
   frame?: SiteFrameData;
 }
 
-/** A `spatial/site` reply at the site centre; its frame has its origin there and follows the bearing (null faces north). */
 export const siteReply = (fields: SiteFields = {}) => {
   const bearing = fields.bearing_deg === undefined ? 0 : fields.bearing_deg;
   return { lon: 5, lat: 52, origin: null, outline: null, frame: siteFrameData(SITE, bearing ?? 0), ...fields, bearing_deg: bearing };
 };
 
-/** A floor registry entry. */
 export const floorEntry = (floor_id: string, name: string, level: number | null = 0) => ({ floor_id, name, level });
 
-/** An area registry entry. */
 export const areaEntry = (area_id: string, name: string, floor_id: string | null) => ({ area_id, name, floor_id });
 
 export type Reply = (message: { type: string; [key: string]: unknown }) => Promise<unknown>;
 
-// A fixed value, or one read again on every message, for a test that changes it between updates.
 type Live<T> = T | (() => T);
 const now = <T>(value: Live<T>): T => (typeof value === "function" ? (value as () => T)() : value);
 
-/** What Home Assistant and Spatial hold; each part has a default, so a test names only what it is about. */
 export interface Home {
   site?: Live<SiteFields>;
   geojson?: Live<object>;
@@ -328,7 +327,6 @@ export interface Home {
   areas?: Live<object[]>;
 }
 
-/** Answers the panel's reads and writes from `home`. */
 export const homeReply =
   ({ site = {}, geojson = EMPTY, floors = [], areas = [] }: Home = {}): Reply =>
   async ({ type }) => {
@@ -342,19 +340,13 @@ export const homeReply =
   };
 
 export interface Mount extends Home {
-  /** Answers first; a reply of undefined leaves the message to the home. */
   reply?: Reply;
-  /** `hass.floors`: Home Assistant's floor names. */
   hassFloors?: Record<string, { name: string }>;
   card?: boolean;
-  /** The card's fixed floor option. */
   floor?: string;
-  /** The card's show_map option. */
   showMap?: boolean;
   units?: HassUnits;
-  /** Home Assistant's home location; at the site centre unless a test says otherwise. */
   homeLocation?: { latitude?: number; longitude?: number };
-  /** Home Assistant's dark theme; light unless a test says otherwise. */
   dark?: boolean;
 }
 
@@ -437,18 +429,15 @@ vi.stubGlobal(
   vi.fn(async () => ({ json: async () => ({ sprite: [], glyphs: "/g", layers: [] }) })),
 );
 
-// Every button in the panel, its floating controls and the area strip, through their shadow roots.
 export const buttonsIn = (root: ParentNode): HTMLButtonElement[] =>
   [...root.querySelectorAll("*")].flatMap((element) => [
     ...(element instanceof HTMLButtonElement ? [element] : []),
     ...(element.shadowRoot ? buttonsIn(element.shadowRoot) : []),
   ]);
 
-/** A button by its aria-label, else by its text. */
 export const buttonNamed = (panel: HTMLElement, name: string) =>
   buttonsIn(panel.shadowRoot!).find((button) => (button.getAttribute("aria-label") ?? button.textContent?.trim()) === name);
 
-/** The header's icon button with this label; Home Assistant's `ha-icon-button` is not defined here, so it is clicked as a plain element. */
 export const headerButton = (panel: HTMLElement, label: string) =>
   [
     ...panel.shadowRoot!.querySelector("spatial-panel-header")!.shadowRoot!.querySelectorAll<HTMLElement & { label?: string }>(
@@ -456,7 +445,6 @@ export const headerButton = (panel: HTMLElement, label: string) =>
     ),
   ].find((button) => button.label === label);
 
-/** Opens the header's More options menu and chooses an entry. */
 export const chooseFromMenu = async (panel: HTMLElement, entry: string) => {
   headerButton(panel, "More options")!.click();
   await settle(panel);
@@ -469,15 +457,10 @@ export const floorButtonNames =(panel: HTMLElement) =>
     (button) => button.textContent?.trim(),
   );
 
-/** The guide's lines and buttons, one space apart; "" without a guide. */
 export const guideText = (panel: HTMLElement) =>
   [...(panel.shadowRoot?.querySelector(".guide")?.querySelectorAll(".text, .detail, button") ?? [])]
     .map((part) => part.textContent?.trim())
     .join(" ");
-
-/** The text of each part of an element's shadow root, one space apart. */
-export const partsText = (element: Element) =>
-  [...(element.shadowRoot?.children ?? [])].map((part) => part.textContent?.trim()).join(" ");
 
 export interface ToastDetail {
   message: string;
@@ -487,7 +470,6 @@ export interface ToastDetail {
   id?: string;
 }
 
-/** Every toast the panel asked Home Assistant to show, in order. */
 export const toasts: ToastDetail[] = [];
 window.addEventListener("hass-notification", (event) => toasts.push((event as CustomEvent<ToastDetail>).detail));
 
@@ -495,8 +477,6 @@ export const toastMessages = () => toasts.map((toast) => toast.message);
 
 type Updating = Element & { updateComplete?: Promise<boolean> };
 
-/** Waits for the panel and the elements it renders to finish rendering. */
-/** Resolves after the next animation frame, once what the panel read in that frame is shown. */
 export const nextFrame = () => new Promise<number>((resolve) => requestAnimationFrame(resolve));
 
 export const settle = async (panel: HTMLElement) => {

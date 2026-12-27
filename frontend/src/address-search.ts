@@ -5,12 +5,10 @@ import { LitElement, css, html, nothing } from "lit";
 import { type Place, QUERY_MAX, canSearch, placeLines } from "./address";
 import { floatingSurface, selectedFill } from "./styles";
 
-/** What the card shows under the field: nothing yet, the places found, or why there are none. */
 type Outcome = { places: Place[] } | { failed: true } | undefined;
 
 class SpatialAddressSearch extends LitElement {
   static properties = {
-    // Sends one search; the card never searches while typing.
     search: { attribute: false },
     _query: { state: true },
     _busy: { state: true },
@@ -120,7 +118,6 @@ class SpatialAddressSearch extends LitElement {
       box-shadow: 0 0 0 1px var(--divider-color);
       font-weight: var(--ha-font-weight-medium, 500);
     }
-    /* The one lit button: a tinted fill and a primary ring, so it does not rely on colour alone. */
     .lit {
       background: ${selectedFill};
       box-shadow: 0 0 0 1.5px var(--primary-color);
@@ -177,7 +174,6 @@ class SpatialAddressSearch extends LitElement {
       color: var(--secondary-text-color);
       font-size: var(--ha-font-size-s);
     }
-    /* Touch screens get 44 px targets; a mouse keeps the compact 40 px of the other floating controls. */
     @media (pointer: coarse) {
       input,
       .action,
@@ -198,8 +194,7 @@ class SpatialAddressSearch extends LitElement {
   declare _query: string;
   declare _busy: boolean;
   declare _outcome: Outcome;
-  // The query of the outcome on screen, which Retry sends again.
-  private _searched = "";
+  private _queryToRetry = "";
 
   constructor() {
     super();
@@ -263,7 +258,7 @@ class SpatialAddressSearch extends LitElement {
     if ("failed" in outcome) {
       return html`<div class="problem" role="alert">
         <p>Address search isn't available right now.</p>
-        <button class="action lit" ?disabled=${this._busy} @click=${() => this._search(this._searched)}>Retry</button>
+        <button class="action lit" ?disabled=${this._busy} @click=${() => this._search(this._queryToRetry)}>Retry</button>
         <p class="secondary">You can also pan the map to your home.</p>
       </div>`;
     }
@@ -282,11 +277,10 @@ class SpatialAddressSearch extends LitElement {
     </ul>`;
   }
 
-  // The query stays in this card only: it is never logged or stored.
   private async _search(query: string) {
     if (this._busy || !canSearch(query)) return;
     this._busy = true;
-    this._searched = query;
+    this._queryToRetry = query;
     try {
       this._outcome = { places: await this.search(query.trim()) };
     } catch {
@@ -310,7 +304,6 @@ class SpatialAddressSearch extends LitElement {
     }
   };
 
-  // Arrow keys walk the results; up from the first goes back to the field.
   private _listKey = (event: KeyboardEvent) => {
     const places = [...this.renderRoot.querySelectorAll<HTMLButtonElement>(".place")];
     const at = places.indexOf(event.target as HTMLButtonElement);

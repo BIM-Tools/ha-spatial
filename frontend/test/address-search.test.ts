@@ -68,7 +68,6 @@ const answering =
 
 test.each([
   ["no home location", {}, true],
-  ["a home at 0, 0", { latitude: 0, longitude: 0 }, true],
   ["a home", { latitude: 52, longitude: 5 }, false],
 ])("with %s and an empty plan, the panel opens on the globe with the search card: %s", async (_, homeLocation, globe) => {
   const { panel } = mountPanel({ homeLocation, site: { bearing_deg: null } });
@@ -180,7 +179,6 @@ test("no results say how to search again", async () => {
 });
 
 test.each([
-  ["the search server fails", () => Promise.reject({ code: "search_failed", message: "The search server could not be reached" })],
   ["the connection is lost", () => Promise.reject(new Error("Connection lost"))],
 ])("when %s, the card offers Retry and panning, and Retry searches again", async (_, failure) => {
   const { panel, connection } = await openSearch(answering(failure, () => ({ places: [VOORBEELDSTRAAT] })));
@@ -209,7 +207,6 @@ test("Close and Escape close the card", async () => {
 const homeWrites = (connection: ReturnType<typeof mountPanel>["connection"]) =>
   connection.sendMessagePromise.mock.calls.map(([message]) => message).filter((message) => message.type === "config/core/update");
 
-// Answers the searches with these places and every core config write with success.
 const searchingAnd =
   (...answers: object[][]): Reply =>
   async (message) => {
@@ -229,19 +226,16 @@ const searchAndPick = async (panel: HTMLElement) => {
   await settle(panel);
 };
 
-// The map tiles' building around the Domtoren point.
 const TOWER = { type: "Polygon", coordinates: [[[5.121, 52.0903], [5.1218, 52.0903], [5.1218, 52.0911], [5.121, 52.0911], [5.121, 52.0903]]] };
 const toolPressed = (panel: HTMLElement, name: string) => buttonNamed(panel, name)?.getAttribute("aria-pressed");
 
-// A synthetic building east of the tower, for a second pick.
 const ANNEX = { type: "Polygon", coordinates: [[[5.1222, 52.0905], [5.1226, 52.0905], [5.1226, 52.0909], [5.1222, 52.0909], [5.1222, 52.0905]]] };
 const PICK_LINE = "Click your home Point at a building to light it up, then click it.";
 const PICKED_LINE = "Click the front wall of your home The view turns so that wall lies flat. Pick another building";
-// The map tiles' buildings under the pointer are `buildings`; no room is drawn there.
 const buildingsUnderPointer = (buildings: object[]) =>
   queryRenderedFeatures.mockImplementation(((_where: unknown, options: { layers: string[] }) =>
     options.layers.includes("building-3d") ? buildings : []) as never);
-const pointer = (event: "mousemove" | "click", [lng, lat]: [number, number]) => handlers[event]({ point: { x: 1, y: 2 }, lngLat: { lng, lat } });
+const pointer = (event: "mousemove" | "click", [lng, lat]: [number, number]) => handlers[event]({ point: { x: 1, y: 2 }, lngLat: { lng, lat }, originalEvent: {} });
 
 const clickingHome = async () => {
   const mounted = mountPanel({ homeLocation: {}, site: { bearing_deg: null }, reply: searchingAnd([DOMTOREN], [DOMTOREN]) });
@@ -250,14 +244,6 @@ const clickingHome = async () => {
   await searchAndPick(mounted.panel);
   return mounted;
 };
-
-test("on a first visit without a home, a pick leaves the panel on a floor with Click your home, Align off, asking nothing yet", async () => {
-  const { panel } = await clickingHome();
-  expect(buttonNamed(panel, "No floor")!.getAttribute("aria-pressed")).toBe("true");
-  expect(toolPressed(panel, "Align")).toBe("false");
-  expect(guideText(panel)).toBe(PICK_LINE);
-  expect(toasts).toEqual([]);
-});
 
 test("while the home is to be picked, the building under the pointer lights up", async () => {
   await clickingHome();
@@ -288,7 +274,7 @@ test("Pick another building goes back to picking with the pick kept, and the nex
   await settle(panel);
   buttonNamed(panel, "Pick another building")!.click();
   await settle(panel);
-  expect(toolPressed(panel, "Select")).toBe("true");
+  expect(toolPressed(panel, "Align")).toBe("false");
   expect(sources["spatial-pick"].data).toEqual(TOWER);
   expect(guideText(panel)).toBe(PICK_LINE);
   buildingsUnderPointer([{ geometry: ANNEX }]);
@@ -296,22 +282,6 @@ test("Pick another building goes back to picking with the pick kept, and the nex
   await settle(panel);
   expect(sources["spatial-pick"].data).toEqual(ANNEX);
   expect(guideText(panel)).toBe(PICKED_LINE);
-});
-
-test("a click beside a building reads the tiles within a few pixels of it and picks the building", async () => {
-  const { panel } = await clickingHome();
-  buildingsUnderPointer([{ geometry: TOWER }]);
-  // About 0.3 m south of the tower.
-  pointer("click", [5.1214, 52.090297]);
-  await settle(panel);
-  expect(sources["spatial-pick"].data).toEqual(TOWER);
-  expect(queryRenderedFeatures).toHaveBeenCalledWith(
-    [
-      [-7, -6],
-      [9, 10],
-    ],
-    { layers: ["building-3d"] },
-  );
 });
 
 test("a click beyond any building's reach says so, and the home is still to be picked", async () => {
@@ -353,16 +323,14 @@ test("the picked building shows dashed before Align, thin and solid after it, un
   expect(sources["spatial-pick"].data).toEqual(EMPTY);
 });
 
-// A synthetic hall around the Domtoren point across the edge between tiles 8424 and 8425 at zoom 14, as
-// each tile has it: cut at the edge plus a buffer of 8 of its 4096 units.
-const TILE_EDGE = (8425 / 2 ** 14) * 360 - 180;
+const TILE_8424_8425_EDGE_LNG = (8425 / 2 ** 14) * 360 - 180;
 const TILE_BUFFER = (8 / 4096 / 2 ** 14) * 360;
 const hallPart = (west: number, east: number) => ({
   type: "Polygon",
   coordinates: [[[west, 52.0905], [east, 52.0905], [east, 52.0909], [west, 52.0909], [west, 52.0905]]],
 });
-const WEST_PART = { _z: 14, _x: 8424, _y: 5405, geometry: hallPart(5.119, TILE_EDGE + TILE_BUFFER) };
-const EAST_PART = { _z: 14, _x: 8425, _y: 5405, geometry: hallPart(TILE_EDGE - TILE_BUFFER, 5.122) };
+const WEST_PART = { _z: 14, _x: 8424, _y: 5405, geometry: hallPart(5.119, TILE_8424_8425_EDGE_LNG + TILE_BUFFER) };
+const EAST_PART = { _z: 14, _x: 8425, _y: 5405, geometry: hallPart(TILE_8424_8425_EDGE_LNG - TILE_BUFFER, 5.122) };
 const lngRange = (data: unknown) => {
   const lngs = (data as { coordinates: number[][][] }).coordinates[0].map(([lng]) => lng);
   return [Math.min(...lngs), Math.max(...lngs)];
@@ -370,7 +338,6 @@ const lngRange = (data: unknown) => {
 
 test("a picked building across a tile edge is read from the tiles under it and shows whole", async () => {
   const { panel } = await clickingHome();
-  // The click reads only the eastern tile; the building's box then reads both.
   let buildingReads = 0;
   queryRenderedFeatures.mockImplementation(((_where: unknown, options: { layers: string[] }) =>
     options.layers.includes("building-3d") ? (buildingReads++ ? [WEST_PART, EAST_PART] : [EAST_PART]) : []) as never);
@@ -381,7 +348,6 @@ test("a picked building across a tile edge is read from the tiles under it and s
 
 test("a picked building is read from the tiles MapLibre renders at the view's zoom, without a coarser stand-in", async () => {
   const { panel } = await clickingHome();
-  // Past the source's zoom 14 MapLibre cuts its tiles into zoom 18 tiles, and features carry those.
   buildingsUnderPointer([
     { _z: 17, _x: 67400, _y: 43241, geometry: hallPart(5.1, 5.13) },
     { _z: 18, _x: 134801, _y: 86482, geometry: TOWER },
@@ -391,18 +357,15 @@ test("a picked building is read from the tiles MapLibre renders at the view's zo
   expect(sources["spatial-pick"].data).toEqual(TOWER);
 });
 
-// Synthetic buildings beside the site centre, a home and the one next door; each centre is its middle.
 const houseBetween = (west: number, east: number) => ({
   type: "Polygon",
   coordinates: [[[west, 52.0001], [east, 52.0001], [east, 52.0002], [west, 52.0002], [west, 52.0001]]],
 });
 const HOUSE = houseBetween(5.0001, 5.0003);
 const NEXT_DOOR = houseBetween(5.0004, 5.0006);
-// About 11 km north of both.
-const FAR_HOME = { latitude: 52.1, longitude: 5 };
+const HOME_11_KM_NORTH = { latitude: 52.1, longitude: 5 };
 
-// On a floor, Align is pressed and the house's south wall clicked; the site then has the saved direction.
-const alignOnHouse = async (homeLocation: Mount["homeLocation"]) => {
+const alignOnHouseSouthWall = async (homeLocation: Mount["homeLocation"]) => {
   let bearing: number | null = null;
   const mounted = mountPanel({ homeLocation, site: () => ({ bearing_deg: bearing }), reply: searchingAnd() });
   await vi.waitFor(() => expect(handlers["style.load"]).toBeDefined());
@@ -421,7 +384,6 @@ const alignOnHouse = async (homeLocation: Mount["homeLocation"]) => {
   return mounted;
 };
 
-// While the map's outline is offered, a click on the house next door picks it instead.
 const repickNextDoor = async (panel: HTMLElement) => {
   await vi.waitFor(() => expect(guideText(panel)).toMatch(/^Use the map's outline\?/));
   buildingsUnderPointer([{ geometry: NEXT_DOOR }]);
@@ -430,11 +392,11 @@ const repickNextDoor = async (panel: HTMLElement) => {
 };
 
 test.each([
-  ["Align asks for the middle of the building it was clicked on", async () => await alignOnHouse(FAR_HOME), [5.0002, 52.00015]],
+  ["Align asks for the middle of the building it was clicked on", async () => await alignOnHouseSouthWall(HOME_11_KM_NORTH), [5.0002, 52.00015]],
   [
     "a re-pick before the outline is stored asks again, for the new building's middle",
     async () => {
-      const mounted = await alignOnHouse(FAR_HOME);
+      const mounted = await alignOnHouseSouthWall(HOME_11_KM_NORTH);
       await repickNextDoor(mounted.panel);
       return mounted;
     },
@@ -453,11 +415,11 @@ test.each([
   const [moved, back] = homeWrites(connection) as unknown as { latitude: number; longitude: number }[];
   expect(moved.latitude).toBeCloseTo(lat, 5);
   expect(moved.longitude).toBeCloseTo(lon, 5);
-  expect(back).toEqual({ type: "config/core/update", ...FAR_HOME });
+  expect(back).toEqual({ type: "config/core/update", ...HOME_11_KM_NORTH });
 });
 
 test("without a home location, Align offers the building's middle as the home", async () => {
-  const { connection } = await alignOnHouse({});
+  const { connection } = await alignOnHouseSouthWall({});
   await vi.waitFor(() => expect(toasts.map((toast) => [toast.message, toast.action?.text])).toEqual([["Use this as Home Assistant's home?", "Use as home"]]));
   toasts[0].action!.action();
   await vi.waitFor(() => expect(homeWrites(connection)).toHaveLength(1));

@@ -1,4 +1,5 @@
 // All floors at a glance: an exploded stack of each floor's rooms over the building outline and the camera that frames it, worked out without a map so both can be tested.
+// Custom: MapLibre cannot raise a line or fit its camera to raised geometry.
 
 import type { Feature, FeatureCollection, Polygon, Position } from "geojson";
 import { css } from "lit";
@@ -6,51 +7,30 @@ import { Marker, type Map as MapLibreMap } from "maplibre-gl";
 import { byLevel, mapBearing } from "./map-view";
 import type { PlanFrame } from "./site-frame";
 
-/** A point in the site frame, in metres: x along the site bearing, y to its left, z up. */
 export type StackPoint = [number, number, number];
 
-/** From one floor to the next: a little more than a storey, so each floor shows between the ones above and below it. */
 export const FLOOR_SPACING_M = 3.2;
-// The outline, the rooms' fill and their edges rise above their floor and each other by a share of
-// a screen pixel, so the depth test never has to choose between two equal heights, while no side
-// face grows to a visible band at any zoom.
 const OUTLINE_RAISE_PX = 0.3;
 const ROOM_FILL_RAISE_PX = 0.6;
 const ROOM_EDGE_RAISE_PX = 0.9;
-/** On-screen widths of the outline and of the rooms' edges, in pixels. */
 export const OUTLINE_PX = 1.5;
 export const ROOM_EDGE_PX = 1.2;
 
-/** The default view: 45 degrees off the front facade, which runs down to the right, and 35 degrees above the horizon. */
 export const VIEW_TURN_DEG = -45;
 export const VIEW_PITCH_DEG = 55;
-/**
- * The card's vertical field of view, in degrees: so narrow that the camera stands far off and every
- * floor shows at nearly one scale, like an axonometric drawing. MapLibre's near plane stays at a
- * fiftieth of the map's height, so the depth buffer's step grows with the square of the distance:
- * at 2 degrees it passes the raises above a slab and rooms break up in stripes, at 6 it stays under
- * them on a card up to about 1200 pixels high. The scale then changes by about a tenth from the
- * front of the stack to its back, where MapLibre's default of about 37 degrees nearly doubles it.
- */
+// MapLibre's fixed near plane loses depth precision with distance: at 2 degrees the rooms break up in stripes.
 export const CARD_FIELD_OF_VIEW_DEG = 6;
-/** Room around the stack, as a share of its size on screen. */
 export const FIT_MARGIN = 0.15;
 
-// MapLibre's tile size and earth radius, which set its scale.
-const TILE_SIZE = 512;
+const MAPLIBRE_TILE_SIZE_PX = 512;
 const EARTH_RADIUS_M = 6371008.8;
 const RADIANS = Math.PI / 180;
 
-/** The floors a room lies on: those it occupies, else its own floor; `null` is No floor. */
 const floorsOf = (room: Feature): (string | null)[] => {
   const occupied = room.properties?.floor_ids;
   return Array.isArray(occupied) && occupied.length ? occupied : [room.properties?.floor_id ?? null];
 };
 
-/**
- * The floors in the stack, lowest first: every floor a room lies on or reaches into, by level.
- * No floor is not one of them; its rooms lie on the ground. `undrawn` floors have no rooms but keep their place.
- */
 export const stackFloors = (
   rooms: Feature[],
   levelOf: (floorId: string) => number | null,
@@ -64,10 +44,8 @@ export const stackFloors = (
     .map((floor) => floor.floor_id);
 };
 
-/** The height of the floor at this place in the stack, in metres; the lowest floor lies on the ground. */
 export const floorBase = (index: number): number => index * FLOOR_SPACING_M;
 
-/** A floor in the stack, for its label: its floor, how many rooms lie on it, and the corners drawn on it. */
 export interface StackFloor {
   floorId: string;
   rooms: number;
@@ -75,10 +53,8 @@ export interface StackFloor {
 }
 
 export interface FloorStack {
-  /** The outline, rooms and their edges as `kind` with `base_m` and `top_m`, for MapLibre's fill-extrusion. */
   features: FeatureCollection<Polygon>;
   floors: StackFloor[];
-  /** Every corner of the outline and rooms, for framing the stack. */
   corners: StackPoint[];
 }
 
@@ -90,15 +66,9 @@ const toMetres = (frame: PlanFrame, position: Position): [number, number] => {
 const fromMetres = (frame: PlanFrame, [x, y]: [number, number]): Position =>
   frame.fromLattice([x / frame.unitM, y / frame.unitM]);
 
-/** The width in metres that shows as `pixels` at MapLibre's zoom and this latitude. */
 export const metresForPixels = (pixels: number, zoom: number, latitude: number): number =>
   pixels / pixelsPerMetre(zoom, latitude);
 
-/**
- * Custom: one thin rectangle `widthM` wide along every edge of the rings, a little longer than the
- * edge, so the edges meet at the corners. MapLibre cannot raise a line, so an edge on a raised floor
- * is drawn as a low extrusion.
- */
 export const edgeStrips = (polygon: Polygon, frame: PlanFrame, widthM: number): Polygon[] =>
   polygon.coordinates.flatMap((ring) =>
     ring.slice(1).flatMap((end, index) => {
@@ -119,12 +89,6 @@ export const edgeStrips = (polygon: Polygon, frame: PlanFrame, widthM: number): 
     }),
   );
 
-/**
- * The stack: each room as a fill with its edge on every floor in `floors` it occupies, and the
- * building outline as a line on the ground, under the lowest floor's rooms. Rooms on No floor lie on
- * the ground too. `pixelM` is the size of a screen pixel in metres, which keeps the edges thin lines
- * and every raise above a floor below a pixel.
- */
 export const floorStack = (
   rooms: Feature<Polygon>[],
   outline: Polygon | undefined,
@@ -138,7 +102,6 @@ export const floorStack = (
   const add = (kind: string, geometry: Polygon, base: number, top: number) =>
     features.push({ type: "Feature", geometry, properties: { kind, base_m: base, top_m: top } });
   const addCorners = (geometry: Polygon, floorId: string | null, z: number) => {
-    // GeoJSON allows an empty polygon, without rings.
     for (const position of geometry.coordinates[0] ?? []) {
       const corner: StackPoint = [...toMetres(frame, position), z];
       corners.push(corner);
@@ -160,7 +123,6 @@ export const floorStack = (
       addCorners(room.geometry, floorId, base);
     }
   }
-  // An undrawn floor is labelled at the outline, at the height it would have; the first floor has it already, at 0.
   floors.forEach((floorId, index) => {
     if (outline && index > 0 && !rooms.some((room) => floorsOf(room).includes(floorId))) addCorners(outline, floorId, floorBase(index));
   });
@@ -172,7 +134,6 @@ export const floorStack = (
   return { features: { type: "FeatureCollection", features }, floors: floorsWithCorners, corners };
 };
 
-/** A camera on the stack: its centre on the ground in the site frame, MapLibre's zoom and pitch, and its turn from the frame's x-axis. */
 export interface StackCamera {
   centre: [number, number];
   zoom: number;
@@ -180,7 +141,6 @@ export interface StackCamera {
   pitchDeg: number;
 }
 
-/** The map on screen: its size in pixels, MapLibre's vertical field of view and the latitude that sets the scale. */
 export interface StackScreen {
   width: number;
   height: number;
@@ -195,20 +155,12 @@ export interface Padding {
   left: number;
 }
 
-/** The turn of a MapLibre bearing from the frame's x-axis, which lies to the right at turn 0. */
 export const turnFromFrame = (mapBearingDeg: number, frameBearingDeg: number): number =>
   mapBearingDeg - mapBearing(frameBearingDeg);
 
-/** Screen pixels per metre at MapLibre's zoom and this latitude, in Web Mercator. */
 export const pixelsPerMetre = (zoom: number, latitude: number): number =>
-  (TILE_SIZE * 2 ** zoom) / (2 * Math.PI * EARTH_RADIUS_M * Math.cos(latitude * RADIANS));
+  (MAPLIBRE_TILE_SIZE_PX * 2 ** zoom) / (2 * Math.PI * EARTH_RADIUS_M * Math.cos(latitude * RADIANS));
 
-/**
- * Custom: the screen pixel of a point in the site frame, or undefined behind the camera. MapLibre's
- * perspective camera without padding: the centre on the ground is the middle of the screen, and the
- * camera stands back from it by half the screen height over the tangent of half the field of view.
- * Exact to Web Mercator's scale change over the stack, which is negligible at building size.
- */
 export const projectPoint = (
   [x, y, z]: StackPoint,
   { centre, zoom, turnDeg, pitchDeg }: StackCamera,
@@ -229,11 +181,6 @@ export const projectPoint = (
 
 const FIT_STEPS = 24;
 
-/**
- * Custom: the centre and zoom that fit every point inside the screen less its padding, with
- * FIT_MARGIN to spare, at this turn and pitch. Perspective has no closed form, so it moves and
- * zooms a few times until the points settle in the middle of the free space.
- */
 export const fitStack = (
   points: StackPoint[],
   turnDeg: number,
@@ -242,7 +189,6 @@ export const fitStack = (
   padding: Padding,
 ): { centre: [number, number]; zoom: number } | undefined => {
   if (!points.length) return undefined;
-  // Never fit into less than half the screen, however much the controls take.
   const freeWidth = Math.max(screen.width - padding.left - padding.right, screen.width / 2);
   const freeHeight = Math.max(screen.height - padding.top - padding.bottom, screen.height / 2);
   const target = [
@@ -278,7 +224,6 @@ export const fitStack = (
   return { centre, zoom };
 };
 
-/** Where a floor's label starts: just right of the rightmost corner drawn on that floor, on screen. */
 export const labelAnchor = (
   corners: StackPoint[],
   camera: StackCamera,
@@ -293,20 +238,16 @@ export const labelAnchor = (
 
 export type LabelSide = "left" | "right";
 
-/** Labels go left of the stack when less than this many pixels are free on its right and the left has more room: about the width of a floor's name and room count. */
 export const LABEL_SIDE_FREE_PX = 120;
 
 export const labelSide = (freeRightPx: number, freeLeftPx: number): LabelSide =>
   freeRightPx < LABEL_SIDE_FREE_PX && freeLeftPx > freeRightPx ? "left" : "right";
 
-/** The lines of a floor's label: an undrawn floor has no rooms to count, and is dashed. */
 export const floorLabel = (name: string, rooms: number): { name: string; count?: string; dashed: boolean } =>
   rooms ? { name, count: roomCount(rooms), dashed: false } : { name: `${name} \u00b7 not drawn`, dashed: true };
 
-/** The second line of a floor's label. */
 export const roomCount = (rooms: number): string => (rooms === 1 ? "1 room" : `${rooms} rooms`);
 
-/** The label elements; the panel adds them to its styles. */
 export const floorLabelStyles = css`
   .floor-label {
     display: flex;
@@ -331,7 +272,6 @@ export const floorLabelStyles = css`
   }
 `;
 
-/** The camera of a map, in the terms of `projectPoint`. */
 const cameraOf = (map: MapLibreMap, frame: PlanFrame): { camera: StackCamera; screen: StackScreen } => {
   const { lng, lat } = map.getCenter();
   const container = map.getContainer();
@@ -346,7 +286,6 @@ const cameraOf = (map: MapLibreMap, frame: PlanFrame): { camera: StackCamera; sc
   };
 };
 
-/** Names each floor in the stack with its Home Assistant floor, right of its rooms, placed again on every camera move. */
 export class FloorLabels {
   private _floors: { floor: StackFloor; element: HTMLElement; marker: Marker; side: LabelSide }[] = [];
   private _frame?: PlanFrame;
@@ -362,12 +301,11 @@ export class FloorLabels {
     this.show([], undefined, () => "");
   }
 
-  // A Marker's anchor cannot change, so a label that changes side gets a new Marker; "left" puts the label right of its point.
+  // A Marker's anchor cannot change after creation, so a new side needs a new Marker.
   private _marker(element: HTMLElement, side: LabelSide) {
     return new Marker({ element, anchor: side === "right" ? "left" : "right" }).setLngLat([0, 0]).addTo(this._map);
   }
 
-  /** The floors to name, none outside All, in the frame they were built in. */
   show(floors: StackFloor[], frame: PlanFrame | undefined, floorName: (floorId: string) => string) {
     for (const { marker } of this._floors) marker.remove();
     this._frame = frame;
@@ -383,7 +321,6 @@ export class FloorLabels {
     this.update();
   }
 
-  /** The widest label in pixels, which the stack leaves room for on its right. */
   get width(): number {
     return Math.max(0, ...this._floors.map(({ element }) => element.offsetWidth));
   }
@@ -401,7 +338,6 @@ export class FloorLabels {
     this._floors.forEach((entry, index) => {
       const anchor = side === "right" ? anchors[index] : labelAnchor(entry.floor.corners, camera, screen, side);
       entry.element.hidden = !anchor;
-      // Left of the stack the label ends at the leftmost corner.
       if (entry.side !== side) {
         entry.marker.remove();
         Object.assign(entry, { marker: this._marker(entry.element, side), side });
@@ -411,7 +347,6 @@ export class FloorLabels {
   };
 }
 
-/** The camera that shows the whole stack from the front corner, as MapLibre's camera options; undefined without a stack. */
 export const stackView = (
   stack: FloorStack,
   frame: PlanFrame,

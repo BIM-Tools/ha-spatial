@@ -4,7 +4,6 @@ import { mdiLayers } from "@mdi/js";
 import { LitElement, css, html, nothing } from "lit";
 import { phoneBar, pillButtons } from "./styles";
 
-// A floor_id, null for areas without a floor, or "all".
 export type Floor = string | null | "all";
 
 export interface FloorChoice {
@@ -16,7 +15,6 @@ class SpatialFloorSelector extends LitElement {
   static properties = {
     choices: { attribute: false },
     selected: { attribute: false },
-    // A scrolling chip row under the header on a phone, instead of a floating segmented control.
     chips: { type: Boolean, reflect: true },
   };
 
@@ -55,7 +53,6 @@ class SpatialFloorSelector extends LitElement {
       :host([chips]) button[aria-pressed="true"] {
         border-color: var(--primary-color);
       }
-      /* A 32 px chip still takes a 44 px tap; the row is 52 px high. */
       :host([chips]) button::after {
         content: "";
         position: absolute;
@@ -81,7 +78,6 @@ class SpatialFloorSelector extends LitElement {
     this.setAttribute("aria-label", "Floor");
   }
 
-  // The selected floor stays enabled, so keyboard focus does not jump away from it.
   render() {
     return this.choices.map(
       ({ floor, name }) => html`
