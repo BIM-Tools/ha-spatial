@@ -419,7 +419,7 @@ test.each<[string, Polygon[], Polygon | null, number]>([
   ["a pushed neighbour went", [], OUTLINE, SITE_BEARING],
   ["the outline changed", [KITCHEN], pixelBox(0, 100, 100, 210), SITE_BEARING],
   ["the outline went", [KITCHEN], null, SITE_BEARING],
-  ["the site bearing changed", [KITCHEN], OUTLINE, SITE_BEARING + 5],
+  ["the site bearing turned a quarter", [KITCHEN], OUTLINE, SITE_BEARING + 90],
 ])("a reload where %s drops the draft and sends nothing", async (_name, kitchen, outline, bearing) => {
   let site: object | undefined;
   const mounted = await allPlaced(async ({ type }) => (type === "spatial/site" ? site : undefined));

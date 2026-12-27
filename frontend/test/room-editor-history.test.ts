@@ -159,10 +159,10 @@ test("the clear toast's Undo does nothing once another change came after the cle
   expect(saves(connection)).toHaveLength(2);
 });
 
-const turnedByAnotherClient = async (connection: ReturnType<typeof mountEditor>["connection"]) => {
+const turnedByAnotherClient = async (connection: ReturnType<typeof mountEditor>["connection"], outline: typeof OUTLINE | null = OUTLINE) => {
   const read = connection.sendMessagePromise.getMockImplementation()!;
   connection.sendMessagePromise.mockImplementation(async (message) =>
-    message.type === "spatial/site" ? siteReply({ bearing_deg: SITE_BEARING + 5, outline: OUTLINE }) : read(message),
+    message.type === "spatial/site" ? siteReply({ bearing_deg: SITE_BEARING + 5, outline }) : read(message),
   );
   await onUpdateOf(connection)();
 };
@@ -192,12 +192,11 @@ test.each([
 });
 
 test("a new site bearing closes the Retry of a failed save", async () => {
-  const { panel, connection } = mountEditor(failFirstSave());
+  const { panel, connection } = mountEditor(failFirstSave(), null);
   await showFloor(panel);
-  await tapRoom(panel, "kitchen");
-  key("keydown", "Delete");
+  drag([100, 0], [140, 30]);
   await vi.waitFor(() => expect(toasts.at(-1)?.action?.text).toBe("Retry"));
-  await turnedByAnotherClient(connection);
+  await turnedByAnotherClient(connection, null);
   await vi.waitFor(() => expect(toasts.at(-1)).toMatchObject({ id: toasts[0].id, duration: 0 }));
 });
 
