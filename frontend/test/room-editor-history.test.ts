@@ -9,6 +9,8 @@ import {
   guideText,
   handlers,
   headerButton,
+  onUpdateOf,
+  queryRenderedFeatures,
   settle,
   sources,
   resetFakes,
@@ -203,6 +205,37 @@ test("the clear toast's Undo does nothing once another change came after the cle
   expect(saves(connection)).toHaveLength(2);
 });
 
+test.each([
+  [
+    "this panel's Align",
+    async ({ panel }: ReturnType<typeof mountTwoFloors>) => {
+      queryRenderedFeatures.mockReturnValue([{ geometry: pixelBox(0, 100, 100, 200) }]);
+      await chooseFromMenu(panel, "Change alignment");
+      const [lng, lat] = pixelBox(0, 100, 100, 200).coordinates[0][0];
+      handlers.click({ point: { x: 1, y: 2 }, lngLat: { lng, lat } });
+    },
+  ],
+  [
+    "another client",
+    async ({ connection }: ReturnType<typeof mountTwoFloors>) => {
+      // The panel holds SITE_BEARING; the next site read answers with another one.
+      const read = connection.sendMessagePromise.getMockImplementation()!;
+      connection.sendMessagePromise.mockImplementation(async (message) =>
+        message.type === "spatial/site" ? siteReply({ bearing_deg: SITE_BEARING + 5, outline: OUTLINE }) : read(message),
+      );
+      await onUpdateOf(connection)();
+    },
+  ],
+])("a new site bearing from %s leaves nothing to undo", async (_name, turn) => {
+  const mounted = mountTwoFloors();
+  const { panel } = mounted;
+  await startSelecting(panel);
+  await chooseFromMenu(panel, "Clear Ground floor");
+  await vi.waitFor(() => expect(buttonNamed(panel, "Undo")!.disabled).toBe(false));
+  await turn(mounted);
+  await vi.waitFor(() => expect(buttonNamed(panel, "Undo")!.disabled).toBe(true));
+});
+
 test("No floor offers no clear, even with shaped outdoor areas", async () => {
   const { panel, setRegistry, setFeed } = mountTwoFloors();
   setRegistry([areaEntry("kitchen", "Kitchen", "ground"), areaEntry("garden", "Garden", null)]);
@@ -217,7 +250,14 @@ test("No floor offers no clear, even with shaped outdoor areas", async () => {
 test("Start over removes every footprint and the site's fields in one save, back to the pick, and its toast's Undo restores them", async () => {
   const origin = [5.0001, 52.0001];
   const site = { ...siteReply({ bearing_deg: SITE_BEARING, outline: OUTLINE, frame: FRAME_DATA }), origin };
-  const { panel, connection, setFeed } = mountEditor(async (message) => (message.type === "spatial/site" ? site : undefined));
+  const { panel, connection, setFeed } = mountEditor(async (message) => {
+    if (message.type === "spatial/site") return site;
+    if (message.type === "spatial/area/update_geometries") {
+      Object.assign(site, message.site);
+      await onUpdateOf(connection)();
+    }
+    return undefined;
+  });
   const kitchenProperties = { floors_up: 1, on_facade_override: true };
   const atticProperties = { floors_up: 0, on_facade_override: null };
   setFeed([
@@ -244,6 +284,7 @@ test("Start over removes every footprint and the site's fields in one save, back
     properties: { kitchen: kitchenProperties, attic: atticProperties },
     site: { bearing_deg: SITE_BEARING, origin, outline: OUTLINE },
   });
+  await vi.waitFor(() => expect(buttonNamed(panel, "Redo")!.disabled).toBe(false));
 });
 
 test("Clear is one undo step, and off on All and on a floor without room shapes", async () => {

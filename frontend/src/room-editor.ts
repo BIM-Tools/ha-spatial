@@ -80,6 +80,7 @@ export class RoomEditor {
   private _map?: MapLibreMap;
   private _interaction?: BoxInteraction;
   private _saving = false;
+  private _writingSite = false;
   private _saveFailedShown = false;
   private _sides?: SideControls;
   private _resizeLive = false;
@@ -98,6 +99,17 @@ export class RoomEditor {
     private readonly _connection: Connection,
     private readonly _host: EditorHost,
   ) {}
+
+  /** A save of this editor's own that sets the site fields is under way; its update event comes before the reply. */
+  get writingSite() {
+    return this._writingSite;
+  }
+
+  /** For a site bearing this history did not write: the stored plan moved with it, so the recorded shapes are stale. */
+  forgetHistory() {
+    this._history.clear();
+    this._host.requestUpdate();
+  }
 
   get canUndo() {
     return !this._saving && (this._history.canUndo || Boolean(this._interaction?.ringOpen));
@@ -697,13 +709,18 @@ export class RoomEditor {
     const batch = change[side];
     const site = change.site?.[side];
     const properties = Object.fromEntries(Object.entries(change.properties ?? {}).filter(([areaId]) => batch[areaId]));
-    await this._connection.sendMessagePromise(
-      site
-        ? { type: "spatial/area/update_geometries", areas: batch, properties, site }
-        : BUILDING in batch
-          ? { type: "spatial/site/update", outline: batch[BUILDING] }
-          : { type: "spatial/area/update_geometries", areas: batch },
-    );
+    this._writingSite = Boolean(site);
+    try {
+      await this._connection.sendMessagePromise(
+        site
+          ? { type: "spatial/area/update_geometries", areas: batch, properties, site }
+          : BUILDING in batch
+            ? { type: "spatial/site/update", outline: batch[BUILDING] }
+            : { type: "spatial/area/update_geometries", areas: batch },
+      );
+    } finally {
+      this._writingSite = false;
+    }
     this._changes++;
     const footprints = site ? { ...batch, [BUILDING]: site.outline } : batch;
     for (const [areaId, footprint] of Object.entries(footprints)) {
