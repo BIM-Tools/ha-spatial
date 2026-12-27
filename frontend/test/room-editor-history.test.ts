@@ -218,7 +218,7 @@ test("Start over removes every footprint and the site's fields in one save, back
     if (message.type === "spatial/site") return site;
     if (message.type === "spatial/area/update_geometries") {
       Object.assign(site, message.site);
-      await onUpdateOf(connection)();
+      void onUpdateOf(connection)();
     }
     return undefined;
   });
