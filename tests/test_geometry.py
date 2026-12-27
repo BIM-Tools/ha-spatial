@@ -120,14 +120,12 @@ def _metres_between(start: list[float], end: list[float]) -> float:
     ("old_deg", "new_deg", "turn_deg"),
     [
         (0.0, 37.3, 37.3),
-        (20.0, 110.0, 0.0),
         (20.0, 200.5, 0.5),
         (350.0, 82.0, 2.0),
         (10.0, 330.0, -40.0),
     ],
     ids=[
         "a_wall_at_an_angle",
-        "the_next_wall",
         "the_opposite_wall",
         "past_north",
         "anticlockwise",

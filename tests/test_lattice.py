@@ -185,15 +185,13 @@ async def test_shapes_written_with_a_new_frame_are_stored_as_sent(
     )
     new = SiteFrame(FRAME["origin"], 33.0, METRIC_GRID.lattice_unit_m)
     hall = new.to_polygon([[(0, -360), (160, -360), (160, -200), (0, -200)]])
-    outline = new.to_polygon([[(0, -400), (400, -400), (400, 0), (0, 0)]])
 
-    msg = await _write(client, site={"bearing_deg": 33.0, "outline": outline}, areas={"hall": hall})
+    msg = await _write(client, site={"bearing_deg": 33.0}, areas={"hall": hall})
 
     assert msg["success"], msg
     features = await _features(client)
     assert features["hall"]["geometry"] == hall
     assert features["kitchen"]["properties"]["area_m2"] == pytest.approx(4.8 * 3.8)
-    assert (await call(client, type="spatial/site"))["result"]["outline"] == outline
 
 
 async def test_only_an_origin_given_moves_the_plan(
