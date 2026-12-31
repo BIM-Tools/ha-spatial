@@ -21,7 +21,7 @@ import { type SideControls, type SideRoom, showSideControls } from "./side-contr
 import { type LatticePoint, type Side, lengthOf, tidy } from "./lattice";
 import type { PlanFrame } from "./site-frame";
 import { snapCandidatesFor } from "./snap";
-import { type HassUnits, type Refusal, formatSize, isUsCustomary, lengthError, noLengthMessage, parseLength, refusalMessage, saveFailure } from "./units";
+import { type HassUnits, type Refusal, formatSize, isUsCustomary, lengthError, noLengthMessage, parseLength, refusalMessage, saveFailure, isLengthKey } from "./units";
 
 interface Connection {
   sendMessagePromise<T>(message: { type: string; [key: string]: unknown }): Promise<T>;
@@ -86,6 +86,7 @@ export class RoomEditor {
   private _sides?: SideControls;
   private _resizeLive = false;
   private _editing?: Editing;
+  private _typedAhead = "";
   private _lengthTip: "due" | "shown" | "over" = "due";
   private _mapOutline?: Polygon;
   private _mapOutlineDeclined = false;
@@ -478,6 +479,7 @@ export class RoomEditor {
 
   private _pickRoom(areaId: string | undefined) {
     this._clickedRoom = areaId;
+    this._typedAhead = "";
     this._select(areaId);
   }
 
@@ -508,6 +510,7 @@ export class RoomEditor {
     if (this._floor === "all") return;
     if (event.composedPath()[0] instanceof HTMLInputElement) return;
     if (this._interaction?.holding) return;
+    if (isLengthKey(event, Boolean(this._typedAhead)) && this._typeSize(event.key)) return event.preventDefault();
     if (event.key === "Enter" && this._pendingNewRoom) {
       const onControl = event.composedPath().some((node) => node instanceof Element && node.matches(ENTER_PRESSABLE_CONTROLS));
       if (!onControl && !event.repeat) this.addRoom();
@@ -522,6 +525,18 @@ export class RoomEditor {
     if (event.shiftKey) this.redo();
     else this.undo();
   };
+
+  private _typeSize(text: string, side?: Side): boolean {
+    if (this._saving) {
+      this._typedAhead += text;
+      return true;
+    }
+    const open = side ?? (this._editing?.closed ? undefined : this._editing?.side) ?? this._sides?.typing;
+    if (!open) return false;
+    this._editing = { side: open, text, selection: [text.length, text.length] };
+    this._showSides();
+    return true;
+  }
 
   removeActiveShape = () => {
     if (this._pendingNewRoom) return this.discardRoom();
@@ -600,7 +615,8 @@ export class RoomEditor {
       room,
       editing: this._saving ? undefined : this._editing,
       actions: {
-        edit: (side) => {
+        edit: (side, text) => {
+          if (text) return void this._typeSize(text, side);
           this._editing = side ? { side } : this._editing && { side: this._editing.side, closed: true };
           this._showSides();
         },
@@ -760,6 +776,9 @@ export class RoomEditor {
     this._showSides();
     this._host.requestUpdate();
     this._interaction?.resume();
+    const typed = this._typedAhead;
+    this._typedAhead = "";
+    if (typed && !failure && !this._renaming && !this._interaction?.holding) this._typeSize(typed);
     if (failure) await this._host.reloadRooms().catch(console.error);
   }
 

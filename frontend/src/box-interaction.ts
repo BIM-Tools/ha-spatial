@@ -250,7 +250,7 @@ export class BoxInteraction implements TouchTarget {
   }
 
   private _key = (event: KeyboardEvent) => {
-    if (event.composedPath()[0] instanceof HTMLInputElement) return;
+    if (event.type === "keydown" && event.composedPath()[0] instanceof HTMLInputElement) return;
     const dragging = this.held;
     if (event.key === "Alt") {
       if (dragging && event.type === "keydown") this._altInMove = true;

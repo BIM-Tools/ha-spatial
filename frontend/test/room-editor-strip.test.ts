@@ -151,7 +151,7 @@ test("the panel opens on the floor with work left and shows only its step, one l
   drag([100, 0], [140, 30]);
   await vi.waitFor(() => expect(saves(connection)).toHaveLength(1));
   await settle(panel);
-  expect(guideText(panel)).toBe("Click a length to type the exact size");
+  expect(guideText(panel)).toBe("Type the exact width, then Tab for the depth");
   buttonNamed(panel, "All")!.click();
   await settle(panel);
   expect(guideText(panel)).toBe("Choose a floor to edit its rooms");
@@ -161,7 +161,7 @@ test("a floor done offers Next floor, lit, which opens the next floor with an ar
   const { panel, connection } = mountEditor();
   await showFloor(panel);
   drag([100, 0], [140, 30]);
-  await vi.waitFor(() => expect(guideText(panel)).toBe("Click a length to type the exact size"));
+  await vi.waitFor(() => expect(guideText(panel)).toBe("Type the exact width, then Tab for the depth"));
   drag([100, 60], [140, 90]);
   await vi.waitFor(() => expect(saves(connection)).toHaveLength(2));
   await settle(panel);

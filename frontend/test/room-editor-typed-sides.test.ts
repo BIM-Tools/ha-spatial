@@ -1,7 +1,7 @@
 // @vitest-environment happy-dom
 // Checks the length fields of a selected room: what a typed size writes, shows and refuses.
 import { afterEach, expect, test, vi } from "vitest";
-import { buttonNamed, guideText, handlers, toasts, onUpdateOf, settle, SITE, siteReply, resetFakes, liveMarkers, sources } from "./panel-harness";
+import { buttonNamed, guideText, handlers, toasts, onUpdateOf, settle, SITE, siteReply, resetFakes, liveMarkers, sources, toastMessages, areaEntry } from "./panel-harness";
 import {
   FRAME,
   INCH_FRAME,
@@ -24,6 +24,8 @@ import {
   drag,
   pixelBox,
   mouse,
+  key,
+  renameField,
 } from "./room-editor-fixture";
 import { siteFrameData } from "./site-frame-fixture";
 import { US_UNITS } from "./units-fixture";
@@ -386,10 +388,110 @@ test("after the first room the guide says once that a length takes a typed size,
   };
   drag([60, 0], [90, 30]);
   await saved(1);
-  await vi.waitFor(() => expect(guideText(panel)).toBe("Click a length to type the exact size"));
+  await vi.waitFor(() => expect(guideText(panel)).toBe("Type the exact width, then Tab for the depth"));
   typeSide(0, "4");
   await saved(2);
   expect(guideText(panel)).toMatch(/^Next room: Hall/);
+});
+
+const shownField = () => [sideField()?.getAttribute("aria-label"), sideField()?.value];
+const press = (on: EventTarget, init: KeyboardEventInit) => {
+  const event = new KeyboardEvent("keydown", { bubbles: true, cancelable: true, ...init });
+  on.dispatchEvent(event);
+  return event.defaultPrevented;
+};
+
+test("a digit typed after drawing a room opens its width with that digit, the cursor after it", async () => {
+  const { panel, connection } = mountEditor();
+  await showFloor(panel);
+  drag([60, 0], [90, 30]);
+  await vi.waitFor(() => expect(saves(connection)).toHaveLength(1));
+  await settle(panel);
+  expect(press(window, { key: "6" })).toBe(true);
+  expect(shownField()).toEqual(["Width of Bath", "6"]);
+  expect([sideField()!.selectionStart, sideField()!.selectionEnd]).toEqual([1, 1]);
+});
+
+test("feet and inches typed while the drawn room saves are all in the width field", async () => {
+  let release = () => {};
+  const { panel, connection } = mountEditor(async (message) => {
+    if (message.type === "spatial/area/update_geometries") await new Promise<void>((resolve) => (release = resolve));
+    return undefined;
+  }, OUTLINE, US_UNITS);
+  await showFloor(panel);
+  drag([60, 0], [90, 30]);
+  await vi.waitFor(() => expect(saves(connection)).toHaveLength(1));
+  for (const name of `12' 6"`) key("keydown", name);
+  release();
+  await vi.waitFor(() => expect(shownField()).toEqual(["Width of Bath", `12' 6"`]));
+});
+
+test("keys typed while a length of the selected room saves are dropped when the save fails", async () => {
+  vi.spyOn(console, "error").mockImplementation(() => {});
+  let fail = () => {};
+  const { panel, connection } = mountEditor(async (message) => {
+    if (message.type === "spatial/area/update_geometries") await new Promise((_, reject) => (fail = () => reject(new Error("connection lost"))));
+    return undefined;
+  });
+  await showFloor(panel);
+  await tapRoom(panel, "kitchen");
+  typeSide(0, "4");
+  await vi.waitFor(() => expect(saves(connection)).toHaveLength(1));
+  key("keydown", "2");
+  fail();
+  await vi.waitFor(() => expect(toastMessages()).toEqual(["Could not save"]));
+  expect(sideField()?.value).not.toBe("2");
+});
+
+test("a rename opened by Add room keeps the focus when digits were typed while it saved", async () => {
+  let release = () => {};
+  const { panel, connection, setRegistry } = mountEditor(async (message) => {
+    if (message.type === "spatial/area/update_geometries") await new Promise<void>((resolve) => (release = resolve));
+    return undefined;
+  });
+  setRegistry([areaEntry("kitchen", "Kitchen", "ground")]);
+  await showFloor(panel);
+  drag([80, 0], [40, 50]);
+  await settle(panel);
+  buttonNamed(panel, "Add room")!.click();
+  await vi.waitFor(() => expect(saves(connection)).toHaveLength(1));
+  key("keydown", "6");
+  release();
+  await vi.waitFor(() => expect(renameField(panel)).not.toBeNull());
+  await settle(panel);
+  expect(sideField()).toBeUndefined();
+  expect((renameField(panel)!.getRootNode() as ShadowRoot).activeElement).toBe(renameField(panel));
+});
+
+test("keys typed while a length applied with Tab saves go to the side Tab opened", async () => {
+  await selectRoom();
+  sideButtons()[0].click();
+  enterSide("5", "Tab");
+  key("keydown", "2");
+  await vi.waitFor(() => expect(shownField()).toEqual(["Depth of Kitchen", "2"]));
+});
+
+test("a digit on a focused depth button opens the depth", async () => {
+  await selectRoom();
+  expect(press(sideButtons()[1], { key: "2" })).toBe(true);
+  expect(shownField()).toEqual(["Depth of Kitchen", "2"]);
+});
+
+test("a digit without a selection is left alone", async () => {
+  const { panel } = await selectRoom();
+  chip(panel, "Bath").click();
+  await settle(panel);
+  expect(press(window, { key: "6" })).toBe(false);
+  expect(sideField()).toBeUndefined();
+});
+
+test("Space held while a digit opens a field and let go inside it does not leave the map panning", async () => {
+  const { connection } = await selectRoom();
+  key("keydown", " ");
+  key("keydown", "6");
+  sideField()!.dispatchEvent(new KeyboardEvent("keyup", { key: " ", bubbles: true }));
+  drag([60, 0], [90, 30]);
+  await vi.waitFor(() => expect(saves(connection)).toHaveLength(1));
 });
 
 const openKitchen = async () => {

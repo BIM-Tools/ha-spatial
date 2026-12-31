@@ -104,7 +104,7 @@ test.each<[string, Partial<Plan>, object]>([
   ],
   ["after Use outline of another shape: its lengths cannot be typed", { checkingLength: true, outlineIsBox: false, selected: BUILDING }, { kind: "check-length", detail: "For example the front of the house." }],
   ["the next room, by its place on the floor", {}, { kind: "room", text: "Next room: Hall", detail: "2 of 3 on the Ground floor" }],
-  ["after the first room: a length takes a typed size", { lengthTip: true, selected: "kitchen" }, { kind: "room", text: "Click a length to type the exact size", detail: undefined }],
+  ["after the first room: a length takes a typed size", { lengthTip: true, selected: "kitchen" }, { kind: "room", text: "Type the exact width, then Tab for the depth", detail: undefined }],
   ["the same for a finger, on a done floor that keeps Next floor", { lengthTip: true, coarse: true, floors: [shapedAll(GROUND), LOFT, NONE], next: undefined, selected: "kitchen" }, { kind: "floor-done", text: "Tap a length to type the exact size", lit: "next-floor" }],
   ["a finger reads what to do", { coarse: true }, { kind: "room", text: "Hold and drag to draw Hall", detail: "2 of 3 on the Ground floor" }],
   ["No floor names no floor", { floor: null, floors: [GROUND, { ...NONE, areas: [area("garden")] }], next: "garden" }, { kind: "room", detail: "1 of 1" }],

@@ -67,7 +67,7 @@ A message says what happened and offers **Undo**.
 
 ### Type a length
 
-Click a length, type, press **Enter** (**Tab**: apply and open the next, **Esc**: cancel).
+Click a length, type, press **Enter** (**Tab**: apply and open the next, **Esc**: cancel). Or just type: with a room or outline selected, a digit opens its width.
 
 | Length | Wall that moves |
 | --- | --- |
@@ -145,6 +145,7 @@ A quick drag pans. To draw, hold first.
 | Ctrl Z, Ctrl Shift Z (Mac: Cmd) | Undo, redo |
 | Esc | Cancel a drag or new room; take back an outline corner |
 | Delete | Remove the selected drawing |
+| 0-9 | Type the width of the selected drawing |
 
 ## Dashboard card
 
