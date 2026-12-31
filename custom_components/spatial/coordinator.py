@@ -1,7 +1,9 @@
 """Keeps spatial data in step with the area and floor registries and answers queries.
 
 Known limits: stored footprints are not validated again; the site centre is wrong across the
-antimeridian; a lost registry that again holds one stored area or floor drops the others.
+antimeridian; a lost registry that again holds one stored area or floor drops the others; a store
+without an origin that gets a new outline and bearing in one write is read on the new default
+origin.
 """
 
 from __future__ import annotations
@@ -113,7 +115,6 @@ def change_refusal(
     grid: UnitGrid,
     *,
     outline_written: bool,
-    frame_changed: bool,
 ) -> tuple[str, str] | None:
     footprints_set = {
         area_id: corners for area_id, corners in written.items() if corners is not None
@@ -131,7 +132,7 @@ def change_refusal(
         **{area_id: c for area_id, c in stored.items() if area_id not in written},
         **footprints_set,
     }
-    checked = rooms_after if outline_written or frame_changed else footprints_set
+    checked = rooms_after if outline_written else footprints_set
     if outline is not None and (
         beyond := sorted(
             area_id
@@ -282,24 +283,34 @@ class SpatialCoordinator:
         outline = frame.snap(site["outline"]) if site["outline"] else None
         return _SiteGeometry(frame, grid, outline)
 
+    def _realigned(self, site_fields: dict[str, Any]) -> tuple[Site, dict[str, dict[str, Any]]]:
+        site_after = self._site_after(site_fields)
+        polygons = {area_id: entry["polygon"] for area_id, entry in self.store.areas.items()}
+        old = self._site_geometry(self.store.site).frame
+        old_origin = old.lattice_transform()[0]
+        new = SiteFrame(
+            site_fields.get("origin") or old_origin, site_after["bearing_deg"] or 0.0, old.unit_m
+        )
+        if (new.lattice_transform()[0], new.bearing_deg) == (old_origin, old.bearing_deg):
+            return site_after, polygons
+        if site_after["outline"] and "outline" not in site_fields:
+            site_after["outline"] = old.realigned(site_after["outline"], new)
+        return site_after, {
+            area_id: old.realigned(polygon, new) for area_id, polygon in polygons.items()
+        }
+
     def change_problem(
         self,
         polygons: dict[str, dict[str, Any] | None],
         site_fields: dict[str, Any],
         room_properties: dict[str, dict[str, Any]],
     ) -> tuple[str, str] | None:
-        site_after = self._site_after(site_fields)
+        site_after, stored = self._realigned(site_fields)
         site = self._site_geometry(site_after)
         outline_written = site_fields.get("outline") is not None
-        frame_changed = any(
-            site_after[key] != self.store.site[key] for key in ("origin", "bearing_deg")
-        )
         return change_refusal(
-            {
-                area_id: site.frame.snap(entry["polygon"])
-                for area_id, entry in self.store.areas.items()
-            }
-            if outline_written or frame_changed
+            {area_id: site.frame.snap(polygon) for area_id, polygon in stored.items()}
+            if outline_written
             else {},
             {
                 area_id: site.frame.snap(polygon) if polygon is not None else None
@@ -313,7 +324,6 @@ class SpatialCoordinator:
             },
             site.grid,
             outline_written=outline_written,
-            frame_changed=frame_changed,
         )
 
     def _on_facade_override_after(
@@ -333,7 +343,10 @@ class SpatialCoordinator:
         site_fields: dict[str, Any],
         room_properties: dict[str, dict[str, Any]],
     ) -> dict[str, float]:
-        self.store.site.update(self._site_after(site_fields))
+        site_after, stored = self._realigned(site_fields)
+        self.store.site.update(site_after)
+        for area_id, carried in stored.items():
+            self.store.areas[area_id]["polygon"] = carried
         for area_id, polygon in polygons.items():
             if polygon is None:
                 self.store.areas.pop(area_id, None)

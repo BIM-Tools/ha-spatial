@@ -106,6 +106,61 @@ def test_snap_drops_corners_that_meet() -> None:
     assert [len(corners) for corners in frame.snap(polygon)] == [3, 3]
 
 
+KITCHEN: list[Ring] = [[(0, 0), (160, 0), (160, 120), (0, 120)]]
+HALL: list[Ring] = [[(160, 0), (240, 0), (240, 200), (0, 200), (0, 120), (160, 120)]]
+
+
+def _metres_between(start: list[float], end: list[float]) -> float:
+    length_km = vincenty((start[1], start[0]), (end[1], end[0]))
+    assert length_km is not None
+    return length_km * 1000
+
+
+@pytest.mark.parametrize(
+    ("old_deg", "new_deg", "turn_deg"),
+    [
+        (0.0, 37.3, 37.3),
+        (20.0, 200.5, 0.5),
+        (350.0, 82.0, 2.0),
+        (10.0, 330.0, -40.0),
+    ],
+    ids=[
+        "a_wall_at_an_angle",
+        "the_opposite_wall",
+        "past_north",
+        "anticlockwise",
+    ],
+)
+def test_realigned_plan_turns_as_one_piece(old_deg: float, new_deg: float, turn_deg: float) -> None:
+    origin = lonlat(0, 0)
+    old = SiteFrame(origin, old_deg, METRIC.lattice_unit_m)
+    new = SiteFrame(origin, new_deg, METRIC.lattice_unit_m)
+    kitchen, hall = old.to_polygon(KITCHEN), old.to_polygon(HALL)
+
+    kitchen_after, hall_after = old.realigned(kitchen, new), old.realigned(hall, new)
+
+    for before, after in ((kitchen, kitchen_after), (hall, hall_after)):
+        for corner, moved in zip(before["coordinates"][0], after["coordinates"][0], strict=True):
+            radius_m = _metres_between(origin, corner)
+            assert _metres_between(origin, moved) == pytest.approx(radius_m, abs=0.0015)
+            chord_m = 2 * radius_m * math.sin(math.radians(abs(turn_deg)) / 2)
+            assert _metres_between(corner, moved) == pytest.approx(chord_m, abs=0.0015)
+    read_kitchen, read_hall = new.snap(kitchen_after), new.snap(hall_after)
+    assert shared_edge_length(read_kitchen, read_hall) == shared_edge_length(KITCHEN, HALL) == 280
+    assert net_area(read_hall, None, 2, 6) == net_area(HALL, None, 2, 6)
+    assert new.realigned(json.loads(json.dumps(hall_after)), old) == hall
+
+
+def test_realigned_plan_turns_clockwise() -> None:
+    old = SiteFrame(lonlat(0, 0), 0.0, METRIC.lattice_unit_m)
+    turned = SiteFrame(lonlat(0, 0), 1.0, METRIC.lattice_unit_m)
+    room = old.to_polygon([[(400, 0), (800, 0), (800, -400), (400, -400)]])
+
+    assert old.realigned(room, turned)["coordinates"][0][0] == pytest.approx(
+        lonlat(0.17452, 9.99848), abs=1e-9
+    )
+
+
 def _ring(*corners: tuple[float, float]) -> list[list[float]]:
     return [lonlat(x, y) for x, y in (*corners, corners[0])]
 

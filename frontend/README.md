@@ -130,8 +130,8 @@ Align and the map building
 
 | Rule | Why or where |
 | --- | --- |
-| Align sends `bearing_deg`; on an empty plan also `origin` | With shapes the origin stays, so no room moves |
-| Change alignment moves no stored geometry and is not in undo history | It is the same Align tool |
+| Align sends `bearing_deg`; on an empty plan also `origin` | With shapes the origin stays; the plan [moves with the grid](../custom_components/spatial/README.md#data) |
+| An Align on a drawn plan, or a new bearing from another client, clears session history, save Retry and new-room draft | Their shapes predate the move; an Align on an empty plan and own Start over, undo and redo keep them |
 | After Align or a re-pick, offer the building's middle as home, unless within 25 m | `config/core/update`, with Undo |
 | The address query is not logged or stored | Personal data |
 

@@ -918,7 +918,7 @@ class SpatialPanel extends LitElement {
     this._editor = editor;
     const site = await loadAreas();
     if (stopped()) return;
-    const unsubscribe = await this._followChanges(hass.connection, Boolean(editor), loadAreas);
+    const unsubscribe = await this._followChanges(hass.connection, editor, loadAreas);
     if (stopped()) {
       unsubscribe();
       return;
@@ -943,8 +943,10 @@ class SpatialPanel extends LitElement {
     this._frameHouse();
   }
 
-  private async _followChanges(connection: Hass["connection"], editing: boolean, loadAreas: () => Promise<Site>) {
+  private async _followChanges(connection: Hass["connection"], editor: RoomEditor | undefined, loadAreas: () => Promise<Site>) {
     const onUpdate = async () => {
+      // Read before the reload, which outlasts the editor's own save.
+      const ownWrite = editor?.writingSite;
       const { bearing_deg } = await loadAreas();
       if (this.floor) {
         this._state.bearing = bearing_deg;
@@ -952,6 +954,7 @@ class SpatialPanel extends LitElement {
         return;
       }
       if (bearing_deg === this._state.bearing) return;
+      if (!ownWrite) editor?.forgetHistory();
       this._state.bearing = bearing_deg;
       this._map?.setBearing(this._viewBearing());
     };
@@ -960,7 +963,7 @@ class SpatialPanel extends LitElement {
     };
     const subscriptions = await Promise.all([
       connection.subscribeMessage(onUpdate, { type: "spatial/subscribe" }),
-      ...(editing ? REGISTRY_EVENTS.map((eventType) => connection.subscribeEvents(rereadRegistries, eventType)) : []),
+      ...(editor ? REGISTRY_EVENTS.map((eventType) => connection.subscribeEvents(rereadRegistries, eventType)) : []),
     ]);
     const unsubscribe = () => {
       for (const unsubscribeOne of subscriptions) unsubscribeOne();
@@ -1480,7 +1483,10 @@ class SpatialPanel extends LitElement {
   private _saveBearing(fields: AlignFields, previousBearing: number | null, saved: () => void) {
     const newBearing = fields.bearing_deg;
     this._state.bearing = newBearing;
-    this.hass!.connection.sendMessagePromise({ type: "spatial/site/update", ...fields }).then(saved, (err) => {
+    this.hass!.connection.sendMessagePromise({ type: "spatial/site/update", ...fields }).then(() => {
+      if (!fields.origin) this._editor?.forgetHistory();
+      saved();
+    }, (err) => {
       console.error(err);
       this._state.bearing = previousBearing;
       this._map?.easeTo({ bearing: mapBearing(this._state.axisDeg) });

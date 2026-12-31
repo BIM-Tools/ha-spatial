@@ -3,6 +3,8 @@
 Custom where no source is cited (no compiled packages); lengths and areas are in lattice units.
 Known limits: the frame is within 1 mm only for a few hundred metres; a point on an edge may fall
 either way; net_area is approximate at diagonal corners and in parts narrower than their insets.
+realigned may take either right angle at exactly 45 degrees, and does not bring back coordinates
+written off the lattice, corners on a straight line or a third coordinate.
 """
 
 from __future__ import annotations
@@ -91,6 +93,12 @@ class SiteFrame:
                 [self.to_wgs84(point) for point in [*corners, corners[0]]] for corners in rings
             ],
         }
+
+    def realigned(self, polygon: dict[str, Any], new: SiteFrame) -> dict[str, Any]:
+        rings = self.snap(polygon)
+        for _ in range(round((new.bearing_deg - self.bearing_deg) / 90) % 4):
+            rings = [[(-across, along) for along, across in ring] for ring in rings]
+        return new.to_polygon(rings)
 
 
 def _pnpoly(vertx: list[float], verty: list[float], testx: float, testy: float) -> bool:

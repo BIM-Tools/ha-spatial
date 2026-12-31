@@ -27,8 +27,12 @@ tools: which room holds a point, which rooms are neighbours.
 | Removed origin | The site is read on the default origin |
 | Grid and lattice | 10 cm drawing grid (4 in with the US customary unit system) along the bearing from the origin; lattice a quarter step: 2.5 cm, or 1 in |
 | Plane | One per site, from origin, bearing and the WGS84 radii at the origin's latitude |
-| Stored coordinates | Exactly as written. Every read snaps them to the lattice, derives from those points and returns them; snapping again changes nothing |
-| New origin, bearing or unit system | Moves no stored data; everything is read again on the new lattice |
+| Stored coordinates | As written, until a new origin or bearing moves the plan. Every read snaps them to the lattice, derives from those points and returns them; snapping again changes nothing |
+| New origin or bearing | The plan moves with the grid in that write: footprints and outline keep their shape on the lattice; a missing bearing is north; a removed origin moves nothing |
+| Turn of the moved plan | At most 45 degrees: whole right angles are taken out |
+| Shapes in the same write | Stored as sent |
+| Moved footprints | New rev; writing the old bearing and origin back restores coordinates written on the lattice |
+| New unit system | Moves no stored data; everything is read again on the new lattice |
 | `frame` | Effective origin and bearing, `unit_m`, `units_per_step`, `to_lattice`: 2 x 2 matrix from `[lon - lon0, lat - lat0]` to lattice units |
 | Clients | Apply `frame`, inverse to map back; do not compute their own |
 | Slanted walls | Give both rooms a corner where they meet, or they lose adjacency; corners round one by one. Walls along the site axes need none |
@@ -96,7 +100,7 @@ Errors:
 | --- | --- |
 | `not_found` | Unknown area or floor |
 | `invalid_format` | Bad input; a polygon invalid on the lattice (message names the area or `outline`); a room without net area; `properties` for an area without footprint; more `floors_up` than floors exist |
-| `outside_outline` | An indoor room would cross the outline: a written room, or any room when outline, origin or bearing changes; lists area ids |
+| `outside_outline` | An indoor room would cross the outline: a written room, or any room when the outline is written; lists area ids |
 | `conflict` | An expected rev no longer matches; lists area ids and `site` |
 | `search_failed` | Search server unreachable or no usable answer; the message says which, so offer a retry |
 | `unauthorized` | Write command or search by a non-admin |
@@ -144,7 +148,7 @@ Admin-only panel `/spatial`, card `custom:spatial-map-card`, source in [frontend
 | Holes | "A hole must lie inside the outline", "A hole must not lie inside another hole", "Holes must not split the area" |
 | Angle | "A corner must be between 45 and 315 degrees" |
 | Edge | "An edge must be at least one grid step" (10 cm, or 4 in) |
-| Straight corners | Dropped on read; stored as written |
+| Straight corners | Dropped on read; stored as written; dropped when the plan moves |
 | Adjacency | Wall axes, outer and inner rings, coincide on the lattice over at least 0.3 m on a floor both occupy |
 | Without a floor | Site-level rooms are adjacent only to each other |
 | Holes and adjacency | A room filling a hole is adjacent to the room around it |

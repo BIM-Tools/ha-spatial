@@ -103,13 +103,13 @@ Press **New area**, name it and draw it. Or, with every room drawn, drag on empt
 ## Undo, saving and starting again
 
 - A failed save says why, or offers **Retry**.
-- **Undo** and **Redo** work until you leave or reload the page. A new area stays in Home Assistant.
+- **Undo** and **Redo** work until you leave or reload the page, or the alignment of a drawn plan changes. A new area stays in Home Assistant.
 - Undo overwrites changes made meanwhile on another device.
 - The three dots menu:
 
 | Entry | Does |
 | --- | --- |
-| Change alignment | Turns the map to another wall you click |
+| Change alignment | Turns the map to another wall you click; the plan turns with it, by at most 45 degrees. Fix a wrong alignment by aligning again |
 | Clear (floor name) | Removes all rooms on this floor |
 | Start over | Removes all rooms, the outline and the alignment. Areas, floors and home location stay |
 
@@ -185,7 +185,6 @@ An entity counts for its own area, else its device's. Unavailable and unknown ar
 | A wall at another angle than the front wall cannot be drawn or stretched | Draw past a slanted outer wall: the room stops at the outline |
 | A room reaching up from another floor does not make way | Keep that spot free yourself |
 | At a slanted outline a room can lose its neighbour, or stop counting as on the outer wall | End the shared wall at an outline corner |
-| **Change alignment** after drawing keeps the old snap grid, turned | Pick the wall before drawing, or **Start over** |
 | No building on the map, so no wall to click | Click your home's name in the bottom row and click each corner; north stays up |
 | The map's buildings are about 0.4 m off, steps under 0.5 m smoothed away | Check one length; draw the steps back |
 | **All** spaces floors evenly, not by real height | Use it as an overview |

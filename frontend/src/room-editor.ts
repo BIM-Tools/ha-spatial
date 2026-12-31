@@ -80,6 +80,7 @@ export class RoomEditor {
   private _map?: MapLibreMap;
   private _interaction?: BoxInteraction;
   private _saving = false;
+  private _writingSite = false;
   private _saveFailedShown = false;
   private _writing: string[] = [];
   private _checkRetry?: () => void;
@@ -97,6 +98,17 @@ export class RoomEditor {
     private readonly _connection: Connection,
     private readonly _host: EditorHost,
   ) {}
+
+  get writingSite() {
+    return this._writingSite;
+  }
+
+  forgetHistory() {
+    this._history.clear();
+    this._closeFailureToast();
+    this._interaction?.discardKeptDrop();
+    this._host.requestUpdate();
+  }
 
   get canUndo() {
     return !this._saving && (this._history.canUndo || Boolean(this._interaction?.ringOpen || this._pendingNewRoom));
@@ -804,13 +816,18 @@ export class RoomEditor {
     const site = change.site?.[side];
     const properties = Object.fromEntries(Object.entries(change.properties ?? {}).filter(([areaId]) => batch[areaId]));
     this._writing = Object.keys(batch);
-    await this._connection.sendMessagePromise(
-      site
-        ? { type: "spatial/area/update_geometries", areas: batch, properties, site }
-        : BUILDING in batch
-          ? { type: "spatial/site/update", outline: batch[BUILDING] }
-          : { type: "spatial/area/update_geometries", areas: batch, ...(change.properties && { properties }) },
-    );
+    this._writingSite = Boolean(site);
+    try {
+      await this._connection.sendMessagePromise(
+        site
+          ? { type: "spatial/area/update_geometries", areas: batch, properties, site }
+          : BUILDING in batch
+            ? { type: "spatial/site/update", outline: batch[BUILDING] }
+            : { type: "spatial/area/update_geometries", areas: batch, ...(change.properties && { properties }) },
+      );
+    } finally {
+      this._writingSite = false;
+    }
     this._savesAndRefreshes++;
     const footprints = site ? { ...batch, [BUILDING]: site.outline } : batch;
     for (const [areaId, footprint] of Object.entries(footprints)) {

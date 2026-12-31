@@ -11,7 +11,7 @@ from pytest_homeassistant.typing import WebSocketGenerator
 
 from custom_components.spatial.const import DOMAIN, EVENT_SPATIAL_UPDATED
 
-from .common import call, lonlat, rect, set_frame, setup_entry
+from .common import FRAME, call, lonlat, rect, set_frame, setup_entry
 
 
 @pytest.fixture(autouse=True)
@@ -198,6 +198,7 @@ async def test_rev_follows_content(
     await call(
         client,
         type="spatial/area/update_geometries",
+        site=FRAME,
         areas={"kitchen": rect(0, 0, 4, 3), "hallway": rect(4, 0, 6, 3)},
     )
     area_revs, site_rev = await _revs(client)
@@ -209,13 +210,13 @@ async def test_rev_follows_content(
     assert changed_area_revs["hallway"] == area_revs["hallway"]
     assert unchanged_site_rev == site_rev
 
-    await call(client, type="spatial/site/update", bearing_deg=15.0)
-    same_area_revs, changed_site_rev = await _revs(client)
-    assert same_area_revs == changed_area_revs
-    assert changed_site_rev != site_rev
-
     await call(client, type="spatial/area/update_geometries", areas={"kitchen": rect(0, 0, 4, 3)})
     assert (await _revs(client))[0] == area_revs
+
+    await call(client, type="spatial/site/update", bearing_deg=15.0)
+    turned_area_revs, changed_site_rev = await _revs(client)
+    assert all(turned_area_revs[area_id] != rev for area_id, rev in area_revs.items())
+    assert changed_site_rev != site_rev
 
     revs_before_reload = await _revs(client)
     assert await hass.config_entries.async_reload(setup_integration.entry_id)

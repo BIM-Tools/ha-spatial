@@ -143,19 +143,73 @@ async def test_reads_are_on_the_lattice_and_storage_keeps_the_written_coordinate
     assert stored["site"]["outline"] == outline
 
 
-async def test_bearing_change_reads_the_same_data_on_the_new_lattice(
+async def test_new_frame_carries_the_plan(
     hass: HomeAssistant, hass_ws_client: WebSocketGenerator
 ) -> None:
     client = await hass_ws_client(hass)
-    await _write(client, site=FRAME, areas={"kitchen": rect(0, 0, 4.07, 3)})
+    plan = {"kitchen": rect(0, 0, 5, 4), "hall": rect(5, 0, 8, 4), "garden": rect(10, 0, 14, 3)}
+    await _write(client, site={**FRAME, "outline": OUTLINE}, areas=plan)
     before = await _features(client)
+    site_before = (await call(client, type="spatial/site"))["result"]
+    events = async_capture_events(hass, EVENT_SPATIAL_UPDATED)
 
-    await call(client, type="spatial/site/update", bearing_deg=33.0)
+    msg = await call(client, type="spatial/site/update", bearing_deg=33.0)
+    await hass.async_block_till_done()
+
+    assert msg["success"], msg
+    assert len(events) == 1
     turned = await _features(client)
-    await call(client, type="spatial/site/update", bearing_deg=0.0)
+    for area_id, feature in before.items():
+        assert turned[area_id]["geometry"] != feature["geometry"]
+        for derived in ("area_m2", "on_facade", "is_external"):
+            assert turned[area_id]["properties"][derived] == feature["properties"][derived]
+    msg = await call(client, type="spatial/area/adjacent", area_id="kitchen")
+    assert msg["result"] == {"area_ids": ["hall"]}
+    assert (await call(client, type="spatial/site"))["result"]["outline"] != site_before["outline"]
 
-    assert turned["kitchen"]["geometry"] != before["kitchen"]["geometry"]
+    undo = {key: site_before[key] for key in ("bearing_deg", "origin", "outline")}
+    assert (await _write(client, site=undo))["success"]
+
     assert await _features(client) == before
+    assert (await call(client, type="spatial/site"))["result"] == site_before
+
+
+async def test_shapes_written_with_a_new_frame_are_stored_as_sent(
+    hass: HomeAssistant, hass_ws_client: WebSocketGenerator
+) -> None:
+    client = await hass_ws_client(hass)
+    await _write(
+        client,
+        site={**FRAME, "outline": OUTLINE},
+        areas={"kitchen": rect(0, 0, 5, 4), "hall": rect(5, 0, 8, 4)},
+    )
+    new = SiteFrame(FRAME["origin"], 33.0, METRIC_GRID.lattice_unit_m)
+    hall = new.to_polygon([[(0, -360), (160, -360), (160, -200), (0, -200)]])
+
+    msg = await _write(client, site={"bearing_deg": 33.0}, areas={"hall": hall})
+
+    assert msg["success"], msg
+    features = await _features(client)
+    assert features["hall"]["geometry"] == hall
+    assert features["kitchen"]["properties"]["area_m2"] == pytest.approx(4.8 * 3.8)
+
+
+async def test_only_an_origin_given_moves_the_plan(
+    hass: HomeAssistant, hass_ws_client: WebSocketGenerator
+) -> None:
+    client = await hass_ws_client(hass)
+    await _write(client, site=FRAME, areas={"kitchen": rect(1, 1, 5, 4)})
+
+    assert (await call(client, type="spatial/site/update", origin=lonlat(3, 4)))["success"]
+    shifted = (await _features(client))["kitchen"]["geometry"]
+    assert (await call(client, type="spatial/site/update", origin=None))["success"]
+    cleared = (await _features(client))["kitchen"]["geometry"]
+
+    for geometry in (shifted, cleared):
+        for position, expected in zip(
+            geometry["coordinates"][0], rect(4, 5, 8, 8)["coordinates"][0], strict=True
+        ):
+            assert position == pytest.approx(expected, abs=1e-9)
 
 
 async def test_footprints_are_checked_as_snapped(
@@ -240,23 +294,6 @@ async def test_facade_insets_follow_the_outline(
     properties = (await _features(client))["garden"]["properties"]
     assert properties["area_m2"] == pytest.approx(area_m2, abs=0.005)
     assert properties["on_facade"] is on_facade
-
-
-async def test_new_bearing_keeps_rooms_within_the_outline(
-    hass: HomeAssistant, hass_ws_client: WebSocketGenerator
-) -> None:
-    client = await hass_ws_client(hass)
-    await _write(client, site={**FRAME, "outline": OUTLINE}, areas={"kitchen": rect(0, 0, 5, 4)})
-    events = async_capture_events(hass, EVENT_SPATIAL_UPDATED)
-
-    msg = await call(client, type="spatial/site/update", bearing_deg=33.0)
-    await hass.async_block_till_done()
-
-    assert msg["error"] == {
-        "code": "outside_outline",
-        "message": "Beyond the building outline: kitchen",
-    }
-    assert events == []
 
 
 async def test_us_customary_minimum_edge(

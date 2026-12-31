@@ -80,6 +80,11 @@ export class History {
     this._undone = [];
   }
 
+  clear() {
+    this._done = [];
+    this._undone = [];
+  }
+
   undo(): Change | undefined {
     const change = this._done.pop();
     if (change) this._undone.push(change);
