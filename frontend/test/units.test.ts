@@ -169,17 +169,18 @@ test.each<[number, HassUnits, string]>([
   expect(formatDistance(metres, units)).toBe(text);
 });
 
-test.each<[string, object, boolean]>([
-  ["0", {}, true],
-  ["9", {}, true],
-  [".", {}, true],
-  [",", {}, true],
-  ["a", {}, false],
-  ["Delete", {}, false],
-  [" ", {}, false],
-  ["6", { ctrlKey: true }, false],
-  ["6", { metaKey: true }, false],
-  ["6", { altKey: true }, false],
-])("the key %j %o starts a typed length: %s", (key, held, starts) => {
-  expect(startsLength({ key, ctrlKey: false, metaKey: false, altKey: false, ...held })).toBe(starts);
+test.each<[string, object, boolean, boolean]>([
+  ["0", {}, false, true],
+  [".", {}, false, true],
+  [",", {}, false, true],
+  ["a", {}, true, false],
+  [" ", {}, false, false],
+  [" ", {}, true, true],
+  ["'", {}, true, true],
+  ['"', {}, true, true],
+  ["6", { ctrlKey: true }, false, false],
+  ["6", { metaKey: true }, false, false],
+  ["6", { altKey: true }, false, false],
+])("the key %j %o, with a length started: %s, belongs to a typed length: %s", (key, held, started, belongs) => {
+  expect(startsLength({ key, ctrlKey: false, metaKey: false, altKey: false, ...held }, started)).toBe(belongs);
 });
