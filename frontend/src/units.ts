@@ -131,7 +131,7 @@ export const formatArea = (squareMetres: number, hass: HassUnits, metricDecimals
     ? `${formatNumber(squareMetres / SQUARE_METRES_PER_SQUARE_FOOT, hass, 0)} ft²`
     : `${formatNumber(squareMetres, hass, metricDecimals)} m²`;
 
-export const startsLength = ({ key, ctrlKey, metaKey, altKey }: Pick<KeyboardEvent, "key" | "ctrlKey" | "metaKey" | "altKey">, started = false): boolean =>
+export const isLengthKey = ({ key, ctrlKey, metaKey, altKey }: Pick<KeyboardEvent, "key" | "ctrlKey" | "metaKey" | "altKey">, started = false): boolean =>
   !(ctrlKey || metaKey || altKey) && (started ? /^[0-9.,'" ]$/ : /^[0-9.,]$/).test(key);
 
 const NUMBER = String.raw`(\d*[.,]?\d+)`;

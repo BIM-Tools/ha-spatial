@@ -250,7 +250,6 @@ export class BoxInteraction implements TouchTarget {
   }
 
   private _key = (event: KeyboardEvent) => {
-    // Keyup always passes: Space can be let go inside a field that opened while it was held.
     if (event.type === "keydown" && event.composedPath()[0] instanceof HTMLInputElement) return;
     const dragging = this.held;
     if (event.key === "Alt") {

@@ -5,7 +5,7 @@ import type { TypedSide } from "./drag-gesture";
 import { axisOf, type Side } from "./lattice";
 import { coarsePointer } from "./screen";
 import { planPill } from "./styles";
-import { type HassUnits, startsLength, typedLength } from "./units";
+import { type HassUnits, isLengthKey, typedLength } from "./units";
 
 const IOS_NO_ZOOM_FONT_PX = 16;
 
@@ -53,7 +53,7 @@ export function lengthButton(open: (text?: string) => void) {
   button.style.cssText = fieldStyle(coarsePointer());
   button.addEventListener("click", () => open());
   button.addEventListener("keydown", (event) => {
-    if (!startsLength(event)) return;
+    if (!isLengthKey(event)) return;
     event.preventDefault();
     open(event.key);
   });

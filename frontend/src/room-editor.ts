@@ -21,7 +21,7 @@ import { type SideControls, type SideRoom, showSideControls } from "./side-contr
 import { type LatticePoint, type Side, lengthOf, tidy } from "./lattice";
 import type { PlanFrame } from "./site-frame";
 import { snapCandidatesFor } from "./snap";
-import { type HassUnits, type Refusal, formatSize, isUsCustomary, lengthError, noLengthMessage, parseLength, refusalMessage, saveFailure, startsLength } from "./units";
+import { type HassUnits, type Refusal, formatSize, isUsCustomary, lengthError, noLengthMessage, parseLength, refusalMessage, saveFailure, isLengthKey } from "./units";
 
 interface Connection {
   sendMessagePromise<T>(message: { type: string; [key: string]: unknown }): Promise<T>;
@@ -510,7 +510,7 @@ export class RoomEditor {
     if (this._floor === "all") return;
     if (event.composedPath()[0] instanceof HTMLInputElement) return;
     if (this._interaction?.holding) return;
-    if (startsLength(event, Boolean(this._typedAhead)) && this._typeSize(event.key)) return event.preventDefault();
+    if (isLengthKey(event, Boolean(this._typedAhead)) && this._typeSize(event.key)) return event.preventDefault();
     if (event.key === "Enter" && this._pendingNewRoom) {
       const onControl = event.composedPath().some((node) => node instanceof Element && node.matches(ENTER_PRESSABLE_CONTROLS));
       if (!onControl && !event.repeat) this.addRoom();
