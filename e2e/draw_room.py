@@ -205,9 +205,10 @@ def type_width(panel, websocket, name, wider_m):
         return float(re.search(r", ([\d.]+) m\.", button.get_attribute("aria-label")).group(1))
 
     width = round(shown() + wider_m, 1)
-    button.click()
+    expect(button).to_be_visible()
+    panel.page.keyboard.type(str(width))
     field = panel.get_by_role("textbox", name=f"Width of {name}")
-    field.fill(str(width))
+    expect(field).to_have_value(str(width))
     field.press("Enter")
     after = wait_for_change(websocket, name, before)
     wait_until_a_press_registers(panel)

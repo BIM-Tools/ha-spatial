@@ -5,7 +5,7 @@ import type { TypedSide } from "./drag-gesture";
 import { axisOf, type Side } from "./lattice";
 import { coarsePointer } from "./screen";
 import { planPill } from "./styles";
-import { type HassUnits, typedLength } from "./units";
+import { type HassUnits, startsLength, typedLength } from "./units";
 
 const IOS_NO_ZOOM_FONT_PX = 16;
 
@@ -20,7 +20,7 @@ export interface Editing {
 }
 
 export interface SideActions {
-  edit(side?: Side): void;
+  edit(side?: Side, text?: string): void;
   type(typed: TypedSide, text: string, then?: Side): void;
 }
 
@@ -48,10 +48,15 @@ export function showLength(button: HTMLButtonElement, side: Side, room: string, 
   button.setAttribute("aria-label", `${lengthName(side, room)}, ${text}. Edit`);
 }
 
-export function lengthButton(open: () => void) {
+export function lengthButton(open: (text?: string) => void) {
   const button = Object.assign(document.createElement("button"), { type: "button", className: "side-field" });
   button.style.cssText = fieldStyle(coarsePointer());
-  button.addEventListener("click", open);
+  button.addEventListener("click", () => open());
+  button.addEventListener("keydown", (event) => {
+    if (!startsLength(event)) return;
+    event.preventDefault();
+    open(event.key);
+  });
   return button;
 }
 
@@ -64,7 +69,7 @@ export function lengthField(name: string, units: HassUnits, editing: Editing, ty
   box.style.cssText = `${planPill}; gap: 4px; border: 2px solid var(--primary-color); border-radius: 6px; box-shadow: var(--ha-box-shadow-s, 0 1px 3px rgba(0, 0, 0, 0.18)); height: ${coarse ? 44 : 24}px`;
   const input = Object.assign(document.createElement("input"), { type: "text", value: editing.text ?? number, enterKeyHint: "done" });
   input.setAttribute("aria-label", lengthName(typed.side, name));
-  input.style.cssText = `width: ${Math.max(input.value.length, 3)}ch; border: none; outline: none; padding: 0; background: transparent; color: inherit; font: inherit; font-size: ${coarse ? IOS_NO_ZOOM_FONT_PX : 12}px`;
+  input.style.cssText = `width: ${Math.max(input.value.length, number.length, 3)}ch; border: none; outline: none; padding: 0; background: transparent; color: inherit; font: inherit; font-size: ${coarse ? IOS_NO_ZOOM_FONT_PX : 12}px`;
   box.append(input, ...unit.slice(1));
   element.append(box);
   let error: HTMLElement | undefined;

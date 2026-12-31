@@ -1,7 +1,7 @@
 // Checks lengths and areas in both of Home Assistant's unit systems and in several number formats.
 
 import { expect, test } from "vitest";
-import { type HassUnits, type Refusal, formatArea, formatDistance, formatLength, formatSize, lengthError, parseLength, refusalMessage, saveFailure, typedLength } from "../src/units";
+import { type HassUnits, type Refusal, formatArea, formatDistance, formatLength, formatSize, lengthError, parseLength, refusalMessage, saveFailure, startsLength, typedLength } from "../src/units";
 import { METRIC_UNITS as METRIC, US_UNITS as US, unitsOf } from "./units-fixture";
 
 const INCH_M = 0.0254;
@@ -167,4 +167,19 @@ test.each<[number, HassUnits, string]>([
   [3218.688, US, "2.0 mi"],
 ])("a distance of %d m shows as %j", (metres, units, text) => {
   expect(formatDistance(metres, units)).toBe(text);
+});
+
+test.each<[string, object, boolean]>([
+  ["0", {}, true],
+  ["9", {}, true],
+  [".", {}, true],
+  [",", {}, true],
+  ["a", {}, false],
+  ["Delete", {}, false],
+  [" ", {}, false],
+  ["6", { ctrlKey: true }, false],
+  ["6", { metaKey: true }, false],
+  ["6", { altKey: true }, false],
+])("the key %j %o starts a typed length: %s", (key, held, starts) => {
+  expect(startsLength({ key, ctrlKey: false, metaKey: false, altKey: false, ...held })).toBe(starts);
 });

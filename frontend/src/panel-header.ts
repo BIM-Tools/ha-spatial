@@ -18,6 +18,7 @@ const KEYS: [key: string, does: string][] = [
   ["Ctrl Shift Z", "Redo"],
   ["Esc", "Cancel a drag, or take back the last outline corner"],
   ["Delete", "Remove the selected shape"],
+  ["0-9", "Type the width of the selected shape"],
 ];
 
 const INTEGRATION_PAGE = "/config/integrations/integration/spatial";

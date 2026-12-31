@@ -160,7 +160,7 @@ export function nextStep(plan: Plan): Step {
   if (plan.checkingLength) return checkLengthStep(plan, floor, typeTip);
   if ((plan.selected ?? plan.next) === BUILDING && !plan.outlineStored) return outlineStep(plan, floor, tap);
   const step = roomStep(plan, floor, done);
-  return plan.lengthTip ? { ...step, text: typeTip, detail: undefined } : step;
+  return plan.lengthTip ? { ...step, text: plan.coarse ? typeTip : "Type the exact width, then Tab for the depth", detail: undefined } : step;
 }
 
 function roomStep(plan: Plan, floor: string | null, done: boolean): Step {

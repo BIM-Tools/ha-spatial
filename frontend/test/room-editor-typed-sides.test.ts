@@ -24,6 +24,7 @@ import {
   drag,
   pixelBox,
   mouse,
+  key,
 } from "./room-editor-fixture";
 import { siteFrameData } from "./site-frame-fixture";
 import { US_UNITS } from "./units-fixture";
@@ -386,10 +387,76 @@ test("after the first room the guide says once that a length takes a typed size,
   };
   drag([60, 0], [90, 30]);
   await saved(1);
-  await vi.waitFor(() => expect(guideText(panel)).toBe("Click a length to type the exact size"));
+  await vi.waitFor(() => expect(guideText(panel)).toBe("Type the exact width, then Tab for the depth"));
   typeSide(0, "4");
   await saved(2);
   expect(guideText(panel)).toMatch(/^Next room: Hall/);
+});
+
+const shownField = () => [sideField()?.getAttribute("aria-label"), sideField()?.value];
+const press = (on: EventTarget, init: KeyboardEventInit) => {
+  const event = new KeyboardEvent("keydown", { bubbles: true, cancelable: true, ...init });
+  on.dispatchEvent(event);
+  return event.defaultPrevented;
+};
+
+test("a digit typed after drawing a room opens its width with that digit, the cursor after it", async () => {
+  const { panel, connection } = mountEditor();
+  await showFloor(panel);
+  drag([60, 0], [90, 30]);
+  await vi.waitFor(() => expect(saves(connection)).toHaveLength(1));
+  await settle(panel);
+  expect(press(window, { key: "6" })).toBe(true);
+  expect(shownField()).toEqual(["Width of Bath", "6"]);
+  expect([sideField()!.selectionStart, sideField()!.selectionEnd]).toEqual([1, 1]);
+});
+
+test.each<[string, boolean, (string | undefined)[]]>([
+  ["are all in the width field", false, ["Width of Bath", "6.25"]],
+  ["are dropped when the save fails", true, [undefined, undefined]],
+])("keys typed while the drawn room saves %s", async (_name, fails, shown) => {
+  vi.spyOn(console, "error").mockImplementation(() => {});
+  let release = () => {};
+  const { panel, connection } = mountEditor(async (message) => {
+    if (message.type !== "spatial/area/update_geometries") return undefined;
+    await new Promise<void>((resolve) => (release = resolve));
+    if (fails) throw new Error("connection lost");
+    return undefined;
+  });
+  await showFloor(panel);
+  drag([60, 0], [90, 30]);
+  await vi.waitFor(() => expect(saves(connection)).toHaveLength(1));
+  for (const name of "6.25") key("keydown", name);
+  release();
+  await new Promise((resolve) => setTimeout(resolve, 50));
+  await settle(panel);
+  expect(shownField()).toEqual(shown);
+});
+
+test("keys typed while a length applied with Tab saves go to the side Tab opened", async () => {
+  await selectRoom();
+  sideButtons()[0].click();
+  enterSide("5", "Tab");
+  key("keydown", "2");
+  await vi.waitFor(() => expect(shownField()).toEqual(["Depth of Kitchen", "2"]));
+});
+
+test("a digit on a focused depth button opens the depth", async () => {
+  await selectRoom();
+  expect(press(sideButtons()[1], { key: "2" })).toBe(true);
+  expect(shownField()).toEqual(["Depth of Kitchen", "2"]);
+});
+
+test.each<[string, KeyboardEventInit, string | undefined]>([
+  ["with Ctrl", { key: "6", ctrlKey: true }, undefined],
+  ["without a selection", { key: "6" }, "Bath"],
+  ["on All", { key: "6" }, "All"],
+])("a digit %s is left alone", async (_name, init, leave) => {
+  const { panel } = await selectRoom();
+  if (leave) (leave === "All" ? buttonNamed(panel, leave) : chip(panel, leave))!.click();
+  await settle(panel);
+  expect(press(window, init)).toBe(false);
+  expect(sideField()).toBeUndefined();
 });
 
 const openKitchen = async () => {

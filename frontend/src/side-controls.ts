@@ -25,6 +25,7 @@ export interface SideRoom {
 
 export interface SideControls {
   moving: [Position, Position] | undefined;
+  typing: Side | undefined;
   follow(draft: Polygon, held: ResizeTarget): ScreenBox[];
   hide(hidden: boolean): void;
   remove(): Side | undefined;
@@ -160,7 +161,7 @@ export function showSideControls({ map, room, editing, actions, avoid }: SideOpt
   const controls: (HTMLElement | undefined)[] = sides.map(({ shows, typed }, edgeIndex) => {
     if (!shows) return undefined;
     if (!typed) return mark("side-length", planPill);
-    if (edgeIndex !== openEdge) return lengthButton(() => actions.edit(typed.side));
+    if (edgeIndex !== openEdge) return lengthButton((text) => actions.edit(typed.side, text));
     field = lengthField(room.name, room.units, editing!, typed, edgeLengths(room.frame, room.footprint)[edgeIndex], actions, next);
     return field.element;
   });
@@ -237,7 +238,9 @@ export function showSideControls({ map, room, editing, actions, avoid }: SideOpt
   if (editing?.selection) field?.input.setSelectionRange(...editing.selection);
   else field?.input.select();
   if (editing?.closed && document.activeElement === document.body) controls[open!]?.focus();
+  const fields = sides.flatMap(({ typed }) => (typed ? [typed.side] : []));
   return {
+    typing: fields.find((side) => axisOf(side).along === 0) ?? fields[0],
     moving: openEdge === undefined ? undefined : endsOf(sides[openEdge].typed!.wall),
     follow(draft, held) {
       plain = true;
