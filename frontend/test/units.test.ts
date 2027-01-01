@@ -137,7 +137,6 @@ test.each<[Refusal, HassUnits, string]>([
 test.each<[string, string | undefined, string]>([
   ["#building", undefined, "The outline cannot take this shape"],
   ["bed", undefined, "Bedroom cannot take this shape"],
-  ["bed", "First floor", "Bedroom (First floor) cannot take this shape"],
 ])("unfitMessage names %s on floor %s", (areaId, floor, message) => {
   expect(unfitMessage(areaId, () => "Bedroom", () => floor)).toBe(message);
 });

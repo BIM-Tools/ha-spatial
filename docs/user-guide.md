@@ -93,7 +93,8 @@ Click your home's name in the bottom row.
 
 - Drag sides and corners. A corner snaps square to its neighbours; drop it elsewhere for a slanted wall, and zoom in to place it finer. The outline cannot be moved as a whole.
 - A straight wall takes a typed length if it has a square corner at one end, except in an outline with a courtyard.
-- Rooms on every floor make way; rooms on a side you pull out follow it. Dragging a corner, **Alt** or typing only makes them make way.
+- Rooms on every floor make way. Rooms follow a straight side pulled out 10 cm (4 in) or more; a slanted side only makes them make way.
+- Dragging a corner, **Alt** or typing also only makes them make way.
 - A room left outside, or 30 cm (6 in) wide or less, loses its drawing. So does a terrace the house grows over.
 - A warning colour (outline crosses itself, a side under 10 cm or 4 in, or a room cannot take the shape): not saved.
 - A room you start outside the outline stays outside, such as a terrace.

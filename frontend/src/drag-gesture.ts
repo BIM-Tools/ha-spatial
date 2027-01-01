@@ -114,13 +114,9 @@ export function floorPlansOf(
   usCustomary: boolean,
 ): FloorPlan[] {
   const floorOf = new Map(areas.map((area) => [area.area_id, area.floor_id]));
-  const floors = new Map<string | null, string[]>();
-  for (const areaId of footprints.keys()) {
-    if (areaId === BUILDING) continue;
-    const floorId = floorOf.get(areaId) ?? null;
-    floors.set(floorId, [...(floors.get(floorId) ?? []), areaId]);
-  }
-  return [...floors.values()].map((areaIds) => floorPlanOf(frame, areaIds, footprints, usCustomary));
+  const floorAt = (areaId: string) => floorOf.get(areaId) ?? null;
+  const ids = [...footprints.keys()].filter((areaId) => areaId !== BUILDING);
+  return [...new Set(ids.map(floorAt))].map((floor) => floorPlanOf(frame, ids.filter((areaId) => floorAt(areaId) === floor), footprints, usCustomary));
 }
 
 export interface TypedSide {

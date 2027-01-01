@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
 // Checks how the panel wires a drag of a wall or a side control: what it saves, records, hides and shows.
-import type { Polygon, Position } from "geojson";
+import type { Feature, Polygon, Position } from "geojson";
 import { afterEach, expect, test, vi } from "vitest";
 import { EMPTY, buttonNamed, handlers, liveMarkers, mapCanvas, nextFrame, onUpdateOf, resetFakes, settle, sources, chooseFromMenu, toasts } from "./panel-harness";
 import {
@@ -286,8 +286,20 @@ test("an outline drag that a room upstairs cannot take writes nothing, names it 
   handlers.mousedown(mouse(100, 200));
   handlers.mousemove(mouse(90, 200));
   handlers.mousemove(mouse(60, 200));
+  expect((sources["spatial-draft"].data as Feature).properties?.apart).toBe(true);
   handlers.mouseup(mouse(60, 200));
   expect(toasts).toEqual([{ message: "Attic (Loft) cannot take this shape" }]);
   expect(saves(connection)).toEqual([]);
   expect(shownRooms()).toEqual({ bath: BATH, attic: ATTIC });
+});
+
+test("Escape after a preview of an outline drag brings the stored rooms back", async () => {
+  const { connection } = await selectOutlineOverTwoFloors();
+  handlers.mousedown(mouse(100, 150));
+  handlers.mousemove(mouse(90, 150));
+  handlers.mousemove(mouse(70, 150));
+  expect(shownRooms()).toEqual({ bath: latticeBox(160, -800, 280, -400) });
+  key("keydown", "Escape");
+  expect(shownRooms()).toEqual({ bath: BATH, attic: ATTIC });
+  expect(saves(connection)).toEqual([]);
 });

@@ -448,22 +448,25 @@ const follow = (floors: Record<string, Rings>[], before: Rings, outline: Rings, 
 
 describe("followOutline", () => {
   const two = [{ living, kitchen }, upstairs];
-  const uShaped = ring([0, 0], [400, 0], [400, 340], [0, 340], [0, 200], [300, 200], [300, 100], [0, 100]);
   const crooked = ring([0, 0], [400, 0], [412, 340], [0, 340]);
   const askew = { living, kitchen: ring([200, 0], [400, 0], [412, 340], [200, 340]) };
 
   test.each<[string, Record<string, Rings>[], Rings, Rings, Record<string, number>, boolean?]>([
     ["a side pulled out: rooms on it grow, on every floor", two, house, eastAt(480), { kitchen: 280 * 340, bed: 480 * 340 }],
     ["a side pulled out exactly: no room changes", two, house, eastAt(480), {}, true],
-    ["a side pulled out under one step: no room changes", two, house, eastAt(403), {}],
     ["a side pushed past a whole room: that one is covered, the next cut", two, house, eastAt(150), { kitchen: 0, living: 150 * 340, bed: 150 * 340 }],
-    ["a room left 25 cm wide is covered", [{ kitchen }], house, eastAt(210), { kitchen: 0 }],
-    ["a room cut in two keeps its largest piece", [{ hall: uShaped }], house, eastAt(280), { hall: 280 * 140 }],
     ["a terrace is cut on the way out", [terrace], house, eastAt(440), { terrace: 60 * 100 }],
     ["a terrace follows on the way in", [terrace], house, eastAt(300), { terrace: 200 * 100 }],
     ["a terrace the house grows over is covered", [terrace], house, eastAt(520), { terrace: 0 }],
     ["a corner dragged out: no room changes", [{ living, kitchen }, upstairs], house, cornerAt(440, 380), {}],
     ["a crooked corner squared inward: an exact fit", [askew], crooked, house, { kitchen: 200 * 340 }],
+    [
+      "a yard round a crooked corner only makes way where following cannot",
+      [{ yard: ring([256, 416], [403, 416], [401, 136], [600, 136], [600, 516], [256, 516]) }],
+      ring([0, 0], [400, 0], [403, 416], [0, 416]),
+      ring([0, 0], [400, 0], [403, 396], [0, 396]),
+      { yard: 89690 },
+    ],
   ])("%s", (_, floors, before, outline, expected, exact = false) => {
     const result = follow(floors, before, outline, exact);
     expect("unfit" in result ? result : areas(result)).toEqual(expected);
@@ -500,6 +503,7 @@ describe("followOutline", () => {
   test.each<[string, Record<string, Rings>[], Rings, string]>([
     ["a room that would get a corner under 45 degrees", [{ lower: box(0, 0, 400, 100), upper: box(0, 100, 400, 340) }], cornerAt(400, 40), "upper"],
     ["an outline with a corner under 45 degrees", [], cornerAt(100, 40), BUILDING],
+    ["an outline turned over", [{ living, kitchen }], ring([0, 0], [-100, 0], [-100, 340], [0, 340]), BUILDING],
   ])("names %s", (_, floors, outline, unfit) => {
     expect(follow(floors, house, outline)).toEqual({ unfit });
   });

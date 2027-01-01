@@ -459,35 +459,34 @@ function followGroup(
 }
 
 export function followOutline(floors: readonly FloorPlan[], before: Rings, after: Rings, exact: boolean): Outcome | { unfit: string } {
-  if (!isStorable(after, floors[0]?.unitsPerStep ?? 0)) return { unfit: BUILDING };
-  const [from, to] = [oriented(before), oriented(after)];
-  const swept = [...subtract([from], [to]), ...subtract([to], [from])];
-  const shapes = new Map<string, Rings | null>([[BUILDING, after]]);
-  const lost = new Map<string, readonly Rings[]>();
-  const gained = new Map<string, readonly Rings[]>();
-  const covered: string[] = [];
-  const split: string[] = [];
-  for (const floor of floors) {
-    const near = [...floor.rooms].filter(([, rings]) => touches(rings, swept));
-    for (const inside of [true, false]) {
-      const rooms = new Map(near.filter(([, rings]) => isInside(rings, from) === inside));
-      if (!rooms.size) continue;
-      let outcome: ReturnType<typeof followGroup>;
-      try {
-        outcome = followGroup(floor, rooms, inside, before, after, exact);
-      } catch (error) {
-        // turf can fail on nearly parallel edges.
-        console.error(error);
-        return { unfit: BUILDING };
+  const turnedOver = doubleArea(before[0]) * doubleArea(after[0]) < 0;
+  if (turnedOver || !isStorable(after, floors[0]?.unitsPerStep ?? 0)) return { unfit: BUILDING };
+  const groups: Outcome[] = [];
+  try {
+    const [from, to] = [oriented(before), oriented(after)];
+    const swept = [...subtract([from], [to]), ...subtract([to], [from])];
+    for (const floor of floors) {
+      const near = [...floor.rooms].filter(([, rings]) => touches(rings, swept));
+      for (const inside of [true, false]) {
+        const rooms = new Map(near.filter(([, rings]) => isInside(rings, from) === inside));
+        if (!rooms.size) continue;
+        let outcome = followGroup(floor, rooms, inside, before, after, exact);
+        // Following can leave a sliver beside a slanted wall that making way alone does not.
+        if (!exact && typeof outcome !== "string" && ("unfit" in outcome || outcome.covered.length)) {
+          outcome = followGroup(floor, rooms, inside, before, after, true);
+        }
+        if (typeof outcome === "string") continue;
+        if ("unfit" in outcome) return outcome;
+        groups.push(outcome);
       }
-      if (typeof outcome === "string") continue;
-      if ("unfit" in outcome) return outcome;
-      for (const [id, rings] of outcome.shapes) shapes.set(id, rings);
-      for (const [id, parts] of outcome.lost) lost.set(id, parts);
-      for (const [id, parts] of outcome.gained) gained.set(id, parts);
-      covered.push(...outcome.covered);
-      split.push(...outcome.split);
     }
+  } catch (error) {
+    // turf can fail on nearly parallel edges.
+    console.error(error);
+    return { unfit: BUILDING };
   }
+  const shapes = new Map<string, Rings | null>([[BUILDING, after], ...groups.flatMap((group) => [...group.shapes])]);
+  const [lost, gained] = (["lost", "gained"] as const).map((key) => new Map(groups.flatMap((group) => [...group[key]])));
+  const [covered, split] = (["covered", "split"] as const).map((key) => groups.flatMap((group) => group[key]));
   return { areaId: BUILDING, shapes, lost, gained, covered, split, gaps: [] };
 }
