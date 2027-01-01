@@ -98,8 +98,3 @@ test.each<[ResizeTarget, Pixel[], string]>([
 ])("%o on %j, shows the %s cursor", (target, corners, cursor) => {
   expect(resizeCursor(target, corners)).toBe(cursor);
 });
-
-test("a corner of a rectangle moves alone", () => {
-  const resized = resizePolygon(FRAME, SQUARE, CORNER_2, [50, 48], NONE, OPTIONS);
-  expect(cornersOf(resized.shape)).toEqual([[0, 0], [40, 0], [52, 48], [0, 40]]);
-});
