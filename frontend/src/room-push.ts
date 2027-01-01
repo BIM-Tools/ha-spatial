@@ -424,6 +424,17 @@ function movedOutlineSides(before: Rings, after: Rings): MovedSide[] {
   });
 }
 
+// Never adds floor. Trimming the whole wall beside a short edge instead would part the room from its neighbours.
+function withoutShortEdge(ring: readonly LatticePoint[], step: number): readonly LatticePoint[] {
+  const at = edgesOf(ring).findIndex((edge) => lengthOf(edge) < step);
+  if (at < 0) return ring;
+  const [smaller] = [at, (at + 1) % ring.length]
+    .map((end) => ring.filter((_, index) => index !== end))
+    .filter((each) => doubleArea(each) <= doubleArea(ring))
+    .sort((a, b) => doubleArea(b) - doubleArea(a));
+  return smaller ? withoutShortEdge(smaller, step) : ring;
+}
+
 function canStore(plan: FloorPlan, areaId: string, rings: Rings, inside: boolean): boolean {
   const walls = plan.outline!.flatMap(edgesOf);
   return (
@@ -450,12 +461,14 @@ function followGroup(
   const drag: Drag = { plan, gesture: { kind: "stretch", areaId: BUILDING, sides: [], exact }, inside, originals: rooms, startsInside: () => inside };
   const neighbours = pushNeighbours(drag, now);
   pullNeighbours(drag, neighbours, now, vacated);
-  trimAll(drag, neighbours, now);
+  if (before) trimAll(drag, neighbours, now);
   const changed = roundCorners(drag, neighbours, new Map());
+  if (!before) {
+    for (const [id, rings] of changed) if (rings) changed.set(id, tidy(rings).map((ring) => withoutShortEdge(ring, plan.unitsPerStep)));
+  }
   for (const [id, rings] of changed) {
     const result = rings && tidy(rings);
-    // Under a new outline every room here crosses it, so one that comes out as it was is not stored either.
-    if (result && (!before || !sameShape(result, tidy(rooms.get(id)!))) && !canStore(plan, id, result, inside)) return { unfit: id };
+    if (result && !sameShape(result, tidy(rooms.get(id)!)) && !canStore(plan, id, result, inside)) return { unfit: id };
   }
   return outcomeOf(drag, neighbours, changed, []);
 }
