@@ -1283,6 +1283,7 @@ class SpatialPanel extends LitElement {
     const outline = onFloor && this._state.outline.type === "Polygon" ? this._state.outline : undefined;
     const texts = Object.fromEntries(Object.entries(this._roomValues).map(([id, value]) => [id, value.text]));
     this._labels.show(rooms, outline, this.hass?.areas ?? {}, texts);
+    this._editor?.placeSides();
   }
 
   private get _colourKind(): ColourBy | undefined {

@@ -20,6 +20,7 @@ export interface LabelRequest {
   name?: Size;
   viewport?: Size;
   drawing?: boolean;
+  open?: number;
 }
 
 const NAME_CHIP_INDEX = -1;
@@ -83,7 +84,7 @@ function placeSmallShapeChips(sides: readonly ScreenSide[], sideSizes: readonly 
   if (right !== undefined && left !== undefined) putOrFlip(right, left, { x: CLEARANCE_PX + sideSizes[right].width / 2, y: 0 }, sideSizes[right]);
 }
 
-function placeOutsideChips(sides: readonly ScreenSide[], sideSizes: readonly Size[], controls: readonly ScreenBox[], placed: readonly ScreenBox[], put: Put) {
+function placeOutsideChips(sides: readonly ScreenSide[], sideSizes: readonly Size[], controls: readonly ScreenBox[], placed: readonly ScreenBox[], put: Put, open?: number) {
   const outward = isClockwiseOnScreen(sides) ? 1 : -1;
   sides.forEach(({ midpoint, edge }, index) => {
     const length = Math.hypot(edge.x, edge.y);
@@ -93,11 +94,11 @@ function placeOutsideChips(sides: readonly ScreenSide[], sideSizes: readonly Siz
     const distance = CLEARANCE_PX + (Math.abs(normal.x) * size.width + Math.abs(normal.y) * size.height) / 2;
     const offset = { x: normal.x * distance, y: normal.y * distance };
     const box = { centre: { x: midpoint.x + offset.x, y: midpoint.y + offset.y }, size };
-    if (![...controls, ...placed].some((other) => overlaps(box, other))) put(index, offset, size);
+    if (![...(index === open ? [] : controls), ...placed].some((other) => overlaps(box, other))) put(index, offset, size);
   });
 }
 
-export function placeLabels({ sides, sideSizes, box, area, controls = [], name, viewport, drawing = false }: LabelRequest): LabelPlaces {
+export function placeLabels({ sides, sideSizes, box, area, controls = [], name, viewport, drawing = false, open }: LabelRequest): LabelPlaces {
   const offsets: (Pixel | undefined)[] = sides.map(() => undefined);
   const placed: ScreenBox[] = [];
   let nameOffset: Pixel | undefined;
@@ -123,7 +124,7 @@ export function placeLabels({ sides, sideSizes, box, area, controls = [], name, 
   } else if (small) {
     placeSmallShapeChips(sides, sideSizes, putOrFlip);
   } else {
-    placeOutsideChips(sides, sideSizes, controls, placed, put);
+    placeOutsideChips(sides, sideSizes, controls, placed, put, open);
   }
   const roomForArea = box.width >= MIN_AREA_LABEL_BOX.width && box.height >= MIN_AREA_LABEL_BOX.height && ![...placed, ...controls].some((other) => overlaps(area, other));
   if (roomForArea) placed.push(area);
