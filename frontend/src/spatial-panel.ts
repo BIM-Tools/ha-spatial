@@ -590,6 +590,7 @@ class SpatialPanel extends LitElement {
     else if (control === "looks-right") editor?.lengthChecked();
     else if (control === "discard") editor?.discardRoom();
     else if (control === "add-room") editor?.addRoom();
+    else if (control === "draw-outline") editor?.drawOutline();
     else if (control === "pick-again") this._setAligning(false);
     else if (control === "next-floor" && step.floor !== undefined) this._showFloor(step.floor);
   }
@@ -628,8 +629,8 @@ class SpatialPanel extends LitElement {
   private get _canPickBuilding() {
     const editor = this._editor;
     if (!editor || editor.aligning || editor.gesture) return false;
-    if (this._state.bearing === null) return this._step()?.kind === "pick";
-    return this._state.outline.type !== "Polygon" && this._state.floor !== "all";
+    const kind = this._step()?.kind;
+    return kind === "pick" || kind === "outline-question" || kind === "draw-outline";
   }
 
   private _pointAtBuilding(event: MapMouseEvent) {
