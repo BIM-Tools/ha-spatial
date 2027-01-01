@@ -152,7 +152,7 @@ export class RoomEditor {
 
   plan(floorName: (floor: string | null) => string): Pick<
     Plan,
-    "outlineStored" | "outlineOffer" | "checkingLength" | "newRoom" | "lengthTip" | "outlineTypable" | "floors" | "aligning" | "selected" | "addBand" | "next" | "roomDrawn"
+    "outlineStored" | "outlineOffer" | "checkingLength" | "newRoom" | "lengthTip" | "outlineTypable" | "ring" | "floors" | "aligning" | "selected" | "addBand" | "next" | "roomDrawn"
   > {
     const offered = this._offeredOutline();
     const frame = this._host.siteFrame();
@@ -171,6 +171,7 @@ export class RoomEditor {
       newRoom: Boolean(this._pendingNewRoom),
       lengthTip: this._lengthTip === "shown" && this._selected !== undefined && this._selected !== BUILDING,
       outlineTypable: Boolean(outline && frame && outlineTakesLength(frame, outline)),
+      ring: this._interaction?.ringCloses ? "closes" : this._interaction?.ringOpen ? "open" : undefined,
       floors,
       aligning: this.aligning,
       selected: this._selected,
@@ -232,6 +233,10 @@ export class RoomEditor {
 
   showPreview() {
     this._interaction?.showPreview();
+  }
+
+  placeSides() {
+    this._sides?.place();
   }
 
   addLayers(map: MapLibreMap, colours: LayerColours) {

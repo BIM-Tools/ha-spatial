@@ -215,7 +215,7 @@ export const layerColours = (paint: MapPaint, kind?: ColourBy): LayerColours => 
   "spatial-preview-start": { "circle-color": paint.primary, "circle-stroke-color": paint.handleFill },
   "spatial-snap-line": { "line-color": paint.accent },
   "spatial-snap-point": { "circle-color": paint.accent, "circle-stroke-color": paint.handleFill },
-  "spatial-snap-marker": { "circle-color": paint.handleFill, "circle-stroke-color": paint.accent },
+  "spatial-snap-marker": { "circle-color": paint.handleFill, "circle-stroke-color": paint.primary },
 });
 
 export const HATCH = "spatial-hatch";

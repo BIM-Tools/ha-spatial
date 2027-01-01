@@ -2,7 +2,8 @@
 
 import type { LineString, Point } from "geojson";
 import type { MapMouseEvent } from "maplibre-gl";
-import { addCorner, closesRing } from "./plan";
+import { BUILDING } from "./areas";
+import { addCorner, closesRing, ringChange } from "./plan";
 import type { PointerSnap, Snapping } from "./pointer-snap";
 import type { LatticePoint } from "./lattice";
 import type { PlanFrame } from "./site-frame";
@@ -28,6 +29,10 @@ export class CornerRing {
 
   get open() {
     return Boolean(this._ring);
+  }
+
+  get closes() {
+    return this._ring !== undefined && "change" in ringChange(this._ring.frame, BUILDING, this._ring.corners);
   }
 
   clear() {

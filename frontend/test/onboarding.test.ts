@@ -29,6 +29,7 @@ const PLAN: Plan = {
   addBand: false,
   next: "hall",
   roomDrawn: true,
+  ring: undefined,
 };
 const DONE = [shapedAll(GROUND), shapedAll(LOFT), NONE];
 const USE_DIRECTION = [{ control: "use-map-direction", label: "Use map direction" }];
@@ -96,7 +97,7 @@ test.each<[string, Partial<Plan>, object]>([
   [
     "no map building: draw the outline",
     { outlineStored: false, next: BUILDING },
-    { kind: "draw-outline", text: "Draw the outline of your home", detail: "Click each corner; click the first corner to finish. Or click another building." },
+    { kind: "draw-outline", text: "Draw the outline of your home", detail: "Click each corner, or click a building on the map." },
   ],
   [
     "after Use outline: check one length",
@@ -157,14 +158,16 @@ test.each<[string, Partial<Plan>, object]>([
 });
 
 test.each([
-  [true, "Tap your home", "Tap its building on the map", "Tap the front wall of your home", "Or tap another building.", "Tap each corner; tap the first corner to finish. Or tap another building."],
-  [false, "Click your home", "Point at a building to light it up, then click it.", "Click the front wall of your home", "Or click another building.", "Click each corner; click the first corner to finish. Or click another building."],
-])("with coarse %s the guide says tap or click", (coarse, pick, pickDetail, align, offerEnd, drawDetail) => {
+  [true, "Tap your home", "Tap its building on the map", "Tap the front wall of your home", "Or tap another building.", "Tap each corner, or tap a building on the map.", "Tap each corner.", "Tap the first corner to finish."],
+  [false, "Click your home", "Point at a building to light it up, then click it.", "Click the front wall of your home", "Or click another building.", "Click each corner, or click a building on the map.", "Click each corner.", "Click the first corner to finish."],
+])("with coarse %s the guide says tap or click", (coarse, pick, pickDetail, align, offerEnd, drawDetail, openDetail, closeDetail) => {
   expect(nextStep({ ...PLAN, aligned: false, coarse })).toMatchObject({ kind: "pick", text: pick, detail: pickDetail });
   expect(nextStep({ ...PLAN, aligned: false, aligning: true, coarse }).text).toBe(align);
   const offer = nextStep({ ...PLAN, outlineStored: false, next: BUILDING, outlineOffer: "9.8 × 7.6 m", coarse });
   expect(offer.detail).toBe(`9.8 × 7.6 m. ${offerEnd}`);
   expect(nextStep({ ...PLAN, outlineStored: false, next: BUILDING, coarse }).detail).toBe(drawDetail);
+  expect(nextStep({ ...PLAN, outlineStored: false, next: BUILDING, coarse, ring: "open" }).detail).toBe(openDetail);
+  expect(nextStep({ ...PLAN, outlineStored: false, next: BUILDING, coarse, ring: "closes" }).detail).toBe(closeDetail);
   expect(nextStep({ ...PLAN, outlineStored: false, next: BUILDING, outlineOffer: "9.80 x 7.60 m" }).detail).toBe("9.80 x 7.60 m. Or click another building.");
 });
 

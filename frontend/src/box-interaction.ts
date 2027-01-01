@@ -552,6 +552,10 @@ export class BoxInteraction implements TouchTarget {
     return this._ring.open;
   }
 
+  get ringCloses() {
+    return this._ring.closes;
+  }
+
   dropCorner(): boolean {
     return this._ring.dropCorner();
   }

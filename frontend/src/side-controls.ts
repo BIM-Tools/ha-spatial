@@ -28,6 +28,7 @@ export interface SideControls {
   moving: [Position, Position] | undefined;
   typing: Side | undefined;
   follow(draft: Polygon, held: ResizeTarget): ScreenBox[];
+  place(): void;
   hide(hidden: boolean): void;
   remove(): Side | undefined;
 }
@@ -40,8 +41,9 @@ export interface SideOptions {
   avoid?: () => readonly ScreenBox[];
 }
 
+const GRIP_LONG_PX = 28;
 const gripStyle = (across: boolean) =>
-  `${planPill}; width: ${across ? 28 : 20}px; height: ${across ? 20 : 28}px; padding: 0; border: 1.5px solid var(--primary-color)`;
+  `${planPill}; width: ${across ? GRIP_LONG_PX : 20}px; height: ${across ? 20 : GRIP_LONG_PX}px; padding: 0; border: 1.5px solid var(--primary-color)`;
 // Mouse moves and releases are not listed, so a drag goes on across a control.
 const MAP_EVENTS = ["mousedown", "touchstart", "touchmove", "touchend", "click", "dblclick", "keydown"];
 
@@ -214,6 +216,7 @@ export function showSideControls({ map, room, editing, actions, avoid }: SideOpt
       box: shape.box,
       area: { centre: shape.centre, size: { width: 0, height: 0 } },
       controls: avoid?.(),
+      open: field && openEdge,
       viewport: viewportOf(map.getContainer()),
     }).sides;
     markers.forEach((each, edgeIndex) => {
@@ -233,8 +236,11 @@ export function showSideControls({ map, room, editing, actions, avoid }: SideOpt
     });
     const small = isSmall(shape.box);
     grips.forEach((grip, edgeIndex) => {
-      grip?.setLngLat(labelOf(edgeIndex).at as [number, number]);
-      if (grip) grip.getElement().style.visibility = small ? "hidden" : "";
+      if (!grip) return;
+      grip.setLngLat(labelOf(edgeIndex).at as [number, number]);
+      const { edge } = shape.sides[drawnIndex(edgeIndex)];
+      const short = Math.hypot(edge.x, edge.y) < GRIP_LONG_PX;
+      grip.getElement().style.visibility = small || short ? "hidden" : "";
     });
     if (field?.error) keepOnMap(map, field.error);
   }
@@ -247,6 +253,7 @@ export function showSideControls({ map, room, editing, actions, avoid }: SideOpt
   if (editing?.closed && document.activeElement === document.body) controls[open!]?.focus();
   const fields = sides.flatMap(({ typed }) => (typed ? [typed.side] : []));
   return {
+    place: onMove,
     typing: fields.find((side) => axisOf(side).along === 0) ?? fields[0],
     moving: openEdge === undefined ? undefined : endsOf(sides[openEdge].typed!.wall),
     follow(draft, held) {
