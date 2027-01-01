@@ -626,6 +626,7 @@ class SpatialPanel extends LitElement {
   private _flyToPlace = (event: CustomEvent<{ place: Place }>) => {
     this._closeSearch();
     this._searchedPlace = [event.detail.place.lon, event.detail.place.lat];
+    this._setAlignFrom(undefined);
     if (this._state.bearing === null) {
       this._setPick(undefined);
       this._setAligning(false);

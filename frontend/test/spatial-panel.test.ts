@@ -536,6 +536,19 @@ test("two points on a plan not yet aligned drop the picked building", async () =
   expect(sources["spatial-pick"].data).toEqual(EMPTY);
 });
 
+test("a found address drops the first point of Change alignment", async () => {
+  const { panel } = mountPanel({ site: ALIGNED_SITE_WITH_NOTHING_TO_DRAW });
+  await startAligning(panel);
+  handlers["style.load"]();
+  click(WEST_END);
+  expect(sources["spatial-place"].data).not.toEqual(EMPTY);
+  buttonNamed(panel, "Find an address")!.click();
+  await settle(panel);
+  const place = { label: "Domtoren", lat: 52.0907, lon: 5.1214, bbox: null };
+  panel.shadowRoot!.querySelector("spatial-address-search")!.dispatchEvent(new CustomEvent("place-pick", { detail: { place } }));
+  expect(sources["spatial-place"].data).toEqual(EMPTY);
+});
+
 test("a panel connected again has no first point left", async () => {
   const { panel } = mountPanel(UNALIGNED);
   await startAligning(panel);
