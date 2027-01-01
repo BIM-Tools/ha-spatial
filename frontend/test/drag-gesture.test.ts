@@ -2,7 +2,7 @@
 
 import { expect, test } from "vitest";
 import { BUILDING } from "../src/areas";
-import { applyLength, dragGesture, floorPlanOf, movedSide } from "../src/drag-gesture";
+import { applyLength, dragGesture, floorPlanOf, movedSide, typedOutline } from "../src/drag-gesture";
 import type { Rings, Side, LatticePoint } from "../src/lattice";
 import type { PressZone } from "../src/press-zone";
 import { type FloorPlan, type Gesture, applyGesture } from "../src/room-push";
@@ -125,6 +125,18 @@ test.each<[string, Side, Side, number, number[], string | undefined]>([
   const plan = { rooms: new Map([["kitchen", SQUARE]]), outline: box(-80, -80, 80, 80), unitsPerStep: 4, minWidthUnits: MIN_WIDTH_UNITS.metric };
   const applied = applyLength(plan, "kitchen", { side, wall }, units);
   expect(applied).toMatchObject({ result: { shapes: new Map([["kitchen", box(left, bottom, right, top)]]) }, stopped });
+});
+
+const TRAPEZIUM: Rings = [[[0, 0], [40, 0], [60, 40], [0, 40]]];
+const STEPPED: Rings = [[[0, 0], [100, 0], [100, 40], [60, 40], [60, 80], [0, 80]]];
+
+test.each<[string, Rings, Side, Side, number, LatticePoint[]]>([
+  ["a width past a slanted wall moves the square one", TRAPEZIUM, BOTTOM, wall([0, 40], [0, 0]), 60, [[-20, 0], [40, 0], [60, 40], [-20, 40]]],
+  ["a depth turns the slanted neighbour as a drag does", TRAPEZIUM, wall([0, 40], [0, 0]), BOTTOM, 60, [[0, -20], [40, -20], [60, 40], [0, 40]]],
+  ["a side of a step moves its own wall", STEPPED, wall([100, 40], [60, 40]), wall([100, 0], [100, 40]), 60, [[0, 0], [120, 0], [120, 40], [60, 40], [60, 80], [0, 80]]],
+])("a typed length on an outline: %s", (_name, rings, side, moved, units, corners) => {
+  const shape = typedOutline(FRAME, FRAME.polygonOf(rings), { side, wall: moved }, units);
+  expect(FRAME.ringsOf(shape)).toEqual([corners]);
 });
 
 const NOTCHED_OFF_GRID_AT_41: Rings = [[[0, 0], [48, 0], [48, 40], [41, 40], [41, 80], [0, 80]]];

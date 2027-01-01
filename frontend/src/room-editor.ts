@@ -6,7 +6,7 @@ import type { Map as MapLibreMap } from "maplibre-gl";
 import "./area-strip";
 import { type AreaEntry, BUILDING, NEW_ROOM, firstToDraw, newAreaName, stripOrder } from "./areas";
 import { BoxInteraction, type Drop, type EditorSnapshot } from "./box-interaction";
-import { type TypedSide, applyLength, floorPlanOf } from "./drag-gesture";
+import { type TypedSide, applyLength, floorPlanOf, typedOutline } from "./drag-gesture";
 import { dropMessage } from "./drop-message";
 import { type Change, History, type RoomProperties, type SiteFields, clearChange, dropChange, roomProperties, startOverChange } from "./history";
 import type { LayerColours } from "./map-paint";
@@ -17,7 +17,7 @@ import type { Outcome } from "./room-push";
 import type { ResizeTarget, ScreenBox } from "./screen";
 import { type SelectionView, addSelectionLayers, showCorners, showMapOutline, showMovingWall, showSelection } from "./selection-layers";
 import type { Editing } from "./length-field";
-import { type SideControls, type SideRoom, showSideControls } from "./side-controls";
+import { type SideControls, type SideRoom, outlineTakesLength, showSideControls } from "./side-controls";
 import { type LatticePoint, type Side, lengthOf, tidy } from "./lattice";
 import type { PlanFrame } from "./site-frame";
 import { snapCandidatesFor } from "./snap";
@@ -145,7 +145,7 @@ export class RoomEditor {
 
   plan(floorName: (floor: string | null) => string): Pick<
     Plan,
-    "outlineStored" | "outlineOffer" | "checkingLength" | "newRoom" | "lengthTip" | "outlineIsBox" | "floors" | "aligning" | "selected" | "addBand" | "next"
+    "outlineStored" | "outlineOffer" | "checkingLength" | "newRoom" | "lengthTip" | "outlineTypable" | "floors" | "aligning" | "selected" | "addBand" | "next"
   > {
     const offered = this._offeredOutline();
     const frame = this._host.siteFrame();
@@ -163,7 +163,7 @@ export class RoomEditor {
       checkingLength: this._checkingLength && this._selected === BUILDING && this._footprints.has(BUILDING),
       newRoom: Boolean(this._pendingNewRoom),
       lengthTip: this._lengthTip === "shown" && this._selected !== undefined && this._selected !== BUILDING,
-      outlineIsBox: Boolean(outline && frame && isAxisRectangle(frame, outline)),
+      outlineTypable: Boolean(outline && frame && outlineTakesLength(frame, outline)),
       floors,
       aligning: this.aligning,
       selected: this._selected,
@@ -667,18 +667,19 @@ export class RoomEditor {
       this._editing = then ? { side: then } : { side, closed: true };
       return this._showSides();
     }
-    const floor = floorPlanOf(frame, this._order().map((area) => area.area_id), this._footprints, isUsCustomary(hass));
-    const plan = areaId === BUILDING ? { ...floor, rooms: new Map([[BUILDING, frame.ringsOf(footprint)]]), outline: undefined } : floor;
-    const { result, stopped } = applyLength(plan, areaId, typed, units);
-    if (typeof result === "string" || stopped === "wall") {
-      return fail(noLengthMessage(typeof result === "string" ? result : "unchanged", stopped === "outline", hass));
-    }
-    Object.assign(this._editing!, { text, then, error: undefined });
-    if (areaId !== BUILDING) void this._drop(result, frame, stopped && noLengthMessage("unchanged", true, hass));
-    else {
-      const resized = reshapeChange(frame, BUILDING, footprint, frame.polygonOf(result.shapes.get(BUILDING)!));
+    if (areaId === BUILDING) {
+      const resized = reshapeChange(frame, BUILDING, footprint, typedOutline(frame, footprint, typed, units));
       if ("refusal" in resized) return fail(refusalMessage(resized.refusal, hass));
+      Object.assign(this._editing, { text, then, error: undefined });
       void this._whileSaving(() => this._apply(resized.change));
+    } else {
+      const plan = floorPlanOf(frame, this._order().map((area) => area.area_id), this._footprints, isUsCustomary(hass));
+      const { result, stopped } = applyLength(plan, areaId, typed, units);
+      if (typeof result === "string" || stopped === "wall") {
+        return fail(noLengthMessage(typeof result === "string" ? result : "unchanged", stopped === "outline", hass));
+      }
+      Object.assign(this._editing, { text, then, error: undefined });
+      void this._drop(result, frame, stopped && noLengthMessage("unchanged", true, hass));
     }
     this._lengthTip = "over";
     this._showSides();
