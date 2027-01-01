@@ -566,12 +566,14 @@ class SpatialPanel extends LitElement {
       : noRooms
         ? { kind: "done", text: "No rooms yet" }
         : step;
-    if (!line?.text || this._editor?.dragging || atBottom !== (!this.card && !this._failed && aboutRoomList(line.kind))) return nothing;
+    if (!(line?.text || line?.buttons?.length) || this._editor?.dragging || atBottom !== (!this.card && !this._failed && aboutRoomList(line.kind))) return nothing;
     const buttons = line.buttons ?? [];
     return html`<div class="guide ${line.detail || buttons.length ? "two-lines" : ""}">
-      <span class="lines"
-        ><span class="text">${line.text}</span>${line.detail ? html`<span class="detail">${line.detail}</span>` : nothing}</span
-      >
+      ${line.text
+        ? html`<span class="lines"
+            ><span class="text">${line.text}</span>${line.detail ? html`<span class="detail">${line.detail}</span>` : nothing}</span
+          >`
+        : nothing}
       ${buttons.length
         ? html`<span class="actions">
             ${buttons.map(

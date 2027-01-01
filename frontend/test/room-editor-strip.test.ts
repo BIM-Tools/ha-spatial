@@ -172,6 +172,9 @@ test("a floor done offers Next floor, lit, which opens the next floor with an ar
   await settle(panel);
   expect(buttonNamed(panel, "Loft")!.getAttribute("aria-pressed")).toBe("true");
   expect(guideText(panel)).toBe("Next room: Attic 1 of 1 on the Loft");
+  buttonNamed(panel, "Ground floor")!.click();
+  await settle(panel);
+  expect(guideText(panel)).toBe("");
 });
 
 test("pointing at a pill outlines its room, and pointing at a room marks its pill", async () => {

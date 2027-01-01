@@ -140,6 +140,8 @@ Guide line
 | Rule | Why or where |
 | --- | --- |
 | `nextStep` returns one step, derived from the plan each time | Nothing stored; one instruction on screen |
+| `<Floor> done` and `Next floor` only after a room's first shape in this visit to the floor | Else the line repeats the floor buttons |
+| A drop's toast says only what the floor in view cannot show, without Undo | The toolbar has Undo |
 
 New room
 

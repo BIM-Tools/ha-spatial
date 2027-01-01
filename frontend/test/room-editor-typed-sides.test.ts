@@ -196,16 +196,15 @@ test("a focus taken while a typed length saves stays where it went", async () =>
   other.remove();
 });
 
-test.each<[string, string, number, string[], number]>([
-  ["shorter leaves the neighbour that shared the wall where it was", "3", 30, ["kitchen"], 0],
-  ["longer pushes it, with one toast", "5", 50, ["bath", "kitchen"], 1],
-])("a width typed %s", async (_name, value, right, written, toasted) => {
+test.each<[string, string, number, string[]]>([
+  ["shorter leaves the neighbour that shared the wall where it was", "3", 30, ["kitchen"]],
+  ["longer pushes it", "5", 50, ["bath", "kitchen"]],
+])("a width typed %s", async (_name, value, right, written) => {
   const { connection } = await selectRoom(undefined, [feature("bath", pixelBox(40, 0, 80, 30))]);
   typeSide(0, value);
   await vi.waitFor(() => expect(saves(connection)).toHaveLength(1));
   expect(Object.keys(saves(connection)[0].areas).sort()).toEqual(written);
   expect(extent(saves(connection)[0].areas.kitchen)).toEqual([0, right, -30, 0]);
-  await vi.waitFor(() => expect(toasts).toHaveLength(toasted));
 });
 
 test("Tab applies a changed width and opens the depth, one undo step each, and an unchanged one only moves on", async () => {

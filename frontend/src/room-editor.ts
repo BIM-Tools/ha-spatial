@@ -64,6 +64,7 @@ export interface EditorHost {
 const SAVE_FAILED_ID = "spatial-save-failed";
 const TOAST_UNTIL_DISMISSED_MS = -1;
 const CLOSE_TOAST_MS = 0;
+const LOST_ROOM_TOAST_MS = 10_000;
 
 const polygonsOf = ({ shapes }: Outcome, frame: PlanFrame) =>
   new Map([...shapes].map(([id, rings]) => [id, rings && frame.polygonOf(rings)]));
@@ -97,6 +98,7 @@ export class RoomEditor {
   private _mapOutline?: Polygon;
   private _mapOutlineDeclined = false;
   private _checkingLength = false;
+  private _roomDrawn = false;
   private _savesAndRefreshes = 0;
 
   constructor(
@@ -150,7 +152,7 @@ export class RoomEditor {
 
   plan(floorName: (floor: string | null) => string): Pick<
     Plan,
-    "outlineStored" | "outlineOffer" | "checkingLength" | "newRoom" | "lengthTip" | "outlineTypable" | "floors" | "aligning" | "selected" | "addBand" | "next"
+    "outlineStored" | "outlineOffer" | "checkingLength" | "newRoom" | "lengthTip" | "outlineTypable" | "floors" | "aligning" | "selected" | "addBand" | "next" | "roomDrawn"
   > {
     const offered = this._offeredOutline();
     const frame = this._host.siteFrame();
@@ -174,6 +176,7 @@ export class RoomEditor {
       selected: this._selected,
       addBand: this._addBand,
       next: this._nextToDraw(),
+      roomDrawn: this._roomDrawn,
     };
   }
 
@@ -285,6 +288,7 @@ export class RoomEditor {
 
   setFloor(floor: string | null | "all") {
     this._floor = floor;
+    this._roomDrawn = false;
     this._pickedNext = undefined;
     this._clickedRoom = undefined;
     this._interaction?.modeChanged();
@@ -722,14 +726,17 @@ export class RoomEditor {
     const message = [dropMessage(outcome, (id) => this._nameOf(id), this._floorElsewhere), warning].filter(Boolean).join(". ");
     const save = async () => {
       await this._apply(change);
-      if (first && areaId !== BUILDING) this._lengthTip = this._lengthTip === "due" ? "shown" : "over";
+      if (first && areaId !== BUILDING) {
+        this._lengthTip = this._lengthTip === "due" ? "shown" : "over";
+        if (this._floor === at[0]) this._roomDrawn = true;
+      }
       if (first && this._picks().every((pick, index) => pick === at[index])) {
         this._pickedNext = undefined;
         this._clickedRoom = undefined;
         this._renaming = "";
         this._select(areaId);
       }
-      if (message) this._toastWithUndo(message, change);
+      if (message) this._host.toast({ message, duration: outcome.covered.length ? LOST_ROOM_TOAST_MS : undefined });
     };
     return { first, save };
   }

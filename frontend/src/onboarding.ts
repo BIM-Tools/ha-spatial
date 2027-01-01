@@ -35,6 +35,7 @@ export interface Plan {
   selected: string | undefined;
   addBand: boolean;
   next: string | undefined;
+  roomDrawn: boolean;
   coarse?: boolean;
 }
 
@@ -189,15 +190,16 @@ function roomStep(plan: Plan, floor: string | null, done: boolean): Step {
       floor,
     };
   }
-  if (done) return here.areas.length ? { kind: "done", text: `${here.name} done`, detail: add } : { kind: "done" };
+  const doneText = here.areas.length && plan.roomDrawn ? `${here.name} done` : undefined;
+  const doneLine = { text: doneText ?? add, detail: doneText && add };
+  if (done) return here.areas.length ? { kind: "done", ...doneLine } : { kind: "done" };
   const next = nextFloor(plan.floors, floor);
   const buttons: GuideButton[] = [];
   if (!plan.outlineStored) buttons.push({ control: "draw-outline", label: "Draw outline" });
-  if (next) buttons.push({ control: "next-floor", label: "Next floor" });
+  if (next && (doneText || !here.areas.length)) buttons.push({ control: "next-floor", label: "Next floor" });
   return {
     kind: "floor-done",
-    text: here.areas.length ? `${here.name} done` : `No areas on ${here.name}`,
-    detail: add,
+    ...(here.areas.length ? doneLine : { text: `No areas on ${here.name}`, detail: add }),
     buttons,
     lit: buttons.at(-1)?.control,
     floor: next?.floor ?? floor,

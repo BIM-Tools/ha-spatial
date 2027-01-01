@@ -119,7 +119,7 @@ test("Add room by Enter creates one area, saves it with the push in one write, a
   expect(Object.keys(saves(mounted.connection)[0].areas).sort()).toEqual(["kitchen", "room_1"]);
   expect(activeFilter()).toEqual(["==", ["get", "area_id"], "room_1"]);
   expect(asks(mounted)).toBe(false);
-  expect(toasts.at(-1)?.message).toBe("Kitchen made room for Room 1");
+  expect(toasts).toEqual([]);
   expect((sources["spatial-draft"].data as FeatureCollection).features).toEqual([]);
   buttonNamed(mounted.panel, "Undo")!.click();
   await vi.waitFor(() => expect(saves(mounted.connection)).toHaveLength(2));
@@ -377,25 +377,26 @@ test.each<[string, object, string]>([
   expect(saves(mounted.connection)).toHaveLength(1);
 });
 
+const attic = { type: "Feature", id: "attic", geometry: KITCHEN, properties: { floor_id: "loft", level: 1 } };
 const askedAfterAToast = async () => {
-  const mounted = await allPlaced();
-  await draw(mounted, true);
-  await addRoom(mounted);
-  const toast = toasts.at(-1)!;
-  expect(toast.message).toBe("Kitchen made room for Room 1");
-  return { mounted, toast };
+  const mounted = mountEditor();
+  mounted.setRegistry([areaEntry("kitchen", "Kitchen", "ground"), areaEntry("attic", "Attic", "loft")]);
+  mounted.setFeed([kitchenFeature(KITCHEN), attic]);
+  await showFloor(mounted.panel, "Loft");
+  await chooseFromMenu(mounted.panel, "Clear Loft");
+  await vi.waitFor(() => expect(toasts.at(-1)?.message).toBe("Loft cleared"));
+  await showFloor(mounted.panel);
+  return { mounted, toast: toasts.at(-1)! };
 };
 
 test("an earlier toast's Undo takes back the change it names, and the draft with it", async () => {
   const { mounted, toast } = await askedAfterAToast();
-  const pastNewRoomsAddBand: [number, number] = [110, 0];
-  drag(pastNewRoomsAddBand, [140, 30]);
-  await settle(mounted.panel);
+  await draw(mounted, true);
   expect(asks(mounted)).toBe(true);
   toast.action!.action();
   await vi.waitFor(() => expect(saves(mounted.connection)).toHaveLength(2));
   await settle(mounted.panel);
-  expect(saves(mounted.connection)[1].areas).toEqual({ kitchen: KITCHEN, room_1: null });
+  expect(saves(mounted.connection)[1]).toMatchObject({ areas: { attic: KITCHEN } });
   expectDropped(mounted);
 });
 
@@ -405,8 +406,7 @@ test("with a newer change after it, an earlier toast's Undo leaves the draft too
   drag([20, 25], [-60, 25]);
   await vi.waitFor(() => expect(saves(mounted.connection)).toHaveLength(2));
   await settle(mounted.panel);
-  drag([100, 0], [140, 30]);
-  await settle(mounted.panel);
+  await draw(mounted);
   expect(asks(mounted)).toBe(true);
   toast.action!.action();
   await settle(mounted.panel);

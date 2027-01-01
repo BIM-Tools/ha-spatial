@@ -21,7 +21,7 @@ Open **Floor plan** in the sidebar. One line says what to do next: at the top du
 
    ![The line names the next room](images/draw.png)
 
-8. Press **Next floor** and repeat. **All** shows your floors stacked. Skipped the outline: **Draw outline** appears when a floor is done.
+8. Press **Next floor** (shown once you draw the floor's last room) or pick a floor, and repeat. **All** shows your floors stacked. Skipped the outline: **Draw outline** appears when a floor is done.
 
    ![All floors stacked above the map](images/all.png)
 
@@ -63,7 +63,7 @@ Rooms do not overlap: the one you drag wins.
 | Move a room away from it | Stays; takes the floor back if yours lay inside it without touching its outer walls |
 | Hold **Alt** | Still makes way, but never grows: pulling a wall in leaves a gap |
 
-A message says what happened and offers **Undo**.
+A message names a room that lost its drawing and counts the rooms changed on other floors.
 
 ### Type a length
 
