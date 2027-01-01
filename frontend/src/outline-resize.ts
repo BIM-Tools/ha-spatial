@@ -5,7 +5,7 @@ import type { Map as MapLibreMap } from "maplibre-gl";
 import { BUILDING } from "./areas";
 import type { DraftPreview } from "./drag-preview";
 import { isResizable, resizePolygon, resizeTargetAt } from "./edge-drag";
-import { isAxisRectangle, reshapeChange } from "./plan";
+import { reshapeChange } from "./plan";
 import { type PointerSnap, type Snapping, snapRadiusPx } from "./pointer-snap";
 import { type Pixel, type ResizeTarget, resizeCursor, type ScreenBox, movedToDrag } from "./screen";
 import type { PlanFrame } from "./site-frame";
@@ -59,10 +59,9 @@ export class OutlineResize {
   }
 
   cursorOf(target: ResizeTarget): string {
-    const { footprints, siteFrame } = this._state();
-    const footprint = footprints.get(BUILDING)!;
-    const corners = footprint.coordinates[0].map((corner) => this._map.project(corner as [number, number]));
-    return resizeCursor(target, corners, Boolean(siteFrame && !isAxisRectangle(siteFrame, footprint)));
+    if (target.kind === "corner") return "move";
+    const corners = this._state().footprints.get(BUILDING)!.coordinates[0].map((corner) => this._map.project(corner as [number, number]));
+    return resizeCursor(target, corners);
   }
 
   start(target: ResizeTarget, pixel: Pixel, coarse: boolean): boolean {

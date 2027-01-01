@@ -34,14 +34,13 @@ export const distanceToSegment = (pixel: Pixel, from: Pixel, to: Pixel) => {
 
 const ACROSS_EDGE_CURSORS = ["ns-resize", "nesw-resize", "ew-resize", "nwse-resize"];
 
-export function resizeCursor({ kind, index }: ResizeTarget, corners: Pixel[], cornerMovesFreely = false): string {
+export function resizeCursor({ kind, index }: ResizeTarget, corners: Pixel[]): string {
   const from = corners[index];
   if (kind === "edge") {
     const to = corners[(index + 1) % corners.length];
     const degrees = (Math.atan2(to.y - from.y, to.x - from.x) * 180) / Math.PI;
     return ACROSS_EDGE_CURSORS[Math.round((degrees + 180) / 45) % 4];
   }
-  if (cornerMovesFreely) return "move";
   const opposite = corners[(index + 2) % 4];
   return (from.x - opposite.x) * (from.y - opposite.y) > 0 ? "nwse-resize" : "nesw-resize";
 }

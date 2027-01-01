@@ -181,9 +181,11 @@ export function showSideControls({ map, room, editing, actions, avoid }: SideOpt
   let plain = false;
   function place(draft: Polygon) {
     drawn = draft;
-    const draftPlaces = rectangle ? axisSides(room.frame.ringsOf(draft)[0]) : [];
+    const draftPlaces = rectangle && isAxisRectangle(room.frame, draft) ? axisSides(room.frame.ringsOf(draft)[0]) : [];
+    // A slanted or flat draft has no four places, so its labels stay with their edges.
+    const boxed = new Set(draftPlaces).size === 4;
     const now = sideLabels(room.frame, draft, room.units);
-    const labelOf = (edgeIndex: number) => now[rectangle ? draftPlaces.indexOf(sides[edgeIndex].place!) : edgeIndex];
+    const labelOf = (edgeIndex: number) => now[boxed ? draftPlaces.indexOf(sides[edgeIndex].place!) : edgeIndex];
     controls.forEach((control, edgeIndex) => {
       if (!control || control === field?.element) return;
       const { text } = labelOf(edgeIndex);
@@ -211,7 +213,7 @@ export function showSideControls({ map, room, editing, actions, avoid }: SideOpt
     }).sides;
     markers.forEach((each, edgeIndex) => {
       if (!each) return;
-      const stands = given[edgeIndex] ? edgeIndex : opposite(edgeIndex);
+      const stands = given[edgeIndex] || (rectangle && !boxed) ? edgeIndex : opposite(edgeIndex);
       let offset = given[stands] ?? (edgeIndex === openEdge ? { x: 0, y: 0 } : undefined);
       if (offset && !plain && controls[edgeIndex] instanceof HTMLButtonElement) {
         const own = shape.sides[drawnIndex(stands)];
