@@ -2,7 +2,6 @@
 // Custom: no library drags a ring this way. Limits: the outer ring only; a diagonal edge snaps to nothing.
 
 import type { Polygon, Position } from "geojson";
-import { isAxisRectangle } from "./plan";
 import type { LatticePoint } from "./lattice";
 import { type Pixel, type ResizeTarget, distanceToSegment } from "./screen";
 import type { PlanFrame } from "./site-frame";
@@ -40,15 +39,10 @@ export function resizePolygon(
   let sources: SnapSource[] = [];
   let offset: LatticePoint = [0, 0];
   if (kind === "corner") {
-    const snapped = snapPoint(pointer, keptFrom(at(1)), options);
+    const neighbours = [corners[at(-1)], corners[at(1)]];
+    const snapped = snapPoint(pointer, { ...keptFrom(at(1)), firstCornersByAxis: [neighbours, neighbours] }, options);
     offset = [snapped.point[0] - corners[index][0], snapped.point[1] - corners[index][1]];
     moved[index] = snapped.point;
-    if (isAxisRectangle(frame, shape)) {
-      for (const near of [at(-1), at(1)]) {
-        const [x, y] = corners[near];
-        moved[near] = x === corners[index][0] ? [snapped.point[0], y] : [x, snapped.point[1]];
-      }
-    }
     sources = snapped.sources;
   } else {
     const [start, end] = [corners[index], corners[at(1)]];

@@ -373,7 +373,7 @@ test("dragging the outline turns its open field into a plain length", async () =
   handlers.mousedown(mouse(99, 150));
   handlers.mousemove(mouse(110, 150));
   expect(sideField()).toBeUndefined();
-  expect(editorMarkers().map((marker) => marker.element.textContent).filter((text) => text?.endsWith(" m"))).toHaveLength(2);
+  expect(editorMarkers().map((marker) => marker.element.textContent).filter((text) => text?.endsWith(" m"))).toHaveLength(4);
   handlers.mouseup(mouse(110, 150));
   await settle(panel);
   expect(saves(connection)).toEqual([]);

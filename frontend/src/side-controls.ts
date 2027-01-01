@@ -84,13 +84,15 @@ interface ShownSide {
 function sidesShown({ areaId, footprint, frame, outline, roomEdges }: SideRoom): ShownSide[] {
   const rings: Rings = frame.ringsOf(footprint);
   const isOutline = areaId === BUILDING;
-  const rectangle = isAxisRectangle(frame, footprint);
+  const box = isAxisRectangle(frame, footprint);
+  // A corner drag can slant the outline, so it is no box here: every wall shows its own length.
+  const rectangle = box && !isOutline;
   const places = rectangle ? axisSides(rings[0]) : [];
   const handles = rectangle ? sideHandles(rings[0], roomEdges) : [];
   return edgesOf(rings[0]).map(([from, to], edgeIndex) => {
     const straight = from[0] === to[0] || from[1] === to[1];
     const shows = !rectangle || handles[edgeIndex];
-    const side = shows && straight && (rectangle || !isOutline) ? sideAt(rings, edgeIndex) : undefined;
+    const side = shows && straight && (box || !isOutline) ? sideAt(rings, edgeIndex) : undefined;
     const wall = side && movedSide(rings, side, outline);
     return {
       across: from[1] === to[1],
