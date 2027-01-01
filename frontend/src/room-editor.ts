@@ -5,23 +5,24 @@ import { html } from "lit";
 import type { Map as MapLibreMap } from "maplibre-gl";
 import "./area-strip";
 import { type AreaEntry, BUILDING, NEW_ROOM, firstToDraw, newAreaName, stripOrder } from "./areas";
-import { BoxInteraction, type Drop, type EditorSnapshot } from "./box-interaction";
-import { type TypedSide, applyLength, floorPlanOf, typedMove, typedOutline } from "./drag-gesture";
+import { BoxInteraction, type BoxInteractionCallbacks, type Drop, type EditorSnapshot } from "./box-interaction";
+import { type TypedSide, applyLength, floorPlanOf, floorPlansOf, typedMove, typedOutline } from "./drag-gesture";
 import { dropMessage } from "./drop-message";
 import { type Change, History, type RoomProperties, type SiteFields, clearChange, dropChange, roomProperties, startOverChange } from "./history";
 import type { LayerColours } from "./map-paint";
 import { byLevel } from "./map-view";
 import type { Plan } from "./onboarding";
-import { type ChangeOrRefusal, isAxisRectangle, overallSize, reshapeChange, ringChange } from "./plan";
+import { outlineResult } from "./outline-resize";
+import { isAxisRectangle, overallSize, ringChange } from "./plan";
 import type { Outcome } from "./room-push";
-import type { ResizeTarget, ScreenBox } from "./screen";
+import type { ScreenBox } from "./screen";
 import { type SelectionView, addSelectionLayers, showCorners, showMapOutline, showMovingWall, showSelection } from "./selection-layers";
 import type { Editing } from "./length-field";
 import { type SideControls, type SideRoom, outlineTakesLength, showSideControls } from "./side-controls";
 import { type LatticePoint, type Side, lengthOf, tidy } from "./lattice";
 import type { PlanFrame } from "./site-frame";
 import { snapCandidatesFor } from "./snap";
-import { type HassUnits, type Refusal, formatSize, isUsCustomary, lengthError, noLengthMessage, parseLength, refusalMessage, saveFailure, isLengthKey } from "./units";
+import { type HassUnits, type Refusal, formatSize, isUsCustomary, lengthError, noLengthMessage, parseLength, refusalMessage, saveFailure, isLengthKey, unfitMessage } from "./units";
 
 interface Connection {
   sendMessagePromise<T>(message: { type: string; [key: string]: unknown }): Promise<T>;
@@ -50,6 +51,7 @@ export interface EditorHost {
   units(): HassUnits;
   toast(toast: Toast): void;
   buildingName(): string;
+  floorName(floor: string | null): string;
   canRenameBuilding(): boolean;
   hideLabels(areaIds: string[]): void;
   previewRooms(shapes: ReadonlyMap<string, Polygon | null> | undefined): void;
@@ -62,6 +64,9 @@ export interface EditorHost {
 const SAVE_FAILED_ID = "spatial-save-failed";
 const TOAST_UNTIL_DISMISSED_MS = -1;
 const CLOSE_TOAST_MS = 0;
+
+const polygonsOf = ({ shapes }: Outcome, frame: PlanFrame) =>
+  new Map([...shapes].map(([id, rings]) => [id, rings && frame.polygonOf(rings)]));
 
 const ENTER_PRESSABLE_CONTROLS = "button, a[href], select, textarea, summary, [role=button], [role=menuitem], [role=option], [role=tab]";
 
@@ -209,11 +214,10 @@ export class RoomEditor {
     this._interaction = new BoxInteraction(map, {
       snapshot: () => this._snapshot(),
       onDrop: (outcome, frame) => (outcome.areaId === NEW_ROOM ? this._askForNewRoom({ outcome, frame }) : void this._drop(outcome, frame)),
-      onPreview: (outcome, frame) =>
-        this._previewShapes(outcome && new Map([...outcome.shapes].map(([id, rings]) => [id, rings && frame.polygonOf(rings)]))),
+      onPreview: (outcome, frame) => this._previewShapes(outcome && polygonsOf(outcome, frame)),
       onStateChanged: () => this._host.requestUpdate(),
       onRefused: (refusal) => this._refuse(refusal),
-      onResize: (outline, resized, frame) => this._resize(reshapeChange(frame, BUILDING, outline, resized)),
+      onUnfit: (areaId) => this._host.toast({ message: unfitMessage(areaId, (id) => this._nameOf(id), this._floorElsewhere) }),
       onResizing: (resizing) => this._resizing(resizing),
       onPickRoom: (areaId) => this._pickRoom(areaId),
       onRing: (corners, frame) => this._closeRing(corners, frame),
@@ -445,6 +449,7 @@ export class RoomEditor {
       units: this._host.units(),
       nameOf: (areaId) => this._nameOf(areaId),
       floorAreaIds: this._order().map((area) => area.area_id),
+      areas: this._areas,
       footprints: this._footprints,
       mapGuide: this._mapGuide(),
       outlineByCorners: this._outlineByCorners(),
@@ -460,6 +465,11 @@ export class RoomEditor {
     if (areaId === BUILDING) return this._host.buildingName();
     return this._areas.find((area) => area.area_id === areaId)?.name ?? areaId;
   }
+
+  private _floorElsewhere = (areaId: string): string | undefined => {
+    const floor = this._areas.find((area) => area.area_id === areaId)?.floor_id ?? null;
+    return this._floor === "all" || floor === this._floor ? undefined : this._host.floorName(floor);
+  };
 
   private _order() {
     return this._floor === "all" ? [] : stripOrder(this._areas, this._floor);
@@ -643,11 +653,6 @@ export class RoomEditor {
     if (this._sides.moving) this._interaction?.planChanged();
   }
 
-  private _resize(resized: ChangeOrRefusal) {
-    if ("refusal" in resized) return this._refuse(resized.refusal);
-    this._whileSaving(() => this._apply(resized.change));
-  }
-
   private _refuse(refusal: Refusal) {
     this._host.toast({ message: refusalMessage(refusal, this._host.units()) });
   }
@@ -668,12 +673,14 @@ export class RoomEditor {
       return this._showSides();
     }
     if (areaId === BUILDING) {
-      const resized = reshapeChange(frame, BUILDING, footprint, typedOutline(frame, footprint, typed, units));
-      if ("refusal" in resized) return fail(refusalMessage(resized.refusal, hass));
+      const floors = floorPlansOf(frame, this._areas, this._footprints, isUsCustomary(hass));
+      const result = outlineResult(frame, floors, footprint, typedOutline(frame, footprint, typed, units), true);
+      if ("refusal" in result) return fail(refusalMessage(result.refusal, hass));
+      if ("unfit" in result) return fail(unfitMessage(result.unfit, (id) => this._nameOf(id), this._floorElsewhere));
       const move = typedMove(typed, units);
       const moved = ({ from, to }: Side) => ({ from: move(from), to: move(to) });
       Object.assign(this._editing, { text, side: moved(side), then: then && moved(then), error: undefined });
-      void this._whileSaving(() => this._apply(resized.change));
+      void this._drop(result, frame);
     } else {
       const plan = floorPlanOf(frame, this._order().map((area) => area.area_id), this._footprints, isUsCustomary(hass));
       const { result, stopped } = applyLength(plan, areaId, typed, units);
@@ -712,7 +719,7 @@ export class RoomEditor {
     const { areaId } = outcome;
     const change = dropChange(outcome, frame, this._footprints, this._properties);
     const first = !this._footprints.has(areaId) && Boolean(change.after[areaId]);
-    const message = [dropMessage(outcome, (id) => this._nameOf(id)), warning].filter(Boolean).join(". ");
+    const message = [dropMessage(outcome, (id) => this._nameOf(id), this._floorElsewhere), warning].filter(Boolean).join(". ");
     const save = async () => {
       await this._apply(change);
       if (first && areaId !== BUILDING) this._lengthTip = this._lengthTip === "due" ? "shown" : "over";
@@ -740,15 +747,21 @@ export class RoomEditor {
     if (!shapes) this._showSides();
   }
 
-  private _resizing(resizing: { target: ResizeTarget; draft: Polygon } | undefined): readonly ScreenBox[] {
+  private _resizing(resizing: Parameters<BoxInteractionCallbacks["onResizing"]>[0]): readonly ScreenBox[] {
     if (Boolean(resizing) !== this._resizeLive) {
       this._resizeLive = Boolean(resizing);
       this._editing = undefined;
       showMovingWall(this._map);
       this._host.hideLabels(resizing ? this._order().map((area) => area.area_id) : []);
     }
-    if (resizing) return this._sides?.follow(resizing.draft, resizing.target) ?? [];
-    if (!this._saving) this._showSides();
+    if (resizing) {
+      this._host.previewRooms(resizing.outcome && polygonsOf(resizing.outcome, resizing.frame));
+      return this._sides?.follow(resizing.draft, resizing.target) ?? [];
+    }
+    if (!this._saving) {
+      this._host.previewRooms(undefined);
+      this._showSides();
+    }
     return [];
   }
 
@@ -817,24 +830,23 @@ export class RoomEditor {
   }
 
   private async _send(change: Change, side: "before" | "after") {
-    const batch = change[side];
-    const site = change.site?.[side];
-    const properties = Object.fromEntries(Object.entries(change.properties ?? {}).filter(([areaId]) => batch[areaId]));
-    this._writing = Object.keys(batch);
-    this._writingSite = Boolean(site);
+    const { [BUILDING]: outline, ...areas } = change[side];
+    const site = change.site?.[side] ?? (outline === undefined ? undefined : { outline });
+    const properties = Object.fromEntries(Object.entries(change.properties ?? {}).filter(([areaId]) => areas[areaId]));
+    this._writing = Object.keys(change[side]);
+    this._writingSite = Boolean(change.site);
     try {
-      await this._connection.sendMessagePromise(
-        site
-          ? { type: "spatial/area/update_geometries", areas: batch, properties, site }
-          : BUILDING in batch
-            ? { type: "spatial/site/update", outline: batch[BUILDING] }
-            : { type: "spatial/area/update_geometries", areas: batch, ...(change.properties && { properties }) },
-      );
+      await this._connection.sendMessagePromise({
+        type: "spatial/area/update_geometries",
+        areas,
+        ...(change.properties && { properties }),
+        ...(site && { site }),
+      });
     } finally {
       this._writingSite = false;
     }
     this._savesAndRefreshes++;
-    const footprints = site ? { ...batch, [BUILDING]: site.outline } : batch;
+    const footprints = site ? { ...areas, [BUILDING]: site.outline } : areas;
     for (const [areaId, footprint] of Object.entries(footprints)) {
       if (footprint) this._footprints.set(areaId, footprint);
       else this._footprints.delete(areaId);

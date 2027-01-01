@@ -376,7 +376,7 @@ test("dragging the outline turns its open field into a plain length", async () =
   expect(editorMarkers().map((marker) => marker.element.textContent).filter((text) => text?.endsWith(" m"))).toHaveLength(4);
   handlers.mouseup(mouse(110, 150));
   await settle(panel);
-  expect(saves(connection)).toEqual([]);
+  expect(saves(connection).map((save) => save.areas)).toEqual([{}]);
 });
 
 test("after the first room the guide says once that a length takes a typed size, until one is typed", async () => {

@@ -1,7 +1,7 @@
 // Checks lengths and areas in both of Home Assistant's unit systems and in several number formats.
 
 import { expect, test } from "vitest";
-import { type HassUnits, type Refusal, formatArea, formatDistance, formatLength, formatSize, lengthError, parseLength, refusalMessage, saveFailure, isLengthKey, typedLength } from "../src/units";
+import { type HassUnits, type Refusal, formatArea, formatDistance, formatLength, formatSize, lengthError, parseLength, refusalMessage, saveFailure, isLengthKey, typedLength, unfitMessage } from "../src/units";
 import { METRIC_UNITS as METRIC, US_UNITS as US, unitsOf } from "./units-fixture";
 
 const INCH_M = 0.0254;
@@ -132,6 +132,10 @@ test.each<[Refusal, HassUnits, string]>([
   ["no_floor", METRIC, "Too small: no floor is left inside the walls"],
 ])("refusalMessage words %s", (refusal, units, message) => {
   expect(refusalMessage(refusal, units)).toBe(message);
+});
+
+test("unfitMessage calls the outline by what it is, not by the home's name", () => {
+  expect(unfitMessage("#building", () => "Home")).toBe("The outline cannot take this shape");
 });
 
 test.each<[string, unknown, string, boolean]>([

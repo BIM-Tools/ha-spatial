@@ -1,6 +1,6 @@
-// Decides what one drag does to every room of a floor, so the dragged room wins and every outcome can be stored.
+// Decides what a drag of a room or of the outline does to the rooms, so what is dragged wins and every outcome can be stored.
 // Custom: these rules are the editor's own; booleans are turf's.
-// Limits: slanted room walls cannot be stretched; rooms reaching up from another floor are not pushed; at a slanted
+// Limits: slanted walls are pushed, never pulled; rooms reaching up from another floor are not pushed; at a slanted
 // outline a corner cut there is not a corner of the outline or of a room beyond it, so facade and adjacency can be lost.
 
 import booleanPointInPolygon from "@turf/boolean-point-in-polygon";
@@ -11,12 +11,14 @@ import {
   projectionAlong,
   areaOf,
   axisOf,
+  doubleArea,
   boundsOf,
   edgesOf,
   lengthOf,
   onSegment,
   oriented,
   overlapAlong,
+  properlyCross,
   sidesOf,
   spanOf,
   tidy,
@@ -24,6 +26,7 @@ import {
 } from "./lattice";
 import { NOISE, hasFloor, isStorable, largest, merge, rectangle, sameShape, subtract, toFeature, trimmed } from "./room-shape";
 import type { Refusal } from "./units";
+import { BUILDING } from "./areas";
 
 export interface FloorPlan {
   rooms: ReadonlyMap<string, Rings>;
@@ -127,7 +130,7 @@ const isInside = (rings: Rings, outline: Rings | undefined) => !outline || areaO
 
 const covers = (outline: Rings, at: readonly [number, number]) => booleanPointInPolygon([at[0], at[1]], toFeature(outline));
 
-function startsInside(plan: FloorPlan, gesture: Gesture): boolean {
+function draggedStartsInside(plan: FloorPlan, gesture: Gesture): boolean {
   const { outline } = plan;
   const current = plan.rooms.get(gesture.areaId);
   if (!outline) return true;
@@ -188,7 +191,7 @@ function cornerBetween(rings: Rings, vacated: readonly MovedSide[]): Rings[] {
   return [rectangle(corner, point(first, one.to, other.to))];
 }
 
-function pulled(plan: FloorPlan, rings: Rings, was: Rings, dragged: Rings, vacated: readonly MovedSide[]): Rings[] {
+function pulled(plan: FloorPlan, inside: boolean, rings: Rings, was: Rings, dragged: Rings, vacated: readonly MovedSide[]): Rings[] {
   const gains = vacated.flatMap(({ side, to }) => {
     const others = vacated.filter((other) => other.side !== side).map((other) => stripOf(other.side, other.to, ...spanOf(other.side)));
     return sharedSpans(rings, side).flatMap(([start, end]) =>
@@ -198,7 +201,7 @@ function pulled(plan: FloorPlan, rings: Rings, was: Rings, dragged: Rings, vacat
   gains.push(...cornerBetween(rings, vacated));
   if (!gains.length) return [];
   const hadFloor = subtract(gains, subtract(gains, [was]));
-  return subtract(clip(hadFloor, plan.outline, isInside(rings, plan.outline)), [dragged]);
+  return subtract(clip(hadFloor, plan.outline, inside), [dragged]);
 }
 
 function rounded(at: LatticePoint, outline: Rings | undefined, inside: boolean): LatticePoint {
@@ -233,6 +236,7 @@ interface Drag {
   gesture: Gesture;
   inside: boolean;
   originals: ReadonlyMap<string, Rings>;
+  startsInside: (rings: Rings) => boolean;
 }
 
 function filledSurroundingRoom(plan: FloorPlan, gesture: Gesture, originals: ReadonlyMap<string, Rings>): [string, Rings] | undefined {
@@ -277,7 +281,7 @@ function pullNeighbours(drag: Drag, neighbours: Map<string, Neighbour>, dragged:
   if (gesture.kind !== "stretch" || gesture.exact || !followable.length) return;
   const was = plan.rooms.get(gesture.areaId)!;
   for (const [id, rings] of drag.originals) {
-    const gains = pulled(plan, rings, was, dragged, followable);
+    const gains = pulled(plan, drag.startsInside(rings), rings, was, dragged, followable);
     if (!gains.length) continue;
     const before = neighbours.get(id) ?? untouched(drag, id, [rings]);
     const joined = largest(merge([...before.parts, ...gains]));
@@ -310,9 +314,8 @@ function joinLeftovers(drag: Drag, neighbours: ReadonlyMap<string, Neighbour>, d
   return result;
 }
 
-function roundCorners(drag: Drag, neighbours: ReadonlyMap<string, Neighbour>, dragged: Rings): Map<string, Rings | null> {
-  const { plan, gesture, inside, originals } = drag;
-  const changed = new Map<string, Rings | null>([[gesture.areaId, dragged]]);
+function roundCorners(drag: Drag, neighbours: ReadonlyMap<string, Neighbour>, changed: Map<string, Rings | null>): Map<string, Rings | null> {
+  const { plan, inside, originals } = drag;
   for (const [id, neighbour] of neighbours) changed.set(id, neighbour.parts[0] ?? null);
   const offLattice = [...changed.values()].flatMap((rings) => rings?.flat() ?? []).filter((at) => !at.every(Number.isInteger));
   if (!offLattice.length) return changed;
@@ -321,7 +324,7 @@ function roundCorners(drag: Drag, neighbours: ReadonlyMap<string, Neighbour>, dr
   for (const [id, rings] of changed) {
     if (!rings) continue;
     const original = originals.get(id);
-    const side = original ? isInside(original, plan.outline) : inside;
+    const side = original ? drag.startsInside(original) : inside;
     const points = offLattice.filter((at) => side === inside || !walls.some((wall) => isOnEdge(at, wall)));
     changed.set(
       id,
@@ -378,20 +381,112 @@ export function applyGesture(given: FloorPlan, gesture: Gesture): Outcome | NoCh
   };
   const moved = draggedShape(plan, gesture);
   if (typeof moved === "string") return moved;
-  const inside = startsInside(plan, gesture);
+  const inside = draggedStartsInside(plan, gesture);
   const clipped = largest(clip(moved.parts, plan.outline, inside));
   if (!clipped) return "unstorable";
   const ids = [...plan.rooms.keys()].filter((id) => id !== gesture.areaId).sort();
   const originals = new Map(ids.map((id) => [id, plan.rooms.get(id)!]));
   const filled = filledSurroundingRoom(plan, gesture, originals);
   if (filled) originals.set(...filled);
-  const drag: Drag = { plan, gesture, inside, originals };
+  const drag: Drag = { plan, gesture, inside, originals, startsInside: (rings) => isInside(rings, plan.outline) };
 
   const neighbours = pushNeighbours(drag, clipped);
   pullNeighbours(drag, neighbours, clipped, moved.vacated);
   const trimmedRoom = trimAll(drag, neighbours, clipped);
   if (!trimmedRoom) return "unstorable";
   const dragged = joinLeftovers(drag, neighbours, trimmedRoom);
-  const changed = roundCorners(drag, neighbours, dragged);
+  const changed = roundCorners(drag, neighbours, new Map([[gesture.areaId, dragged]]));
   return outcomeOf(drag, neighbours, changed, moved.vacated);
+}
+
+const touches = (rings: Rings, others: readonly Rings[]) => {
+  const own = boundsOf(rings[0]);
+  return others.some((other) => {
+    const at = boundsOf(other[0]);
+    return own.left <= at.right && own.right >= at.left && own.bottom <= at.top && own.top >= at.bottom;
+  });
+};
+
+const outsideOf = (outline: Rings): Rings => {
+  const { left, bottom, right, top } = boundsOf(outline[0]);
+  return oriented([...rectangle([left - 1e5, bottom - 1e5], [right + 1e5, top + 1e5]), outline[0]]);
+};
+
+function movedOutlineSides(before: Rings, after: Rings): MovedSide[] {
+  const now = edgesOf(after[0]);
+  const clockwise = doubleArea(before[0]) < 0;
+  return edgesOf(before[0]).flatMap(([from, to], at) => {
+    if (from[0] !== to[0] && from[1] !== to[1]) return [];
+    const across = from[0] === to[0] ? 0 : 1;
+    const [one, other] = now[at].map((end) => end[across]);
+    if (one !== other || one === from[across]) return [];
+    return [{ side: clockwise ? { from: to, to: from } : { from, to }, to: one }];
+  });
+}
+
+function canStore(plan: FloorPlan, areaId: string, rings: Rings, inside: boolean): boolean {
+  const walls = plan.outline!.flatMap(edgesOf);
+  return (
+    isStorable(rings, plan.unitsPerStep) &&
+    hasFloor(rings, plan, floorWidth(plan, areaId)) &&
+    !rings.flatMap(edgesOf).some((edge) => walls.some((wall) => properlyCross(edge, wall))) &&
+    Math.abs(areaOf(clip([rings], plan.outline, inside)) - areaOf([rings])) < NOISE
+  );
+}
+
+function followGroup(
+  floor: FloorPlan,
+  rooms: ReadonlyMap<string, Rings>,
+  inside: boolean,
+  before: Rings,
+  after: Rings,
+  exact: boolean,
+): Outcome | NoChange | { unfit: string } {
+  const shapeOf = (outline: Rings) => (inside ? outsideOf(outline) : outline);
+  const [was, now] = [shapeOf(before), shapeOf(after)];
+  const plan: FloorPlan = { ...floor, outline: after, rooms: new Map([...rooms, [BUILDING, was]]) };
+  const vacated = movedOutlineSides(before, after).map(({ side, to }) => ({ side: inside ? { from: side.to, to: side.from } : side, to }));
+  const drag: Drag = { plan, gesture: { kind: "stretch", areaId: BUILDING, sides: [], exact }, inside, originals: rooms, startsInside: () => inside };
+  const neighbours = pushNeighbours(drag, now);
+  pullNeighbours(drag, neighbours, now, vacated);
+  trimAll(drag, neighbours, now);
+  const changed = roundCorners(drag, neighbours, new Map());
+  for (const [id, rings] of changed) {
+    const result = rings && tidy(rings);
+    if (result && !sameShape(result, tidy(rooms.get(id)!)) && !canStore(plan, id, result, inside)) return { unfit: id };
+  }
+  return outcomeOf(drag, neighbours, changed, []);
+}
+
+export function followOutline(floors: readonly FloorPlan[], before: Rings, after: Rings, exact: boolean): Outcome | { unfit: string } {
+  const turnedOver = doubleArea(before[0]) * doubleArea(after[0]) < 0;
+  if (turnedOver || !isStorable(after, floors[0]?.unitsPerStep ?? 0)) return { unfit: BUILDING };
+  const groups: Outcome[] = [];
+  try {
+    const [from, to] = [oriented(before), oriented(after)];
+    const swept = [...subtract([from], [to]), ...subtract([to], [from])];
+    for (const floor of floors) {
+      const near = [...floor.rooms].filter(([, rings]) => touches(rings, swept));
+      for (const inside of [true, false]) {
+        const rooms = new Map(near.filter(([, rings]) => isInside(rings, from) === inside));
+        if (!rooms.size) continue;
+        let outcome = followGroup(floor, rooms, inside, before, after, exact);
+        // Following can leave a sliver beside a slanted wall. Outdoors only: indoors, making way alone would silently leave a strip without a room.
+        if (!exact && !inside && typeof outcome !== "string" && ("unfit" in outcome || outcome.covered.length)) {
+          outcome = followGroup(floor, rooms, inside, before, after, true);
+        }
+        if (typeof outcome === "string") continue;
+        if ("unfit" in outcome) return outcome;
+        groups.push(outcome);
+      }
+    }
+  } catch (error) {
+    // turf can fail on nearly parallel edges.
+    console.error(error);
+    return { unfit: BUILDING };
+  }
+  const shapes = new Map<string, Rings | null>([[BUILDING, after], ...groups.flatMap((group) => [...group.shapes])]);
+  const [lost, gained] = (["lost", "gained"] as const).map((key) => new Map(groups.flatMap((group) => [...group[key]])));
+  const [covered, split] = (["covered", "split"] as const).map((key) => groups.flatMap((group) => group[key]));
+  return { areaId: BUILDING, shapes, lost, gained, covered, split, gaps: [] };
 }

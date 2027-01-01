@@ -209,7 +209,7 @@ export function isAxisRectangle(frame: PlanFrame, shape: Polygon): boolean {
   );
 }
 
-export type ChangeOrRefusal = { change: Change } | { refusal: Refusal };
+type ChangeOrRefusal = { change: Change } | { refusal: Refusal };
 
 const footprintChange = (areaId: string, before: Polygon | null, after: Polygon | null): Change => ({
   before: { [areaId]: before },
@@ -235,12 +235,7 @@ export function ringChange(frame: PlanFrame, areaId: string, corners: readonly L
   return { change: footprintChange(areaId, null, frame.polygonOf([ring])) };
 }
 
-function ringRefusal(frame: PlanFrame, ring: Ring): Refusal | undefined {
+export function ringRefusal(frame: PlanFrame, ring: Ring): Refusal | undefined {
   if (ring.some((corner, index) => lengthOf([corner, ring[(index + 1) % ring.length]]) < frame.unitsPerStep)) return "too_small";
   return isSimpleRing(ring) ? undefined : "crossing";
-}
-
-export function reshapeChange(frame: PlanFrame, areaId: string, before: Polygon, after: Polygon): ChangeOrRefusal {
-  const refusal = ringRefusal(frame, outerCorners(frame, after));
-  return refusal ? { refusal } : { change: footprintChange(areaId, before, after) };
 }

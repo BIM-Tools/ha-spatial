@@ -884,6 +884,7 @@ class SpatialPanel extends LitElement {
       units: () => this.hass!,
       toast: (toast) => this._toast(toast),
       buildingName: () => this._buildingName(),
+      floorName: (floor) => this._floorName(floor),
       canRenameBuilding: () => this.hass?.user?.is_admin === true,
       hideLabels: (areaIds) => this._labels?.hide(areaIds),
       previewRooms: (shapes) => this._previewRooms(shapes),

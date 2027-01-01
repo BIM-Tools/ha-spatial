@@ -1,27 +1,43 @@
-// Drags an edge or a corner of the Building's outline by its handle: a drag of its own beside the rooms'.
+// Drags an edge or a corner of the Building's outline by its handle and works out what the rooms do: a drag of its own beside the rooms'.
 
 import type { Polygon, Position } from "geojson";
 import type { Map as MapLibreMap } from "maplibre-gl";
-import { BUILDING } from "./areas";
+import { type AreaEntry, BUILDING } from "./areas";
+import { floorPlansOf } from "./drag-gesture";
 import type { DraftPreview } from "./drag-preview";
 import { isResizable, resizePolygon, resizeTargetAt } from "./edge-drag";
-import { reshapeChange } from "./plan";
+import { ringRefusal } from "./plan";
 import { type PointerSnap, type Snapping, snapRadiusPx } from "./pointer-snap";
+import { type FloorPlan, type Outcome, followOutline } from "./room-push";
 import { type Pixel, type ResizeTarget, resizeCursor, type ScreenBox, movedToDrag } from "./screen";
 import type { PlanFrame } from "./site-frame";
+import { type HassUnits, type Refusal, isUsCustomary } from "./units";
 
 export interface OutlineState {
   readonly selected: string | undefined;
   readonly siteFrame: PlanFrame | undefined;
   readonly footprints: ReadonlyMap<string, Polygon>;
+  readonly areas: readonly Pick<AreaEntry, "area_id" | "floor_id">[];
+  readonly units: HassUnits;
 }
 
 const FINGER_REACH_PX = 22;
 
 export interface OutlineResizeCallbacks {
-  readonly onResize: (outline: Polygon, resized: Polygon, frame: PlanFrame) => void;
-  readonly onResizing: (resizing: { target: ResizeTarget; draft: Polygon } | undefined) => readonly ScreenBox[];
+  readonly onDrop: (outcome: Outcome, frame: PlanFrame) => void;
+  readonly onRefused: (refusal: Refusal) => void;
+  readonly onUnfit: (areaId: string) => void;
+  readonly onResizing: (
+    resizing: { target: ResizeTarget; draft: Polygon; outcome: Outcome | undefined; frame: PlanFrame } | undefined,
+  ) => readonly ScreenBox[];
   readonly onStateChanged: () => void;
+}
+
+export type OutlineResult = Outcome | { unfit: string } | { refusal: Refusal };
+
+export function outlineResult(frame: PlanFrame, floors: readonly FloorPlan[], before: Polygon, after: Polygon, exact: boolean): OutlineResult {
+  const refusal = ringRefusal(frame, frame.ringsOf(after)[0]);
+  return refusal ? { refusal } : followOutline(floors, frame.ringsOf(before), frame.ringsOf(after), exact);
 }
 
 interface Resize extends Snapping {
@@ -30,6 +46,8 @@ interface Resize extends Snapping {
   grabOffset: [number, number];
   press: Pixel;
   moved: boolean;
+  floors: FloorPlan[];
+  last?: { key: string; result: OutlineResult };
 }
 
 export class OutlineResize {
@@ -65,7 +83,7 @@ export class OutlineResize {
   }
 
   start(target: ResizeTarget, pixel: Pixel, coarse: boolean): boolean {
-    const { siteFrame: frame, footprints } = this._state();
+    const { siteFrame: frame, footprints, areas, units } = this._state();
     const footprint = footprints.get(BUILDING);
     if (!frame || !footprint || !isResizable(footprint)) return false;
     const [anchorX, anchorY] = frame.toLattice(footprint.coordinates[0][target.index]);
@@ -77,6 +95,7 @@ export class OutlineResize {
       grabOffset: [anchorX - x, anchorY - y],
       press: pixel,
       moved: false,
+      floors: floorPlansOf(frame, areas, footprints, isUsCustomary(units)),
     };
     return true;
   }
@@ -88,10 +107,10 @@ export class OutlineResize {
       resize.moved = true;
       this._callbacks.onStateChanged();
     }
-    const { shape, sources, pointer, options } = this._resized(resize, pixel, free);
-    const controls = this._callbacks.onResizing({ target: resize.target, draft: shape });
-    const refused = "refusal" in reshapeChange(resize.frame, BUILDING, resize.outline, shape);
-    this._preview.show(shape, { frame: resize.frame, apart: refused, controls });
+    const { shape, sources, pointer, options, result } = this._resized(resize, pixel, free);
+    const outcome = "shapes" in result ? result : undefined;
+    const controls = this._callbacks.onResizing({ target: resize.target, draft: shape, outcome, frame: resize.frame });
+    this._preview.show(shape, { frame: resize.frame, apart: !outcome, controls });
     this._snap.show(resize, { sources, points: resize.frame.ringsOf(shape)[0], pointer, options, own: [] });
   }
 
@@ -99,10 +118,14 @@ export class OutlineResize {
     const resize = this._resize;
     this._resize = undefined;
     if (!resize?.moved) return false;
-    const { shape, changed } = this._resized(resize, pixel, free);
+    const { changed, result } = this._resized(resize, pixel, free);
     this._preview.show(undefined);
     this._snap.clear();
-    if (changed) this._callbacks.onResize(resize.outline, shape, resize.frame);
+    if (changed) {
+      if ("refusal" in result) this._callbacks.onRefused(result.refusal);
+      else if ("unfit" in result) this._callbacks.onUnfit(result.unfit);
+      else this._callbacks.onDrop(result, resize.frame);
+    }
     this._callbacks.onResizing(undefined);
     this._callbacks.onStateChanged();
     return true;
@@ -123,6 +146,9 @@ export class OutlineResize {
     const [x, y] = this._snap.latticeAt(pixel, resize.frame);
     const pointer: [number, number] = [x + resize.grabOffset[0], y + resize.grabOffset[1]];
     const options = this._snap.optionsAt(pixel, free, resize);
-    return { ...resizePolygon(resize.frame, resize.outline, resize.target, pointer, resize.candidates, options), pointer, options };
+    const resized = resizePolygon(resize.frame, resize.outline, resize.target, pointer, resize.candidates, options);
+    const key = JSON.stringify([resized.shape.coordinates, free]);
+    if (resize.last?.key !== key) resize.last = { key, result: outlineResult(resize.frame, resize.floors, resize.outline, resized.shape, free) };
+    return { ...resized, pointer, options, result: resize.last.result };
   }
 }

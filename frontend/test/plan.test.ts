@@ -12,7 +12,7 @@ import {
   isAxisRectangle,
   mapOutline,
   overallSize,
-  reshapeChange,
+  ringRefusal,
   ringChange,
   sideHandles,
   sideLabels,
@@ -130,16 +130,8 @@ test.each<[string, LatticePoint[], string]>([
   expect(ringChange(METRIC, "building", corners)).toEqual({ refusal });
 });
 
-const SLANTED_OUTLINE = shapeOf(METRIC, [[0, 0], [160, 0], [166, 120], [0, 120]]);
-
-test.each<[string, LatticePoint[], string | undefined]>([
-  ["a ring with a corner on a straight line", [[0, 0], [160, 0], [160, 60], [160, 120], [0, 120]], undefined],
-  ["a ring with a side under one grid step", [[0, 0], [160, 0], [160, 120], [2, 120], [0, 120]], "too_small"],
-  ["a ring whose sides cross", [[0, 0], [160, 0], [-20, 120], [0, 120]], "crossing"],
-])("reshapeChange of %s, refusal: %s",(_name, corners, refusal) => {
-  const after = shapeOf(METRIC, corners);
-  const expected = refusal ? { refusal } : { change: { before: { building: SLANTED_OUTLINE }, after: { building: after } } };
-  expect(reshapeChange(METRIC, "building", SLANTED_OUTLINE, after)).toEqual(expected);
+test("ringRefusal passes a ring with a corner on a straight line", () => {
+  expect(ringRefusal(METRIC, [[0, 0], [160, 0], [160, 60], [160, 120], [0, 120]])).toBeUndefined();
 });
 
 test.each<[string, PlanFrame, [number, number][], LatticePoint[] | undefined]>([

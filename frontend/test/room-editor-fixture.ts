@@ -212,7 +212,7 @@ export const handleCorners = () =>
   );
 
 export const siteSaves = (connection: { sendMessagePromise: unknown }) =>
-  sent(connection, "spatial/site/update") as unknown as { type: string; outline: Polygon | null }[];
+  (saves(connection) as { site?: { outline: Polygon | null } }[]).flatMap(({ site }) => (site ? [site] : []));
 
 export const buildingHighlight = () =>
   layers.find((layer) => layer.id === "spatial-active-building")?.layout?.visibility;

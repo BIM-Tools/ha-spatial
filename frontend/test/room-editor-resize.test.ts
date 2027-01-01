@@ -1,8 +1,8 @@
 // @vitest-environment happy-dom
 // Checks how the panel wires a drag of a wall or a side control: what it saves, records, hides and shows.
-import type { Polygon, Position } from "geojson";
+import type { Feature, Polygon, Position } from "geojson";
 import { afterEach, expect, test, vi } from "vitest";
-import { EMPTY, buttonNamed, handlers, liveMarkers, mapCanvas, nextFrame, onUpdateOf, resetFakes, settle, sources, chooseFromMenu } from "./panel-harness";
+import { EMPTY, buttonNamed, handlers, liveMarkers, mapCanvas, nextFrame, onUpdateOf, resetFakes, settle, sources, chooseFromMenu, toasts } from "./panel-harness";
 import {
   FRAME,
   chip,
@@ -23,6 +23,7 @@ import {
   OUTLINE,
   editorMarkers,
   handleCorners,
+  pixelShape,
 } from "./room-editor-fixture";
 
 vi.mock("maplibre-gl", async () => (await import("./panel-harness")).fakeMapLibre);
@@ -138,7 +139,7 @@ test("an edge drag of the Building rectangle hides the room labels under its dra
   handlers.mouseup(mouse(120, 150));
   await vi.waitFor(() => expect(siteSaves(connection)).toHaveLength(1));
   expect(cornerSet(siteSaves(connection)[0].outline!)).toEqual(latticeBox(0, -800, 484, -400));
-  expect(saves(connection)).toEqual([]);
+  expect(saves(connection).map((save) => save.areas)).toEqual([{}]);
 });
 
 test("Escape cancels an edge drag without a save", async () => {
@@ -244,4 +245,61 @@ test("leaving the floor or aligning leaves no side markers", async () => {
     expect(editorMarkers()).toEqual([]);
     await showFloor(panel);
   }
+});
+
+const box = (x1: number, y1: number, x2: number, y2: number) => pixelShape([x1, y1], [x2, y1], [x2, y2], [x1, y2]);
+const selectOutlineOverTwoFloors = async () => {
+  const mounted = mountEditor();
+  const attic = { ...feature("attic", box(80, 100, 100, 200)), properties: { floor_id: "loft", level: 1, floors_up: 0, on_facade_override: true } };
+  mounted.setFeed([feature("bath", box(40, 100, 100, 200)), attic]);
+  await showFloor(mounted.panel);
+  chip(mounted.panel, "Building").click();
+  await settle(mounted.panel);
+  return mounted;
+};
+const shownRooms = () =>
+  Object.fromEntries((sources.areas.data as { features: { id: string; geometry: Polygon }[] }).features.map((room) => [room.id, cornerSet(room.geometry)]));
+const BATH = latticeBox(160, -800, 400, -400);
+const ATTIC = latticeBox(320, -800, 400, -400);
+
+test("an outline drag writes the rooms of every floor with it, once, and one undo brings them back", async () => {
+  const { panel, connection } = await selectOutlineOverTwoFloors();
+  dragThrough([[100, 150], [90, 150], [70, 150]]);
+  await vi.waitFor(() => expect(saves(connection)).toHaveLength(1));
+  const [saved] = saves(connection) as unknown as { areas: Record<string, Polygon | null>; site: object }[];
+  expect(cornerSet(saved.areas.bath!)).toEqual(latticeBox(160, -800, 280, -400));
+  expect(saved.areas.attic).toBeNull();
+  expect(Object.keys(saved.areas).sort()).toEqual(["attic", "bath"]);
+  expect(Object.keys(saved.site)).toEqual(["outline"]);
+  expect(shownRooms()).toEqual({ bath: latticeBox(160, -800, 280, -400) });
+  await vi.waitFor(() => expect(toasts.map((toast) => toast.message)).toEqual(["Attic (Loft) is back in the rooms to place. Bath made room for the outline"]));
+  buttonNamed(panel, "Undo")!.click();
+  await vi.waitFor(() => expect(saves(connection)).toHaveLength(2));
+  const undone = saves(connection)[1] as unknown as { areas: Record<string, Polygon>; properties: object; site: { outline: Polygon } };
+  expect([cornerSet(undone.areas.bath), cornerSet(undone.areas.attic)]).toEqual([BATH, ATTIC]);
+  expect(undone.properties).toEqual({ attic: { floors_up: 0, on_facade_override: true } });
+  expect(cornerSet(undone.site.outline)).toEqual(latticeBox(0, -800, 400, -400));
+});
+
+test("an outline drag that a room upstairs cannot take writes nothing, names it and brings the rooms back", async () => {
+  const { connection } = await selectOutlineOverTwoFloors();
+  handlers.mousedown(mouse(100, 200));
+  handlers.mousemove(mouse(90, 200));
+  handlers.mousemove(mouse(60, 200));
+  expect((sources["spatial-draft"].data as Feature).properties?.apart).toBe(true);
+  handlers.mouseup(mouse(60, 200));
+  expect(toasts).toEqual([{ message: "Attic (Loft) cannot take this shape" }]);
+  expect(saves(connection)).toEqual([]);
+  expect(shownRooms()).toEqual({ bath: BATH, attic: ATTIC });
+});
+
+test("Escape after a preview of an outline drag brings the stored rooms back", async () => {
+  const { connection } = await selectOutlineOverTwoFloors();
+  handlers.mousedown(mouse(100, 150));
+  handlers.mousemove(mouse(90, 150));
+  handlers.mousemove(mouse(70, 150));
+  expect(shownRooms()).toEqual({ bath: latticeBox(160, -800, 280, -400) });
+  key("keydown", "Escape");
+  expect(shownRooms()).toEqual({ bath: BATH, attic: ATTIC });
+  expect(saves(connection)).toEqual([]);
 });

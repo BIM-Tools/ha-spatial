@@ -6,8 +6,9 @@ import { polygon } from "@turf/helpers";
 import type { MultiPolygon, Polygon } from "geojson";
 import { describe, expect, test } from "vitest";
 import { type Rings, type Side, sidesOf, type LatticePoint } from "../src/lattice";
-import { type FloorPlan, type Gesture, type MovedSide, type NoChange, type Outcome, applyGesture } from "../src/room-push";
+import { type FloorPlan, type Gesture, type MovedSide, type NoChange, type Outcome, applyGesture, followOutline } from "../src/room-push";
 import { rectangle } from "../src/room-shape";
+import { BUILDING } from "../src/areas";
 
 const ring = (...points: [number, number][]): Rings => [points];
 const box = (left: number, bottom: number, right: number, top: number) => rectangle([left, bottom], [right, top]);
@@ -428,4 +429,103 @@ describe("applyGesture", () => {
     }
     expect(changed).toBeGreaterThan(300);
   }, 60_000);
+});
+
+const house = box(0, 0, 400, 340);
+const upstairs = { bed: box(0, 0, 400, 340) };
+const terrace = { terrace: box(400, 0, 500, 100) };
+const eastAt = (x: number) => box(0, 0, x, 340);
+const cornerAt = (x: number, y: number) => ring([0, 0], [400, 0], [x, y], [0, 340]);
+
+const follow = (floors: Record<string, Rings>[], before: Rings, outline: Rings, exact = false) => {
+  const result = followOutline(floors.map((rooms) => floor(rooms)), before, outline, exact);
+  if ("unfit" in result) return result;
+  expect(result.shapes.get(BUILDING)).toEqual(outline);
+  const shapes = new Map([...result.shapes].filter(([id]) => id !== BUILDING));
+  for (const rooms of floors) expectValid(floor(rooms, outline), { ...result, shapes: new Map([...shapes].filter(([id]) => id in rooms)) });
+  return { ...result, shapes };
+};
+
+describe("followOutline", () => {
+  const two = [{ living, kitchen }, upstairs];
+  const crooked = ring([0, 0], [400, 0], [412, 340], [0, 340]);
+  const askew = { living, kitchen: ring([200, 0], [400, 0], [412, 340], [200, 340]) };
+
+  test.each<[string, Record<string, Rings>[], Rings, Rings, Record<string, number>, boolean?]>([
+    ["a side pulled out: rooms on it grow, on every floor", two, house, eastAt(480), { kitchen: 280 * 340, bed: 480 * 340 }],
+    ["a side pulled out exactly: no room changes", two, house, eastAt(480), {}, true],
+    ["a side pushed past a whole room: that one is covered, the next cut", two, house, eastAt(150), { kitchen: 0, living: 150 * 340, bed: 150 * 340 }],
+    ["a terrace is cut on the way out", [terrace], house, eastAt(440), { terrace: 60 * 100 }],
+    ["a terrace follows on the way in", [terrace], house, eastAt(300), { terrace: 200 * 100 }],
+    ["a terrace the house grows over is covered", [terrace], house, eastAt(520), { terrace: 0 }],
+    ["a corner dragged out: no room changes", [{ living, kitchen }, upstairs], house, cornerAt(440, 380), {}],
+    ["a crooked corner squared inward: an exact fit", [askew], crooked, house, { kitchen: 200 * 340 }],
+    [
+      "a yard round a crooked corner only makes way where following cannot",
+      [{ yard: ring([256, 416], [403, 416], [401, 136], [600, 136], [600, 516], [256, 516]) }],
+      ring([0, 0], [400, 0], [403, 416], [0, 416]),
+      ring([0, 0], [400, 0], [403, 396], [0, 396]),
+      { yard: 89690 },
+    ],
+    [
+      "a yard that following would leave unfit stays as it is",
+      [{ yard: ring([244, 372], [352, 372], [432, 260], [432, 242], [460, 242], [460, 540], [244, 540]) }],
+      ring([0, 0], [432, 0], [432, 260], [352, 372], [0, 372]),
+      ring([0, 0], [432, 0], [432, 260], [352, 352], [0, 352]),
+      {},
+    ],
+  ])("%s", (_, floors, before, outline, expected, exact = false) => {
+    const result = follow(floors, before, outline, exact);
+    expect("unfit" in result ? result : areas(result)).toEqual(expected);
+  });
+
+  test("a room that cannot follow in a crooked house refuses the drag by name", () => {
+    const rooms = {
+      hall: box(0, 0, 136, 192),
+      bed: ring([0, 192], [136, 192], [136, 319], [38, 319], [0, 320]),
+      study: box(136, 0, 276, 192),
+      bath: ring([136, 192], [276, 192], [276, 318], [206, 318], [136, 319]),
+      kitchen: ring([276, 0], [412, 0], [411, 66], [410, 192], [276, 192]),
+      office: ring([276, 192], [410, 192], [409, 260], [409, 318], [276, 318]),
+    };
+    const before = ring([0, 0], [412, 0], [409, 318], [0, 320]);
+    const pulled = ring([0, -56], [412, -56], [409, 318], [0, 320]);
+    expect(follow([rooms], before, pulled)).toEqual({ unfit: "kitchen" });
+  });
+
+  const westAndEast = { living, kitchen };
+  test.each<[string, Record<string, Rings>[], Rings, Record<string, [number, number][]>]>([
+    [
+      "a corner pushed in: both rooms take the rounded corner",
+      [westAndEast],
+      cornerAt(300, 240),
+      { living: [[0, 0], [200, 0], [200, 273], [0, 340]], kitchen: [[200, 0], [400, 0], [300, 240], [200, 273]] },
+    ],
+    [
+      "a partition upstairs adds no corner downstairs",
+      [upstairs, westAndEast],
+      cornerAt(300, 240),
+      { bed: [[0, 0], [400, 0], [300, 240], [0, 340]] },
+    ],
+    [
+      "a room cut by more than half at a slanted wall stays inside",
+      [{ kitchen: box(150, 100, 400, 200) }],
+      ring([0, 0], [100, 0], [400, 340], [0, 340]),
+      { kitchen: [[150, 100], [188, 100], [276, 200], [150, 200]] },
+    ],
+  ])("%s", (_, floors, outline, corners) => {
+    const result = follow(floors, house, outline) as Outcome;
+    for (const [id, expected] of Object.entries(corners)) {
+      expect(result.shapes.get(id)![0]).toHaveLength(expected.length);
+      expect(result.shapes.get(id)![0]).toEqual(expect.arrayContaining(expected));
+    }
+  });
+
+  test.each<[string, Record<string, Rings>[], Rings, string]>([
+    ["a room that would get a corner under 45 degrees", [{ lower: box(0, 0, 400, 100), upper: box(0, 100, 400, 340) }], cornerAt(400, 40), "upper"],
+    ["an outline with a corner under 45 degrees", [], cornerAt(100, 40), BUILDING],
+    ["an outline turned over", [{ living, kitchen }], ring([0, 0], [-100, 0], [-100, 340], [0, 340]), BUILDING],
+  ])("names %s", (_, floors, outline, unfit) => {
+    expect(follow(floors, house, outline)).toEqual({ unfit });
+  });
 });
