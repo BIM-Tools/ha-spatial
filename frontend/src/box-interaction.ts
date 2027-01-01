@@ -2,7 +2,7 @@
 
 import type { Polygon, Position } from "geojson";
 import type { MapMouseEvent, Map as MapLibreMap } from "maplibre-gl";
-import { BUILDING, NEW_ROOM } from "./areas";
+import { type AreaEntry, BUILDING, NEW_ROOM } from "./areas";
 import { CornerRing } from "./corner-ring";
 import { type DragGesture, dragGesture, floorPlanOf, onNearestWall } from "./drag-gesture";
 import { DraftPreview } from "./drag-preview";
@@ -19,7 +19,7 @@ import { type Pixel, type ResizeTarget, movedToDrag } from "./screen";
 import type { PlanFrame } from "./site-frame";
 import type { SnapOptions } from "./snap";
 import { type Aim, HOLD_MS, TouchPress, type TouchTarget } from "./touch-press";
-import { type HassUnits, type Refusal, isUsCustomary } from "./units";
+import { type HassUnits, isUsCustomary } from "./units";
 
 export interface EditorSnapshot {
   readonly aligning: boolean;
@@ -34,6 +34,7 @@ export interface EditorSnapshot {
   readonly units: HassUnits;
   readonly nameOf: (areaId: string) => string;
   readonly floorAreaIds: readonly string[];
+  readonly areas: readonly Pick<AreaEntry, "area_id" | "floor_id">[];
   readonly footprints: ReadonlyMap<string, Polygon>;
   readonly mapGuide: Polygon | undefined;
   readonly outlineByCorners: boolean;
@@ -46,9 +47,7 @@ export interface Drop {
 
 export interface BoxInteractionCallbacks extends OutlineResizeCallbacks {
   readonly snapshot: () => EditorSnapshot;
-  readonly onDrop: (outcome: Outcome, frame: PlanFrame) => void;
   readonly onPreview: (outcome: Outcome | undefined, frame: PlanFrame) => void;
-  readonly onRefused: (refusal: Refusal) => void;
   readonly onPickRoom: (areaId: string | undefined) => void;
   readonly onRing: (corners: readonly LatticePoint[], frame: PlanFrame) => boolean;
   readonly onCursor: () => void;

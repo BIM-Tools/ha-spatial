@@ -24,6 +24,7 @@ import {
   sideButtons,
   enterSide,
   OUTLINE,
+  feature,
 } from "./room-editor-fixture";
 
 vi.mock("maplibre-gl", async () => (await import("./panel-harness")).fakeMapLibre);
@@ -62,10 +63,10 @@ test("without an outline the Building pill is active; clicking the first corner 
   tap(101, 1);
   await vi.waitFor(() => expect(siteSaves(connection)).toHaveLength(1));
   const [saved] = siteSaves(connection);
-  expect(Object.keys(saved)).toEqual(["type", "outline"]);
+  expect(Object.keys(saved)).toEqual(["outline"]);
   expect(saved.outline!.coordinates[0]).toHaveLength(7);
   expect(area(saved.outline!)).toBeCloseTo(10, 1);
-  expect(saves(connection)).toEqual([]);
+  expect(saves(connection).map((save) => save.areas)).toEqual([{}]);
   await vi.waitFor(() => expect(guideText(panel)).toMatch(/^Check one length you know/));
   expect(activeChip(panel)).toBe("Building");
   expect(chip(panel, "Building").getAttribute("data-linked")).toBe("true");
@@ -79,7 +80,7 @@ test("undo of the first outline removes it", async () => {
   await vi.waitFor(() => expect(buttonNamed(panel, "Undo")!.disabled).toBe(false));
   buttonNamed(panel, "Undo")!.click();
   await vi.waitFor(() => expect(siteSaves(connection)).toHaveLength(2));
-  expect(siteSaves(connection)[1]).toEqual({ type: "spatial/site/update", outline: null });
+  expect(siteSaves(connection)[1]).toEqual({ outline: null });
 });
 
 test.each<[string, (panel: HTMLElement) => void]>([
@@ -186,7 +187,7 @@ test("a digit opens the width of an outline of another shape, and Enter saves th
   enterSide("9");
   await vi.waitFor(() => expect(siteSaves(connection)).toHaveLength(1));
   expect(latticeCorners(siteSaves(connection)[0].outline!)).toEqual([[40, -400], [400, -400], [420, -800], [40, -800]]);
-  expect(saves(connection)).toEqual([]);
+  expect(saves(connection).map((save) => save.areas)).toEqual([{}]);
 });
 
 test("Tab after a typed width of a stepped outline opens the wall that moved, not the step beside its old place", async () => {
@@ -229,8 +230,21 @@ test("the selected outline is highlighted, and typing a side resizes it without 
   typeSide(0, "12");
   await vi.waitFor(() => expect(siteSaves(connection)).toHaveLength(1));
   expect(edgeLengths(FRAME, siteSaves(connection)[0].outline!)[0]).toBeCloseTo(12, 3);
-  expect(saves(connection)).toEqual([]);
+  expect(saves(connection).map((save) => save.areas)).toEqual([{}]);
   chip(panel, "Kitchen").click();
   await settle(panel);
   expect(buildingHighlight()).toBe("none");
+});
+
+test.each<[string, string, Record<string, [number, number][]>]>([
+  ["shorter", "8", { bath: [[200, -400], [320, -400], [320, -800], [200, -800]] }],
+  ["longer", "12", {}],
+])("a typed %s length of the outline writes the rooms that made way for it", async (_name, length, rooms) => {
+  const { panel, connection, setFeed } = mountEditor();
+  setFeed([feature("bath", pixelShape([50, 100], [100, 100], [100, 200], [50, 200]))]);
+  await showOutline(panel);
+  typeSide(0, length);
+  await vi.waitFor(() => expect(saves(connection)).toHaveLength(1));
+  const written = Object.entries(saves(connection)[0].areas).map(([id, shape]) => [id, latticeCorners(shape).sort()]);
+  expect(Object.fromEntries(written)).toEqual(Object.fromEntries(Object.entries(rooms).map(([id, corners]) => [id, [...corners].sort()])));
 });

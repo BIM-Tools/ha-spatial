@@ -781,8 +781,11 @@ test("a unit system change uses the refetched frame", async () => {
   ]) {
     handlers.click(mouse(x, y));
   }
-  await vi.waitFor(() => expect(updates(connection)).toHaveLength(1));
-  const [{ outline }] = updates(connection) as unknown as [{ outline: { coordinates: number[][][] } }];
+  const outlineWrites = () =>
+    connection.sendMessagePromise.mock.calls.map(([message]) => message).filter((message) => message.type === "spatial/area/update_geometries");
+  await vi.waitFor(() => expect(outlineWrites()).toHaveLength(1));
+  const [{ site }] = outlineWrites() as unknown as [{ site: { outline: { coordinates: number[][][] } } }];
+  const { outline } = site;
   const inches = PlanFrame.fromSite(frame);
   for (const corner of outline.coordinates[0]) {
     for (const units of inches.toLatticeUnits(corner)) expect(Math.abs(units / 4 - Math.round(units / 4))).toBeLessThan(1e-6);

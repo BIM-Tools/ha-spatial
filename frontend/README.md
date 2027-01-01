@@ -112,9 +112,9 @@ Drawing and outline
 | --- | --- |
 | Outline press hit-tests projected corners, then edges | So it follows a turned map |
 | The map takes presses on walls and corners; grips only mark | Lengths open on click, so neither drags |
-| A refused ring warns during the drag and is not saved | Same `reshapeChange` rules as clicked corners |
+| A refused ring or a room that cannot take the shape warns during the drag and is not saved | Same `ringRefusal` rules as clicked corners, then `followOutline` |
 | Straight corners stay in the write | The integration drops them on read |
-| Room labels hide under a resize draft; Undo and Delete keys are ignored | The save is against the outline as grabbed |
+| Room labels hide under a resize draft; Undo and Delete keys are ignored | The save is against the outline and rooms as grabbed |
 | Map outline snaps after rooms, outline and axis lines; never stops a move | The map is only roughly right |
 
 Saving and undo
@@ -122,7 +122,7 @@ Saving and undo
 | Rule | Why or where |
 | --- | --- |
 | One action is one write, one at a time, recorded in history | A second would build on stale shapes |
-| Outline alone: `spatial/site/update`; otherwise `spatial/area/update_geometries`, with `site` for start over | `_send` |
+| Every plan edit: `spatial/area/update_geometries`, with `site` when the outline or site changes | `_send` |
 | No expected revs are sent | Last writer wins |
 | A retryable save failure toasts with `duration: -1` until a later save succeeds | Every failure reloads rooms, history position kept |
 

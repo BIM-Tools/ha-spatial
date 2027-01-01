@@ -24,6 +24,7 @@ import {
   SITE_BEARING,
   pixelBox,
   showFloor,
+  sent,
   siteSaves,
   mountEditor,
   chipNames,
@@ -235,7 +236,7 @@ test("Start over removes every footprint and the site's fields in one save, back
     properties: {},
     site: { bearing_deg: null, origin: null, outline: null },
   });
-  expect(siteSaves(connection)).toEqual([]);
+  expect(sent(connection, "spatial/site/update")).toEqual([]);
   await vi.waitFor(() => expect(toastMessages()).toEqual(["Started over"]));
   expect(guideText(panel)).toMatch(/^Click your home/);
   queryRenderedFeatures.mockReturnValue([{ geometry: pixelBox(0, 100, 100, 200) }]);
@@ -243,7 +244,7 @@ test("Start over removes every footprint and the site's fields in one save, back
   handlers.click({ point: { x: 1, y: 2 }, lngLat: { lng, lat } });
   await settle(panel);
   handlers.click({ point: { x: 1, y: 2 }, lngLat: { lng, lat } });
-  await vi.waitFor(() => expect(siteSaves(connection)).toHaveLength(1));
+  await vi.waitFor(() => expect(sent(connection, "spatial/site/update")).toHaveLength(1));
   await settle(panel);
   toasts[0].action!.action();
   await vi.waitFor(() => expect(saves(connection)).toHaveLength(2));

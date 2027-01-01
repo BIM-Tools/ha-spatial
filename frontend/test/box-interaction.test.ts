@@ -44,7 +44,7 @@ const mountInteraction = (
     onPreview: vi.fn<BoxInteractionCallbacks["onPreview"]>(),
     onRefused: vi.fn(),
     onPickRoom: vi.fn(),
-    onResize: vi.fn<BoxInteractionCallbacks["onResize"]>(),
+    onUnfit: vi.fn(),
     onResizing: vi.fn<BoxInteractionCallbacks["onResizing"]>(() => []),
     onCursor: vi.fn(),
     onStateChanged: vi.fn(),
@@ -62,6 +62,7 @@ const mountInteraction = (
       siteBearing: 30,
       siteFrame: frame(),
       units: METRIC_UNITS,
+      areas: [],
       floorAreaIds: neighbours.map((_, index) => String(index)),
       footprints: new Map(neighbours.map((neighbour, index) => [String(index), neighbour])),
       mapGuide: undefined,
@@ -443,19 +444,19 @@ test.each<[string, Parameters<typeof mountInteraction>[0]]>([
 });
 
 test("a press on a handle of the selected outline resizes it, and says when it starts and ends", () => {
-  const { onDrop, onResize, onResizing } = mountInteraction({ selected: BUILDING, footprints: new Map([[BUILDING, NEIGHBOUR]]) });
+  const { onDrop, onResizing } = mountInteraction({ selected: BUILDING, footprints: new Map([[BUILDING, NEIGHBOUR]]) });
   const press = pointEvent(48, 25);
   handlers.mousedown(press);
   expect(press.preventDefault).toHaveBeenCalled();
   handlers.mousemove(pointEvent(50, 25));
   expect(onResizing).not.toHaveBeenCalled();
   handlers.mousemove(pointEvent(60, 25));
-  expect(onResizing).toHaveBeenLastCalledWith({ target: { kind: "edge", index: 1 }, draft: expect.objectContaining({ type: "Polygon" }) });
+  expect(onResizing).toHaveBeenLastCalledWith(expect.objectContaining({ target: { kind: "edge", index: 1 } }));
   expect(boxCorners(onResizing.mock.lastCall![0]!.draft)).toContainEqual(cornerAt(62, 0));
   handlers.mouseup(pointEvent(70, 25));
-  expect(onDrop).not.toHaveBeenCalled();
   expect(onResizing).toHaveBeenLastCalledWith(undefined);
-  const corners = boxCorners(onResize.mock.calls[0][1]);
+  const [outcome, frame] = onDrop.mock.calls[0];
+  const corners = boxCorners(frame.polygonOf(outcome.shapes.get(BUILDING)!));
   expect(corners).toContainEqual(cornerAt(72, 0));
   expect(corners).toContainEqual(cornerAt(0, 50));
 });
@@ -658,13 +659,13 @@ test.each<[string, number, number, number]>([
 });
 
 test("a finger grabs a corner of the outline 20 px away, at once", () => {
-  const { onResize } = mountInteraction({ selected: BUILDING, footprints: new Map([[BUILDING, NEIGHBOUR]]) });
+  const { onDrop } = mountInteraction({ selected: BUILDING, footprints: new Map([[BUILDING, NEIGHBOUR]]) });
   const press = touch(70, 0);
   handlers.touchstart(press);
   expect(press.preventDefault).toHaveBeenCalled();
   slide(90, -20);
   lift(90, -20);
-  expect(onResize).toHaveBeenCalledTimes(1);
+  expect(onDrop).toHaveBeenCalledTimes(1);
 });
 
 test("a finger inside a room that is not selected holds nothing, so it pans and a tap selects", () => {
