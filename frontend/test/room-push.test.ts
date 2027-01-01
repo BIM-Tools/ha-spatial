@@ -467,9 +467,30 @@ describe("followOutline", () => {
       ring([0, 0], [400, 0], [403, 396], [0, 396]),
       { yard: 89690 },
     ],
+    [
+      "a yard that following would leave unfit stays as it is",
+      [{ yard: ring([244, 372], [352, 372], [432, 260], [432, 242], [460, 242], [460, 540], [244, 540]) }],
+      ring([0, 0], [432, 0], [432, 260], [352, 372], [0, 372]),
+      ring([0, 0], [432, 0], [432, 260], [352, 352], [0, 352]),
+      {},
+    ],
   ])("%s", (_, floors, before, outline, expected, exact = false) => {
     const result = follow(floors, before, outline, exact);
     expect("unfit" in result ? result : areas(result)).toEqual(expected);
+  });
+
+  test("a room that cannot follow in a crooked house refuses the drag by name", () => {
+    const rooms = {
+      hall: box(0, 0, 136, 192),
+      bed: ring([0, 192], [136, 192], [136, 319], [38, 319], [0, 320]),
+      study: box(136, 0, 276, 192),
+      bath: ring([136, 192], [276, 192], [276, 318], [206, 318], [136, 319]),
+      kitchen: ring([276, 0], [412, 0], [411, 66], [410, 192], [276, 192]),
+      office: ring([276, 192], [410, 192], [409, 260], [409, 318], [276, 318]),
+    };
+    const before = ring([0, 0], [412, 0], [409, 318], [0, 320]);
+    const pulled = ring([0, -56], [412, -56], [409, 318], [0, 320]);
+    expect(follow([rooms], before, pulled)).toEqual({ unfit: "kitchen" });
   });
 
   const westAndEast = { living, kitchen };

@@ -21,6 +21,7 @@ import {
   key,
   pixelShape,
   sideField,
+  sideError,
   sideButtons,
   enterSide,
   OUTLINE,
@@ -202,12 +203,26 @@ test("Tab after a typed width of a stepped outline opens the wall that moved, no
   await vi.waitFor(() => expect(sideField()?.value).toBe("1.00"));
 });
 
-test("a typed length that makes the outline cross itself is refused in the field and saves nothing", async () => {
-  const { panel, connection } = await selectSlantedOutline();
-  typeSide(1, "0.1");
+test.each<[string, typeof selectSlantedOutline, number, string, string]>([
+  ["makes the outline cross itself", selectSlantedOutline, 1, "0.1", "The outline cannot cross itself"],
+  [
+    "leaves a room a sharp corner",
+    async () => {
+      const mounted = mountEditor();
+      mounted.setFeed([feature("bath", pixelShape([40, 100], [100, 100], [100, 200], [70, 200]))]);
+      await showOutline(mounted.panel);
+      return mounted;
+    },
+    0,
+    "6",
+    "Bath cannot take this shape",
+  ],
+])("a typed length that %s is refused in the field and saves nothing", async (_name, select, edge, length, message) => {
+  const { panel, connection } = await select();
+  typeSide(edge, length);
   await settle(panel);
-  expect(liveMarkers().map((marker) => marker.element.querySelector('[role="alert"]')?.textContent).join("")).toBe("The outline cannot cross itself");
-  expect(siteSaves(connection)).toEqual([]);
+  expect([sideField()?.value, sideError()]).toEqual([length, message]);
+  expect([...siteSaves(connection), ...saves(connection)]).toEqual([]);
 });
 
 test.each<[string, number, Polygon]>([
