@@ -26,6 +26,9 @@ import {
   enterSide,
   OUTLINE,
   feature,
+  KITCHEN,
+  pixelBox,
+  expectCornersNear,
 } from "./room-editor-fixture";
 
 vi.mock("maplibre-gl", async () => (await import("./panel-harness")).fakeMapLibre);
@@ -268,4 +271,45 @@ test.each<[string, string, Record<string, [number, number][]>]>([
   await vi.waitFor(() => expect(saves(connection)).toHaveLength(1));
   const written = Object.entries(saves(connection)[0].areas).map(([id, shape]) => [id, latticeCorners(shape).sort()]);
   expect(Object.fromEntries(written)).toEqual(Object.fromEntries(Object.entries(rooms).map(([id, corners]) => [id, [...corners].sort()])));
+});
+
+const cutKitchen = async (corners: [number, number][], kitchen?: Polygon) => {
+  const mounted = mountEditor(undefined, null);
+  if (kitchen) mounted.setFeed([feature("kitchen", kitchen)]);
+  await showOutline(mounted.panel);
+  placeCorners([...corners, corners[0]]);
+  await settle(mounted.panel);
+  return mounted;
+};
+
+test("an outline drawn through a room saves both at once, and one Undo takes both back", async () => {
+  const { panel, connection } = await cutKitchen([
+    [-20, -20],
+    [40, -20],
+    [40, 70],
+    [-20, 70],
+  ]);
+  await vi.waitFor(() => expect(saves(connection)).toHaveLength(1));
+  expect(siteSaves(connection)[0].outline).toBeDefined();
+  expect(area(saves(connection)[0].areas.kitchen) / area(KITCHEN)).toBeCloseTo(0.8, 2);
+  await vi.waitFor(() => expect(buttonNamed(panel, "Undo")!.disabled).toBe(false));
+  buttonNamed(panel, "Undo")!.click();
+  await vi.waitFor(() => expect(saves(connection)).toHaveLength(2));
+  expect(siteSaves(connection)[1]).toEqual({ outline: null });
+  expectCornersNear(saves(connection)[1].areas.kitchen, KITCHEN);
+});
+
+test("an outline a room cannot make way for is refused by name, and the ring stays open", async () => {
+  const { panel, connection } = await cutKitchen(
+    [
+      [-20, -20],
+      [120, -20],
+      [0, 60],
+      [-20, 60],
+    ],
+    pixelBox(0, 0, 100, 40),
+  );
+  expect(toasts).toEqual([{ message: "Kitchen cannot take this shape" }]);
+  expect(saves(connection)).toEqual([]);
+  expect(guideText(panel)).toContain("Click the first corner to finish.");
 });

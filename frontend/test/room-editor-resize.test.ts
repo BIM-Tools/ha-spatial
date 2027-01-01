@@ -205,10 +205,10 @@ test("with a finger every wall of the room carries a grip that takes no press; a
   expect(grips()).toEqual([]);
 });
 
-test("a wall shorter on screen than its grip carries none", async () => {
+test("a wall on screen too short for its grip to clear its neighbour's carries none", async () => {
   touchScreen();
   const { panel, connection, setFeed } = await selectKitchen();
-  setFeed([feature("kitchen", pixelShape([0, 0], [100, 0], [100, 80], [80, 80], [80, 100], [0, 100]))]);
+  setFeed([feature("kitchen", pixelShape([0, 0], [100, 0], [100, 60], [80, 60], [80, 100], [0, 100]))]);
   await onUpdateOf(connection)();
   await settle(panel);
   expect(grips().map((grip) => grip.parentElement!.style.visibility).sort()).toEqual(["", "", "", "", "hidden", "hidden"]);

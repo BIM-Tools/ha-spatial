@@ -42,8 +42,9 @@ export interface SideOptions {
 }
 
 const GRIP_LONG_PX = 28;
+const GRIP_ACROSS_PX = 20;
 const gripStyle = (across: boolean) =>
-  `${planPill}; width: ${across ? GRIP_LONG_PX : 20}px; height: ${across ? 20 : GRIP_LONG_PX}px; padding: 0; border: 1.5px solid var(--primary-color)`;
+  `${planPill}; width: ${across ? GRIP_LONG_PX : GRIP_ACROSS_PX}px; height: ${across ? GRIP_ACROSS_PX : GRIP_LONG_PX}px; padding: 0; border: 1.5px solid var(--primary-color)`;
 // Mouse moves and releases are not listed, so a drag goes on across a control.
 const MAP_EVENTS = ["mousedown", "touchstart", "touchmove", "touchend", "click", "dblclick", "keydown"];
 
@@ -239,7 +240,7 @@ export function showSideControls({ map, room, editing, actions, avoid }: SideOpt
       if (!grip) return;
       grip.setLngLat(labelOf(edgeIndex).at as [number, number]);
       const { edge } = shape.sides[drawnIndex(edgeIndex)];
-      const short = Math.hypot(edge.x, edge.y) < GRIP_LONG_PX;
+      const short = Math.hypot(edge.x, edge.y) < GRIP_LONG_PX + GRIP_ACROSS_PX;
       grip.getElement().style.visibility = small || short ? "hidden" : "";
     });
     if (field?.error) keepOnMap(map, field.error);

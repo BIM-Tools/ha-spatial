@@ -437,7 +437,7 @@ const terrace = { terrace: box(400, 0, 500, 100) };
 const eastAt = (x: number) => box(0, 0, x, 340);
 const cornerAt = (x: number, y: number) => ring([0, 0], [400, 0], [x, y], [0, 340]);
 
-const follow = (floors: Record<string, Rings>[], before: Rings, outline: Rings, exact = false) => {
+const follow = (floors: Record<string, Rings>[], before: Rings | undefined, outline: Rings, exact = false) => {
   const result = followOutline(floors.map((rooms) => floor(rooms)), before, outline, exact);
   if ("unfit" in result) return result;
   expect(result.shapes.get(BUILDING)).toEqual(outline);
@@ -451,7 +451,7 @@ describe("followOutline", () => {
   const crooked = ring([0, 0], [400, 0], [412, 340], [0, 340]);
   const askew = { living, kitchen: ring([200, 0], [400, 0], [412, 340], [200, 340]) };
 
-  test.each<[string, Record<string, Rings>[], Rings, Rings, Record<string, number>, boolean?]>([
+  test.each<[string, Record<string, Rings>[], Rings | undefined, Rings, Record<string, number | string>, boolean?]>([
     ["a side pulled out: rooms on it grow, on every floor", two, house, eastAt(480), { kitchen: 280 * 340, bed: 480 * 340 }],
     ["a side pulled out exactly: no room changes", two, house, eastAt(480), {}, true],
     ["a side pushed past a whole room: that one is covered, the next cut", two, house, eastAt(150), { kitchen: 0, living: 150 * 340, bed: 150 * 340 }],
@@ -474,6 +474,18 @@ describe("followOutline", () => {
       ring([0, 0], [432, 0], [432, 260], [352, 352], [0, 352]),
       {},
     ],
+    ["a new outline: a room mostly inside it makes way, on every floor", two, undefined, eastAt(350), { kitchen: 150 * 340, bed: 350 * 340 }, true],
+    ["a new outline: a room mostly outside it keeps that side", [{ living, kitchen }], undefined, eastAt(250), { kitchen: 150 * 340 }, true],
+    [
+      "a new outline: a room beside it keeps even its spare corner",
+      [{ living, shed: ring([500, 0], [550, 0], [600, 0], [600, 100], [500, 100]) }],
+      undefined,
+      eastAt(150),
+      { living: 150 * 340 },
+      true,
+    ],
+    ["a new outline: a room that cannot be stored is named", [{ lower: box(0, 0, 400, 100), upper: box(0, 100, 400, 340) }], undefined, cornerAt(400, 40), { unfit: "upper" }, true],
+    ["a new outline: its own sharp corner is no refusal", [], undefined, cornerAt(100, 40), {}, true],
   ])("%s", (_, floors, before, outline, expected, exact = false) => {
     const result = follow(floors, before, outline, exact);
     expect("unfit" in result ? result : areas(result)).toEqual(expected);

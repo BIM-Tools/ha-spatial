@@ -9,6 +9,7 @@ import {
   mountEditor,
   mouse,
   pixelBox,
+  saves,
   siteSaves,
   snapHighlights,
   showFloor,
@@ -72,6 +73,14 @@ test("Use outline saves it as the outline in one undoable write, then asks to ch
   buttonNamed(panel, "Undo")!.click();
   await vi.waitFor(() => expect(siteSaves(connection)).toHaveLength(2));
   expect(siteSaves(connection)[1].outline).toBeNull();
+});
+
+test("Use outline through a room saves the outline and the trimmed room at once", async () => {
+  const { panel, connection } = await offer(pixelBox(-20, -20, 40, 70));
+  buttonNamed(panel, "Use outline")!.click();
+  await vi.waitFor(() => expect(saves(connection)).toHaveLength(1));
+  expect(Object.keys(saves(connection)[0].areas)).toEqual(["kitchen"]);
+  expect(siteSaves(connection)[0].outline).toBeDefined();
 });
 
 const repick = async (panel: HTMLElement) => {
