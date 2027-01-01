@@ -39,7 +39,7 @@ export interface Plan {
   coarse?: boolean;
 }
 
-export type Control = "no-building" | "start-again" | "pick-again" | "draw-myself" | "use-outline" | "looks-right" | "discard" | "add-room" | "next-floor";
+export type Control = "no-building" | "start-again" | "pick-again" | "draw-myself" | "use-outline" | "looks-right" | "discard" | "add-room" | "draw-outline" | "next-floor";
 
 export interface GuideButton {
   control: Control;
@@ -185,12 +185,15 @@ function roomStep(plan: Plan, floor: string | null, done: boolean): Step {
   }
   if (done) return here.areas.length ? { kind: "done", text: `${here.name} done`, detail: add } : { kind: "done" };
   const next = nextFloor(plan.floors, floor);
+  const buttons: GuideButton[] = [];
+  if (!plan.outlineStored) buttons.push({ control: "draw-outline", label: "Draw outline" });
+  if (next) buttons.push({ control: "next-floor", label: "Next floor" });
   return {
     kind: "floor-done",
     text: here.areas.length ? `${here.name} done` : `No areas on ${here.name}`,
     detail: add,
-    buttons: next ? [{ control: "next-floor", label: "Next floor" }] : undefined,
-    lit: next ? "next-floor" : undefined,
+    buttons,
+    lit: buttons.at(-1)?.control,
     floor: next?.floor ?? floor,
   };
 }

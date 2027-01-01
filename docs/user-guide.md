@@ -21,7 +21,7 @@ Open **Floor plan** in the sidebar. One line says what to do next: at the top du
 
    ![The line names the next room](images/draw.png)
 
-8. Press **Next floor** and repeat. **All** shows your floors stacked.
+8. Press **Next floor** and repeat. **All** shows your floors stacked. Skipped the outline: **Draw outline** appears when a floor is done.
 
    ![All floors stacked above the map](images/all.png)
 

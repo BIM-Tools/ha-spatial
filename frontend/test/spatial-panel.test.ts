@@ -860,6 +860,29 @@ test("a unit system change uses the refetched frame", async () => {
   }
 });
 
+test("once aligned, a building is picked only after Draw outline of a floor done asks for the outline", async () => {
+  const { panel } = mountPanel({
+    geojson: rooms({ ...room(null, null), id: "hall" }),
+    areas: [areaEntry("hall", "Hall", null)],
+    site: { outline: null },
+    homeLocation: { latitude: 50, longitude: 4 },
+  });
+  await vi.waitFor(() => expect(handlers["style.load"]).toBeDefined());
+  handlers["style.load"]();
+  await showNoFloor(panel);
+  queryRenderedFeatures.mockImplementation(((_where: unknown, options: { layers: string[] }) =>
+    options.layers.includes("building-3d") ? [{ geometry: HOUSE }] : []) as never);
+  const clickBuilding = () => handlers.click({ point: { x: 1, y: 2 }, lngLat: EAST_WALL, originalEvent: { button: 0 }, preventDefault: vi.fn() });
+  clickBuilding();
+  expect(toasts).toEqual([]);
+  expect(sources["spatial-pick"].data).toEqual(EMPTY);
+  buttonNamed(panel, "Draw outline")!.click();
+  await settle(panel);
+  expect(guideText(panel)).toMatch(/^Draw the outline of your home/);
+  clickBuilding();
+  expect(sources["spatial-pick"].data).toMatchObject({ type: "Polygon" });
+});
+
 const buildingPill = (panel: HTMLElement) =>
   panel.shadowRoot!.querySelector("spatial-area-strip")!.shadowRoot!.querySelector<HTMLButtonElement>("button.pill")!;
 
