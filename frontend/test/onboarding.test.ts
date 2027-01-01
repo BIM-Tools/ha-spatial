@@ -57,10 +57,9 @@ test.each<[string, Partial<Plan>, object]>([
     { kind: "align", text: "Click the front wall of your home", buttons: [{ control: "pick-again", label: "Pick another building" }], lit: undefined, floor: "ground" },
   ],
   ["the home picked, Align off again: the pick step stays, nothing lit", { aligned: false, picked: true }, { kind: "pick", text: "Click your home", lit: undefined }],
-  ["Change alignment says what to click, with nothing to pick again", { aligning: true }, { kind: "align", buttons: undefined }],
   [
-    "Change alignment with nothing picked offers the map direction too, not lit",
-    { picked: false, aligning: true },
+    "Change alignment offers the map direction too, not lit, even with a building picked",
+    { picked: true, aligning: true },
     { kind: "align", text: "Click the front wall of your home", detail: "The view turns so that wall lies flat.", buttons: USE_DIRECTION, lit: undefined },
   ],
   [
@@ -148,7 +147,7 @@ test.each<[string, Partial<Plan>, object]>([
   ["an empty floor says so", { floor: null, next: undefined }, { kind: "floor-done", text: "No areas on No floor", floor: "ground" }],
   ["every area drawn: the floor is done", { floors: DONE, next: undefined }, { kind: "done", text: "Ground floor done", detail: undefined }],
 ])("%s", (_name, change, expected) => {
-  expect({ text: undefined, detail: undefined, lit: undefined, floor: undefined, ...nextStep({ ...PLAN, ...change }) }).toMatchObject(expected);
+  expect({ text: undefined, lit: undefined, floor: undefined, ...nextStep({ ...PLAN, ...change }) }).toMatchObject(expected);
 });
 
 test.each([

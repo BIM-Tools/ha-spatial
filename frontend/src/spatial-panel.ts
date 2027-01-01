@@ -990,6 +990,8 @@ class SpatialPanel extends LitElement {
       interactive: !this.floor,
       dragRotate: !this.card,
       touchPitch: !this.card,
+      // MapLibre turns a map less than 7 degrees off north back to north after every gesture.
+      bearingSnap: 0,
     });
     if (this.card) {
       map.touchZoomRotate.disableRotation();
@@ -1491,7 +1493,7 @@ class SpatialPanel extends LitElement {
     if (!map) return;
     const bearing_deg = bearingFromMap(map.getBearing());
     const { lng, lat } = map.getCenter();
-    const fields = this._editor?.hasShapes ? { bearing_deg } : { bearing_deg, origin: this._searchedPlace ?? [lng, lat] };
+    const fields = this._editor?.hasShapes ? { bearing_deg } : { bearing_deg, origin: [lng, lat] };
     // Saved before Align ends: ending it turns the map to the stored bearing.
     this._saveBearing(fields, this._state.bearing ?? null, () => {});
     this._setAligning(false);

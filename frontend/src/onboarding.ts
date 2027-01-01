@@ -103,16 +103,15 @@ function alignStep(plan: Plan, floor: string | null, tap: string): Step {
       text: "Turn the map until your street lies level",
       detail: plan.coarse ? "Twist with two fingers." : "Drag with the right mouse button.",
       buttons: [useMapDirection],
-      lit: useMapDirection.control,
+      lit: "use-map-direction",
       floor,
     };
   }
-  const pickAgain: GuideButton[] | undefined = plan.aligned ? undefined : [{ control: "pick-again", label: "Pick another building" }];
   return {
     kind: "align",
     text: `${tap} the front wall of your home`,
     detail: "The view turns so that wall lies flat.",
-    buttons: plan.picked ? pickAgain : [useMapDirection],
+    buttons: plan.aligned ? [useMapDirection] : [{ control: "pick-again", label: "Pick another building" }],
     floor,
   };
 }

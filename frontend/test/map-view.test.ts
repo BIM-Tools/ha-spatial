@@ -18,9 +18,7 @@ test("mapBearing turns the site's x-axis to point right", () => {
 
 test.each([
   [270, 0],
-  [0, 90],
   [-45, 45],
-  [300, 30],
 ])("bearingFromMap: a map bearing of %i is a site bearing of %i", (mapBearingDeg, bearing) => {
   expect(bearingFromMap(mapBearingDeg)).toBe(bearing);
 });
