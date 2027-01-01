@@ -190,7 +190,7 @@ function roomStep(plan: Plan, floor: string | null, done: boolean): Step {
       floor,
     };
   }
-  const doneText = here.areas.length && plan.roomDrawn ? `${here.name} done` : undefined;
+  const doneText = here.areas.length && (plan.roomDrawn || !plan.outlineStored) ? `${here.name} done` : undefined;
   const doneLine = { text: doneText ?? add, detail: doneText && add };
   if (done) return here.areas.length ? { kind: "done", ...doneLine } : { kind: "done" };
   const next = nextFloor(plan.floors, floor);

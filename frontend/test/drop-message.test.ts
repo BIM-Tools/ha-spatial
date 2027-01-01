@@ -35,14 +35,13 @@ const outcome = (changes: Partial<Outcome> = {}): Outcome => ({
 const rooms = (...ids: string[]) => new Map(ids.map((id) => [id, [box(100, 100)]] as const));
 
 test.each<[string, Partial<Outcome>, string | undefined]>([
-  ["no other room", { shapes: new Map([["living", box(100, 100)]]) }, undefined],
   ["rooms in view that shrank, grew and were split", { split: ["hall"], lost: rooms("kitchen"), gained: rooms("toilet") }, undefined],
-  ["only the outline", { areaId: "#building", lost: rooms("#building"), gained: rooms("#building") }, undefined],
+  ["only the outline", { lost: rooms("#building"), gained: rooms("#building") }, undefined],
   ["one covered", { covered: ["toilet"], lost: rooms("kitchen") }, "Toilet is back in the rooms to place"],
   ["three covered, one elsewhere", { covered: ["toilet", "hall", "bed"] }, "Toilet, Hall and Bedroom (First floor) are back in the rooms to place"],
   ["one changed elsewhere", { gained: rooms("bed") }, "1 room changed on First floor"],
   ["rooms changed on one other floor, each counted once", { split: ["bed"], lost: rooms("bed", "bath", "kitchen"), gained: rooms("bath") }, "2 rooms changed on First floor"],
-  ["rooms changed on several floors", { areaId: "#building", lost: rooms("bed", "#building"), gained: rooms("bath", "attic") }, "3 rooms changed on other floors"],
+  ["rooms changed on several floors", { lost: rooms("bed", "#building"), gained: rooms("bath", "attic") }, "3 rooms changed on other floors"],
   ["a lost drawing and a change elsewhere", { covered: ["bath"], lost: rooms("bed") }, "Bath (First floor) is back in the rooms to place. 1 room changed on First floor"],
 ])("the toast for %s", (_, changes, message) => {
   expect(dropMessage(outcome(changes), name, (id) => (id === "#building" ? "No floor" : floorElsewhere(id)))).toBe(message);

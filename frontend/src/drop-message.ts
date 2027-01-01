@@ -7,12 +7,12 @@ import { type FloorElsewhere, type HassUnits, type NameOf, formatArea, formatLen
 
 const listed = (names: readonly string[]): string => new Intl.ListFormat("en-GB").format(names);
 
-export function dropMessage({ covered, split, lost, gained }: Outcome, name: NameOf, floorElsewhere?: FloorElsewhere): string | undefined {
+export function dropMessage({ covered, split, lost, gained }: Outcome, name: NameOf, floorElsewhere: FloorElsewhere): string | undefined {
   const gone = covered.map((id) => roomCalled(id, name, floorElsewhere));
   const changed = [...new Set([...split, ...lost.keys(), ...gained.keys()])].filter(
-    (id) => id !== BUILDING && !covered.includes(id) && floorElsewhere?.(id),
+    (id) => id !== BUILDING && !covered.includes(id) && floorElsewhere(id),
   );
-  const floors = [...new Set(changed.map((id) => floorElsewhere!(id)))];
+  const floors = [...new Set(changed.map((id) => floorElsewhere(id)))];
   const sentences = [
     gone.length && `${listed(gone)} ${gone.length > 1 ? "are" : "is"} back in the rooms to place`,
     changed.length && `${changed.length} ${changed.length > 1 ? "rooms" : "room"} changed on ${floors.length > 1 ? "other floors" : floors[0]}`,
