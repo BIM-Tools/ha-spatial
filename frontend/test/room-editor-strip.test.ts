@@ -38,6 +38,7 @@ import {
   buildingHighlight,
   key,
   drag,
+  KITCHEN,
 } from "./room-editor-fixture";
 
 vi.mock("maplibre-gl", async () => (await import("./panel-harness")).fakeMapLibre);
@@ -172,6 +173,29 @@ test("a floor done offers Next floor, lit, which opens the next floor with an ar
   await settle(panel);
   expect(buttonNamed(panel, "Loft")!.getAttribute("aria-pressed")).toBe("true");
   expect(guideText(panel)).toBe("Next room: Attic 1 of 1 on the Loft");
+  buttonNamed(panel, "Ground floor")!.click();
+  await settle(panel);
+  expect(guideText(panel)).toBe("");
+});
+
+test("a floor changed while its last room saves says nothing about the floor now open", async () => {
+  let answer = () => {};
+  const { panel, connection, setRegistry, setFeed } = mountEditor(async (message) => {
+    if (message.type === "spatial/area/update_geometries") await new Promise<void>((resolve) => (answer = resolve));
+    return undefined;
+  });
+  setRegistry([
+    { area_id: "bath", name: "Bath", floor_id: "ground" },
+    { area_id: "attic", name: "Attic", floor_id: "loft" },
+  ]);
+  setFeed([{ type: "Feature", id: "attic", geometry: KITCHEN, properties: { floor_id: "loft", level: 1 } }]);
+  await showFloor(panel);
+  drag([100, 0], [140, 30]);
+  await vi.waitFor(() => expect(saves(connection)).toHaveLength(1));
+  buttonNamed(panel, "Loft")!.click();
+  answer();
+  await settle(panel);
+  expect(guideText(panel)).toBe("");
 });
 
 test("pointing at a pill outlines its room, and pointing at a room marks its pill", async () => {

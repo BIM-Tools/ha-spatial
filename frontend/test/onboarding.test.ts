@@ -28,6 +28,7 @@ const PLAN: Plan = {
   selected: undefined,
   addBand: false,
   next: "hall",
+  roomDrawn: true,
 };
 const DONE = [shapedAll(GROUND), shapedAll(LOFT), NONE];
 const USE_DIRECTION = [{ control: "use-map-direction", label: "Use map direction" }];
@@ -146,6 +147,11 @@ test.each<[string, Partial<Plan>, object]>([
   ["Next floor goes round to the first", { floors: [GROUND, shapedAll(LOFT), NONE], floor: "loft", next: undefined }, { kind: "floor-done", floor: "ground" }],
   ["an empty floor says so", { floor: null, next: undefined }, { kind: "floor-done", text: "No areas on No floor", floor: "ground" }],
   ["every area drawn: the floor is done", { floors: DONE, next: undefined }, { kind: "done", text: "Ground floor done", detail: undefined }],
+  ["a finished floor with no room drawn this visit says nothing", { floors: [shapedAll(GROUND), LOFT, NONE], next: undefined, roomDrawn: false }, { kind: "floor-done", text: undefined, detail: undefined, buttons: [], floor: "loft" }],
+  ["then the add line stands alone", { floors: [shapedAll(GROUND), LOFT, NONE], next: undefined, roomDrawn: false, selected: "bath" }, { kind: "floor-done", text: "Click Bath to add to it", detail: undefined, buttons: [] }],
+  ["without a stored outline the whole line stays", { floors: [shapedAll(GROUND), LOFT, NONE], next: undefined, roomDrawn: false, outlineStored: false }, { kind: "floor-done", text: "Ground floor done", buttons: [{ control: "draw-outline", label: "Draw outline" }, { control: "next-floor", label: "Next floor" }], lit: "next-floor" }],
+  ["an empty floor keeps its line and button", { floor: null, next: undefined, roomDrawn: false }, { kind: "floor-done", text: "No areas on No floor", buttons: [{ control: "next-floor", label: "Next floor" }] }],
+  ["a finished plan opened again says nothing", { floors: DONE, next: undefined, roomDrawn: false }, { kind: "done", text: undefined, detail: undefined }],
 ])("%s", (_name, change, expected) => {
   expect({ text: undefined, lit: undefined, floor: undefined, ...nextStep({ ...PLAN, ...change }) }).toMatchObject(expected);
 });

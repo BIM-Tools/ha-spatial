@@ -125,6 +125,7 @@ Saving and undo
 | Every plan edit: `spatial/area/update_geometries`, with `site` when the outline or site changes | `_send` |
 | No expected revs are sent | Last writer wins |
 | A retryable save failure toasts with `duration: -1` until a later save succeeds | Every failure reloads rooms, history position kept |
+| A drop's toast says only what the floor in view cannot show, without Undo | The toolbar has Undo |
 
 Align and the map building
 
@@ -140,6 +141,7 @@ Guide line
 | Rule | Why or where |
 | --- | --- |
 | `nextStep` returns one step, derived from the plan each time | Nothing stored; one instruction on screen |
+| `<Floor> done` and `Next floor` hide once the outline is stored, until a room's first shape in this visit to the floor | Else the line repeats the floor buttons |
 
 New room
 

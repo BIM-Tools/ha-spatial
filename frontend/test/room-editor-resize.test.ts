@@ -272,7 +272,7 @@ test("an outline drag writes the rooms of every floor with it, once, and one und
   expect(Object.keys(saved.areas).sort()).toEqual(["attic", "bath"]);
   expect(Object.keys(saved.site)).toEqual(["outline"]);
   expect(shownRooms()).toEqual({ bath: latticeBox(160, -800, 280, -400) });
-  await vi.waitFor(() => expect(toasts.map((toast) => toast.message)).toEqual(["Attic (Loft) is back in the rooms to place. Bath made room for the outline"]));
+  await vi.waitFor(() => expect(toasts.map((toast) => toast.message)).toEqual(["Attic (Loft) is back in the rooms to place"]));
   buttonNamed(panel, "Undo")!.click();
   await vi.waitFor(() => expect(saves(connection)).toHaveLength(2));
   const undone = saves(connection)[1] as unknown as { areas: Record<string, Polygon>; properties: object; site: { outline: Polygon } };

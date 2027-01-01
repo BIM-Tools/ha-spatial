@@ -1,5 +1,5 @@
 // @vitest-environment happy-dom
-// Checks what a drag of a room saves: one write with every changed room, one undo step and one toast.
+// Checks what a drag of a room saves: one write with every changed room, one undo step and what is said.
 import area from "@turf/area";
 import type { FeatureCollection, Polygon } from "geojson";
 import { afterEach, expect, test, vi } from "vitest";
@@ -13,7 +13,6 @@ import {
   resetFakes,
   nextFrame,
   toasts,
-  toastMessages,
 } from "./panel-harness";
 import {
   pixelBox,
@@ -81,7 +80,7 @@ test("a drag inside the selected room moves it without panning, and undo puts it
 const feedOf = (...shapes: [string, Polygon][]) =>
   shapes.map(([id, geometry]) => ({ type: "Feature", id, geometry, properties: { floor_id: "ground", level: 0, floors_up: 1, on_facade_override: true } }));
 
-test("one drop saves every changed room at once and says what happened; its Undo restores a covered room with its properties", async () => {
+test("one drop saves every changed room at once and names a room that lost its drawing; Undo restores a covered room with its properties", async () => {
   const { panel, connection, setFeed } = mountEditor();
   await showFloor(panel);
   const bath = pixelBox(60, 0, 80, 50);
@@ -89,11 +88,12 @@ test("one drop saves every changed room at once and says what happened; its Undo
   await onUpdateOf(connection)();
   await tapRoom(panel, "kitchen");
   drag([25, 25], [55, 25]);
-  await vi.waitFor(() => expect(toastMessages()).toEqual(["Bath is back in the rooms to place"]));
+  await vi.waitFor(() => expect(toasts).toEqual([{ message: "Bath is back in the rooms to place", duration: 10_000 }]));
   expect(saves(connection)).toHaveLength(1);
   expect(saves(connection)[0].areas.bath).toBeNull();
   expectCornersNear(saves(connection)[0].areas.kitchen, pixelBox(30, 0, 80, 50));
-  toasts[0].action!.action();
+  await vi.waitFor(() => expect(buttonNamed(panel, "Undo")!.disabled).toBe(false));
+  buttonNamed(panel, "Undo")!.click();
   await vi.waitFor(() => expect(saves(connection)).toHaveLength(2));
   expect(saves(connection)[1]).toMatchObject({ areas: { kitchen: KITCHEN, bath }, properties: { bath: { floors_up: 1, on_facade_override: true } } });
 });
