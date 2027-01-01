@@ -1,5 +1,4 @@
-// Finds a building in Home Assistant's map tiles, whole where tile edges cut it, and the bearing of the wall the rooms follow,
-// taken from that building or from two points where the map has none.
+// Finds a building in Home Assistant's map tiles, whole where tile edges cut it, and the bearing of the wall the rooms follow.
 // Custom: turf cannot tell which tile parts are one building.
 // Limit: neighbours whose shared wall lies on a tile edge join as one building.
 
@@ -11,7 +10,6 @@ import rewind from "@turf/rewind";
 import union from "@turf/union";
 import type { MultiPolygon, Polygon, Position } from "geojson";
 import polylabel from "polylabel";
-import { mapBearing } from "./map-view";
 
 export interface TileBuildings {
   z: number;
@@ -165,10 +163,9 @@ export function wallAt(building: Polygon, at: Position): [Position, Position] {
   return [ring[index], ring[index + 1]];
 }
 
-const bearingAlong = (from: Position, to: Position): number => (bearing(point(from), point(to)) + 360) % 360;
-
 export function wallBearingAt(building: Polygon, at: Position): number {
-  return bearingAlong(...wallAt(building, at));
+  const [start, end] = wallAt(building, at);
+  return ((bearing(point(start), point(end)) % 360) + 360) % 360;
 }
 
 export interface AlignFields {
@@ -179,11 +176,4 @@ export interface AlignFields {
 export function alignFields(building: Polygon, at: Position, planHasShapes: boolean): AlignFields {
   const bearing_deg = wallBearingAt(building, at);
   return planHasShapes ? { bearing_deg } : { bearing_deg, origin: wallAt(building, at)[0] };
-}
-
-export function alignFieldsFromPoints(from: Position, to: Position, viewBearingDeg: number, planHasShapes: boolean): AlignFields {
-  const turn = Math.abs(((mapBearing(bearingAlong(from, to)) - viewBearingDeg + 540) % 360) - 180);
-  const [start, end] = turn <= 90 ? [from, to] : [to, from];
-  const bearing_deg = bearingAlong(start, end);
-  return planHasShapes ? { bearing_deg } : { bearing_deg, origin: start };
 }

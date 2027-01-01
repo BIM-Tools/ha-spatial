@@ -36,6 +36,8 @@ import {
   mapFieldOfViewNow,
   touchZoomRotate,
   SITE,
+  mapBearingNow,
+  turnMap,
   sources,
   projectLngLat,
   unprojectPixel,
@@ -333,7 +335,7 @@ test("Align on an empty plan sends the bearing and the wall's left end as origin
   await startAligning(panel);
   await vi.waitFor(() => expect(guideText(panel)).toMatch(ALIGN_LINE));
   click();
-  expect(queryRenderedFeatures).toHaveBeenLastCalledWith([[-7, -6], [9, 10]], { layers: ["building-3d"] });
+  expect(queryRenderedFeatures).toHaveBeenLastCalledWith({ x: 1, y: 2 }, { layers: ["building-3d"] });
   const [saved] = updates(connection);
   expect(Object.keys(saved)).toEqual(["type", "bearing_deg", "origin"]);
   click();
@@ -463,45 +465,60 @@ test("the wall is cleared when Align ends, and hovering outside Align does nothi
   await vi.waitFor(() => expect(sources["spatial-wall"].data).toEqual(EMPTY));
 });
 
-const WEST_END = { lng: 5, lat: 52 };
-const EAST_END = { lng: 5.00015, lat: 52 };
-
-test("two clicks where the map has no building align along them, with a pin and a line to the pointer", async () => {
-  const { panel, connection } = mountPanel(UNALIGNED);
-  await showNoFloor(panel);
+const notOnTheMap = async () => {
+  const mounted = mountPanel(UNALIGNED);
+  await showNoFloor(mounted.panel);
   await vi.waitFor(() => expect(handlers["style.load"]).toBeDefined());
   handlers["style.load"]();
-  await vi.waitFor(() => expect(buttonNamed(panel, "Not on the map")).toBeDefined());
-  buttonNamed(panel, "Not on the map")!.click();
+  await vi.waitFor(() => expect(buttonNamed(mounted.panel, "Not on the map")).toBeDefined());
+  buttonNamed(mounted.panel, "Not on the map")!.click();
+  await settle(mounted.panel);
+  return mounted;
+};
+
+const PLACE = { label: "Domtoren", lat: 52.0907, lon: 5.1214, bbox: null };
+
+test.each([
+  ["a plan without shapes, around the map centre", false, false, { bearing_deg: 120, origin: SITE }],
+  ["a plan without shapes, around the searched place", false, true, { bearing_deg: 120, origin: [PLACE.lon, PLACE.lat] }],
+  ["a plan with shapes keeps its origin", true, false, { bearing_deg: 120 }],
+])("Use map direction on %s: saves what the map shows, ends Align and leaves the camera", async (_case, hasShapes, searched, fields) => {
+  const { panel, connection } = mountPanel(hasShapes ? { geojson: TWO_FLOORS, floors: [floorEntry("ground", "Ground floor")] } : UNALIGNED);
+  if (hasShapes) {
+    await vi.waitFor(() => expect(handlers.click).toBeDefined());
+    await settle(panel);
+    buttonNamed(panel, "Ground floor")!.click();
+    await settle(panel);
+    await chooseFromMenu(panel, "Change alignment");
+  } else await startAligning(panel);
+  handlers["style.load"]();
+  if (searched) {
+    buttonNamed(panel, "Find an address")!.click();
+    await settle(panel);
+    panel.shadowRoot!.querySelector("spatial-address-search")!.dispatchEvent(new CustomEvent("place-pick", { detail: { place: PLACE } }));
+    await startAligning(panel);
+  }
   await settle(panel);
-  click(WEST_END);
-  expect(sources["spatial-place"].data).toMatchObject({ geometry: { coordinates: [5, 52] } });
-  hover(EAST_END);
-  expect(wallSource().geometry?.coordinates).toEqual([[5, 52], [5.00015, 52]]);
-  click({ lng: 5.000001, lat: 52 });
-  expect(updates(connection)).toEqual([]);
-  queryRenderedFeatures.mockReturnValue([{ geometry: HOUSE }]);
-  click(EAST_END);
+  turnMap(30);
+  easeTo.mockClear();
+  buttonNamed(panel, "Use map direction")!.click();
   await settle(panel);
-  expect(updates(connection)).toEqual([{ type: "spatial/site/update", bearing_deg: expect.closeTo(90, 1), origin: [5, 52] }]);
+  expect(updates(connection)).toEqual([{ type: "spatial/site/update", ...fields }]);
+  expect(mapBearingNow).toBe(30);
+  expect(easeTo).not.toHaveBeenCalled();
+  expect(buttonNamed(panel, "Use map direction")).toBeUndefined();
   expect(sources["spatial-place"].data).toEqual(EMPTY);
-  expect(sources["spatial-wall"].data).toEqual(EMPTY);
-  click(WEST_END);
-  expect(sources["spatial-place"].data).toEqual(EMPTY);
-  expect(toasts).toEqual([]);
 });
 
-test("in Align a click just outside a building takes its wall and places no point", async () => {
-  const { panel, connection } = mountPanel(UNALIGNED);
+test("in Align a click beside every building saves nothing and stays in Align", async () => {
+  const { panel, connection } = await notOnTheMap();
+  click();
+  await settle(panel);
+  expect(toasts).toEqual([{ message: "No building here" }]);
+  expect(updates(connection)).toEqual([]);
   queryRenderedFeatures.mockReturnValue([{ geometry: HOUSE }]);
-  await startAligning(panel);
-  handlers["style.load"]();
-  const outside = { lng: 5.000205, lat: 52.00005 };
-  hover(outside);
-  expect(wallSource().geometry?.coordinates.map(([lng]) => lng)).toEqual([5.0002, 5.0002]);
-  click(outside);
+  click();
   expect(updates(connection)).toHaveLength(1);
-  expect(sources["spatial-place"].data).toEqual(EMPTY);
 });
 
 const pickHouse = async () => {
@@ -523,64 +540,8 @@ test("Not on the map forgets the building picked before", async () => {
   await settle(panel);
   buttonNamed(panel, "Not on the map")!.click();
   await settle(panel);
-  expect(guideText(panel)).toMatch(/^Click two points along your front wall/);
+  expect(guideText(panel)).toMatch(/^Turn the map until your street lies level/);
   expect(sources["spatial-pick"].data).toEqual(EMPTY);
-});
-
-test("two points on a plan not yet aligned drop the picked building", async () => {
-  const { panel, connection } = await pickHouse();
-  click(WEST_END);
-  click(EAST_END);
-  await settle(panel);
-  expect(updates(connection)).toHaveLength(1);
-  expect(sources["spatial-pick"].data).toEqual(EMPTY);
-});
-
-test("a found address drops the first point of Change alignment", async () => {
-  const { panel } = mountPanel({ site: ALIGNED_SITE_WITH_NOTHING_TO_DRAW });
-  await startAligning(panel);
-  handlers["style.load"]();
-  click(WEST_END);
-  expect(sources["spatial-place"].data).not.toEqual(EMPTY);
-  buttonNamed(panel, "Find an address")!.click();
-  await settle(panel);
-  const place = { label: "Domtoren", lat: 52.0907, lon: 5.1214, bbox: null };
-  panel.shadowRoot!.querySelector("spatial-address-search")!.dispatchEvent(new CustomEvent("place-pick", { detail: { place } }));
-  expect(sources["spatial-place"].data).toEqual(EMPTY);
-});
-
-test("a panel connected again has no first point left", async () => {
-  const { panel } = mountPanel(UNALIGNED);
-  await startAligning(panel);
-  click(WEST_END);
-  panel.remove();
-  delete handlers["style.load"];
-  document.body.append(panel);
-  await vi.waitFor(() => expect(handlers["style.load"]).toBeDefined());
-  handlers["style.load"]();
-  await settle(panel);
-  expect(sources["spatial-place"].data).toEqual(EMPTY);
-});
-
-test.each([
-  ["Start again", "Start again"],
-  ["switching Align off and on", "Align"],
-])("%s drops the first point", async (_way, button) => {
-  const { panel, connection } = mountPanel(UNALIGNED);
-  await startAligning(panel);
-  handlers["style.load"]();
-  click(WEST_END);
-  await settle(panel);
-  hover(EAST_END);
-  expect(sources["spatial-place"].data).not.toEqual(EMPTY);
-  buttonNamed(panel, button)!.click();
-  await settle(panel);
-  expect(sources["spatial-place"].data).toEqual(EMPTY);
-  expect(sources["spatial-wall"].data).toEqual(EMPTY);
-  if (button === "Align") buttonNamed(panel, button)!.click();
-  await settle(panel);
-  click(EAST_END);
-  expect(updates(connection)).toEqual([]);
 });
 
 test.each([false, true])("the stored outline is drawn on start and after updates (card %s)", async (card) => {

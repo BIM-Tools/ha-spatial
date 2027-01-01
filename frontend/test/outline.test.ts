@@ -5,7 +5,7 @@ import destination from "@turf/destination";
 import { polygon } from "@turf/helpers";
 import type { Polygon } from "geojson";
 import { expect, test } from "vitest";
-import { type TileBuildings, alignFields, alignFieldsFromPoints, buildingAt, nearestBuilding, reachesUnreadTiles, wallAt, wallBearingAt } from "../src/outline";
+import { type TileBuildings, alignFields, buildingAt, nearestBuilding, reachesUnreadTiles, wallAt, wallBearingAt } from "../src/outline";
 
 type Pos = [number, number];
 
@@ -181,25 +181,6 @@ test.each([
   ["a plan with shapes", p0, p1, true, 20, undefined],
 ])("alignFields on %s near the wall from %j writes its bearing and its left end as origin only when empty", (_plan, from, to, hasShapes, bearing, origin) => {
   const fields = alignFields(building, midpoint(from, to), hasShapes);
-  expect(Math.abs(fields.bearing_deg - bearing)).toBeLessThan(0.5);
-  expect(fields.origin).toEqual(origin);
-  expect("origin" in fields).toBe(origin !== undefined);
-});
-
-const west: Pos = [5, 52];
-const east = destination(west, 10, 90, { units: "meters" }).geometry.coordinates as Pos;
-
-const south: Pos = [5, 52];
-const north: Pos = [5, 52.0001];
-
-test.each<[string, Pos, Pos, number, boolean, number, Pos | undefined]>([
-  ["due east with north up", west, east, 0, false, 90, west],
-  ["the same points clicked the other way round", east, west, 0, false, 90, west],
-  ["a view turned half round", west, east, 180, false, 270, east],
-  ["a plan with shapes", west, east, 0, true, 90, undefined],
-  ["a view just past north", south, north, -45, false, 0, south],
-])("alignFieldsFromPoints: %s", (_case, from, to, view, hasShapes, bearing, origin) => {
-  const fields = alignFieldsFromPoints(from, to, view, hasShapes);
   expect(Math.abs(fields.bearing_deg - bearing)).toBeLessThan(0.5);
   expect(fields.origin).toEqual(origin);
   expect("origin" in fields).toBe(origin !== undefined);

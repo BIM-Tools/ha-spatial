@@ -9,6 +9,7 @@ export const workerUrl = (panelUrl: string): string => {
 };
 
 export const mapBearing = (bearingDeg: number): number => (((bearingDeg - 90) % 360) + 360) % 360;
+export const bearingFromMap = (mapBearingDeg: number): number => (((mapBearingDeg + 90) % 360) + 360) % 360;
 
 export const styleUrl = (darkMode: boolean): string =>
   `/static/map/${darkMode ? "dark" : "light"}.json`;

@@ -32,14 +32,13 @@ export interface Plan {
   floors: PlanFloor[];
   floor: Floor;
   aligning: boolean;
-  firstPoint: boolean;
   selected: string | undefined;
   addBand: boolean;
   next: string | undefined;
   coarse?: boolean;
 }
 
-export type Control = "no-building" | "start-again" | "pick-again" | "draw-myself" | "use-outline" | "looks-right" | "discard" | "add-room" | "draw-outline" | "next-floor";
+export type Control = "no-building" | "use-map-direction" | "pick-again" | "draw-myself" | "use-outline" | "looks-right" | "discard" | "add-room" | "draw-outline" | "next-floor";
 
 export interface GuideButton {
   control: Control;
@@ -97,15 +96,23 @@ const addLine = (plan: Plan, floor: PlanFloor): string | undefined => {
 };
 
 function alignStep(plan: Plan, floor: string | null, tap: string): Step {
-  if (plan.firstPoint) {
-    const buttons: GuideButton[] = [{ control: "start-again", label: "Start again" }];
-    return { kind: "align", text: `${tap} the second point on the same wall`, buttons, floor };
+  const useMapDirection: GuideButton = { control: "use-map-direction", label: "Use map direction" };
+  if (!plan.picked && !plan.aligned) {
+    return {
+      kind: "align",
+      text: "Turn the map until your street lies level",
+      detail: plan.coarse ? "Twist with two fingers." : "Drag with the right mouse button.",
+      buttons: [useMapDirection],
+      lit: useMapDirection.control,
+      floor,
+    };
   }
+  const pickAgain: GuideButton[] | undefined = plan.aligned ? undefined : [{ control: "pick-again", label: "Pick another building" }];
   return {
     kind: "align",
-    text: plan.picked || plan.aligned ? `${tap} the front wall of your home` : `${tap} two points along your front wall`,
+    text: `${tap} the front wall of your home`,
     detail: "The view turns so that wall lies flat.",
-    buttons: !plan.aligned && plan.picked ? [{ control: "pick-again", label: "Pick another building" }] : undefined,
+    buttons: plan.picked ? pickAgain : [useMapDirection],
     floor,
   };
 }

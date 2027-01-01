@@ -25,12 +25,12 @@ const PLAN: Plan = {
   floors: [GROUND, LOFT, NONE],
   floor: "ground",
   aligning: false,
-  firstPoint: false,
   selected: undefined,
   addBand: false,
   next: "hall",
 };
 const DONE = [shapedAll(GROUND), shapedAll(LOFT), NONE];
+const USE_DIRECTION = [{ control: "use-map-direction", label: "Use map direction" }];
 
 test.each<[string, Partial<Plan>, object]>([
   ["no home location: find it", { homeKnown: false, aligned: false, floor: "all" }, { kind: "find", floor: "ground" }],
@@ -45,17 +45,11 @@ test.each<[string, Partial<Plan>, object]>([
   ["a search used or closed skips it", { homeKnown: false, searched: true, aligned: false, picked: false }, { kind: "pick" }],
   ["on All the home is picked on the floor to open", { aligned: false, picked: false, floor: "all" }, { kind: "pick", floor: "ground", buttons: undefined }],
   [
-    "Align switched on by hand goes ahead of the pick, with nothing to pick again",
+    "Align switched on by hand with nothing picked: turn the map and use its direction",
     { aligned: false, picked: false, aligning: true },
-    { kind: "align", text: "Click two points along your front wall", detail: "The view turns so that wall lies flat.", buttons: undefined, lit: undefined },
+    { kind: "align", text: "Turn the map until your street lies level", detail: "Drag with the right mouse button.", buttons: USE_DIRECTION, lit: "use-map-direction", floor: "ground" },
   ],
-  [
-    "the first point set: the second, or start again",
-    { aligned: false, picked: false, aligning: true, firstPoint: true },
-    { kind: "align", text: "Click the second point on the same wall", detail: undefined, buttons: [{ control: "start-again", label: "Start again" }], floor: "ground" },
-  ],
-  ["a finger taps two points", { aligned: false, picked: false, aligning: true, coarse: true }, { text: "Tap two points along your front wall" }],
-  ["a finger taps the second point", { aligned: false, picked: false, aligning: true, firstPoint: true, coarse: true }, { text: "Tap the second point on the same wall" }],
+  ["two fingers turn the map", { aligned: false, picked: false, aligning: true, coarse: true }, { detail: "Twist with two fingers." }],
   ["an aligned site skips the search and the pick", { homeKnown: false, picked: false }, { kind: "room" }],
   [
     "the home picked: Align on, the wall to click, Pick another building",
@@ -63,7 +57,12 @@ test.each<[string, Partial<Plan>, object]>([
     { kind: "align", text: "Click the front wall of your home", buttons: [{ control: "pick-again", label: "Pick another building" }], lit: undefined, floor: "ground" },
   ],
   ["the home picked, Align off again: the pick step stays, nothing lit", { aligned: false, picked: true }, { kind: "pick", text: "Click your home", lit: undefined }],
-  ["Change alignment says what to click, with nothing to pick again", { picked: false, aligning: true }, { kind: "align", text: "Click the front wall of your home", buttons: undefined }],
+  ["Change alignment says what to click, with nothing to pick again", { aligning: true }, { kind: "align", buttons: undefined }],
+  [
+    "Change alignment with nothing picked offers the map direction too, not lit",
+    { picked: false, aligning: true },
+    { kind: "align", text: "Click the front wall of your home", detail: "The view turns so that wall lies flat.", buttons: USE_DIRECTION, lit: undefined },
+  ],
   [
     "a box waiting to become a room asks, ahead of the length tip",
     { newRoom: true, lengthTip: true, floors: DONE },

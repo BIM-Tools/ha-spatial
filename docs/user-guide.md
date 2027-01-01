@@ -10,7 +10,7 @@ Open **Floor plan** in the sidebar. One line says what to do next: at the top du
 
 1. **Find your home** (only if the map shows no building there). Type your address, press **Search**, pick a result. **No address found**: add the town. Search unavailable: **Retry**, or pan the map.
 2. **Click your home** on the map (phone: tap). **No building here**: click on the building itself. Your home not on the map: press **Not on the map**.
-3. **Click the front wall of your home.** The map turns so that wall lies flat. Wrong building: **Pick another building**. Where the map has no building, click two points along your front wall instead; **Start again** drops the first.
+3. **Click the front wall of your home.** The map turns so that wall lies flat. Wrong building: **Pick another building**. Home not on the map: turn the map until your street lies level (drag with the right mouse button; phone: two fingers), then **Use map direction**.
 
    ![The wall under the pointer highlighted](images/align.png)
 
@@ -109,7 +109,7 @@ Press **New area**, name it and draw it. Or, with every room drawn, drag on empt
 
 | Entry | Does |
 | --- | --- |
-| Change alignment | Turns the map to another wall you click, or two points where the map has no building; the plan turns with it, by at most 45 degrees. Fix a wrong alignment by aligning again |
+| Change alignment | Turns the map to another wall you click, or, with no building picked, to how you turned it (**Use map direction**); the plan turns with it, by at most 45 degrees. Fix a wrong alignment by aligning again |
 | Clear (floor name) | Removes all rooms on this floor |
 | Start over | Removes all rooms, the outline and the alignment. Areas, floors and home location stay |
 
