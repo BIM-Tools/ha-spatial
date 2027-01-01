@@ -45,6 +45,7 @@ interface Case {
 test.each<[string, Case]>([
   ["a ring running clockwise on screen", { corners: RECTANGLE, sides: [up, right, down, left], area: centred }],
   ["a ring running counter-clockwise on screen", { corners: [[0, 0], [0, 100], [200, 100], [200, 0]], sides: [left, down, right, up], area: centred }],
+  ["an outside chip on a control is hidden", { corners: RECTANGLE, controls: [{ centre: { x: 100, y: -19 }, size: LABEL }], sides: [none, right, down, left], area: centred }],
   ["a box narrower than 96 px", { corners: box(0, 0, 95, 100), sides: [up, right, down, left], area: none }],
   ["a box lower than 40 px is small: width and depth chip only", { corners: box(0, 0, 200, 39), sides: [none, right, down, none], area: none }],
   ["a box exactly 96 x 40 px is small and keeps its area", { corners: box(0, 0, 96, 40), sides: [none, right, down, none], area: centred }],

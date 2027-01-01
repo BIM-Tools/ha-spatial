@@ -205,6 +205,15 @@ test("with a finger every wall of the room carries a grip that takes no press; a
   expect(grips()).toEqual([]);
 });
 
+test("a wall shorter on screen than its grip carries none", async () => {
+  touchScreen();
+  const { panel, connection, setFeed } = await selectKitchen();
+  setFeed([feature("kitchen", pixelShape([0, 0], [100, 0], [100, 80], [80, 80], [80, 100], [0, 100]))]);
+  await onUpdateOf(connection)();
+  await settle(panel);
+  expect(grips().map((grip) => grip.parentElement!.style.visibility).sort()).toEqual(["", "", "", "", "hidden", "hidden"]);
+});
+
 test("after a drag that changes nothing the side controls show what a refresh brought meanwhile", async () => {
   const { panel, connection, setFeed } = await selectKitchen();
   handlers.mousedown(mouse(1, 25));

@@ -59,7 +59,12 @@ test("without an outline the Building pill is active; clicking the first corner 
   await settle(panel);
   expect(activeChip(panel)).toBe("Building");
   expect(chip(panel, "Building").getAttribute("data-linked")).toBe("false");
-  placeCorners(L_CORNERS);
+  placeCorners(L_CORNERS.slice(0, 2));
+  await settle(panel);
+  expect(guideText(panel)).toContain("Click each corner, or click a building on the map.");
+  placeCorners(L_CORNERS.slice(2));
+  await settle(panel);
+  expect(guideText(panel)).toContain("Click the first corner to finish.");
   expect(siteSaves(connection)).toEqual([]);
   tap(101, 1);
   await vi.waitFor(() => expect(siteSaves(connection)).toHaveLength(1));

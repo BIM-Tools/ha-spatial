@@ -233,8 +233,12 @@ export function showSideControls({ map, room, editing, actions, avoid }: SideOpt
     });
     const small = isSmall(shape.box);
     grips.forEach((grip, edgeIndex) => {
-      grip?.setLngLat(labelOf(edgeIndex).at as [number, number]);
-      if (grip) grip.getElement().style.visibility = small ? "hidden" : "";
+      if (!grip) return;
+      grip.setLngLat(labelOf(edgeIndex).at as [number, number]);
+      const { edge } = shape.sides[drawnIndex(edgeIndex)];
+      const { width, height } = (grip.getElement().firstElementChild as HTMLElement).style;
+      const short = Math.hypot(edge.x, edge.y) < parseFloat(sides[edgeIndex].across ? width : height);
+      grip.getElement().style.visibility = small || short ? "hidden" : "";
     });
     if (field?.error) keepOnMap(map, field.error);
   }

@@ -29,6 +29,7 @@ export interface Plan {
   newRoom: boolean;
   lengthTip: boolean;
   outlineTypable: boolean;
+  ringCloses: boolean;
   floors: PlanFloor[];
   floor: Floor;
   aligning: boolean;
@@ -142,7 +143,7 @@ function outlineStep(plan: Plan, floor: string | null, tap: string): Step {
       floor,
     };
   }
-  return { kind: "draw-outline", text: "Draw the outline of your home", detail: `${tap} each corner; ${tap.toLowerCase()} the first corner to finish. Or ${tap.toLowerCase()} another building.`, floor };
+  return { kind: "draw-outline", text: "Draw the outline of your home", detail: plan.ringCloses ? `${tap} the first corner to finish.` : `${tap} each corner, or ${tap.toLowerCase()} a building on the map.`, floor };
 }
 
 export function nextStep(plan: Plan): Step {
