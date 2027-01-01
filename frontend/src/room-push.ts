@@ -176,6 +176,18 @@ const gapsOf = (neighbours: readonly Rings[], vacated: readonly MovedSide[]): Ou
       .map(([start, end]) => ({ side: { from: at(forward ? start : end), to: at(forward ? end : start) }, to }));
   });
 
+// The spans of the strips end at the corner as it was, so the square between two sides that left is in neither.
+function cornerBetween(rings: Rings, vacated: readonly MovedSide[]): Rings[] {
+  const [one, other] = vacated;
+  if (!other) return [];
+  const [first, second] = [axisOf(one.side).across, axisOf(other.side).across];
+  if (first === second) return [];
+  const corner = point(first, one.side.from[first], other.side.from[second]);
+  const reaches = (side: Side, at: number) => sharedSpans(rings, side).some((span) => span.includes(at));
+  if (!reaches(one.side, corner[second]) || !reaches(other.side, corner[first])) return [];
+  return [rectangle(corner, point(first, one.to, other.to))];
+}
+
 function pulled(plan: FloorPlan, rings: Rings, was: Rings, dragged: Rings, vacated: readonly MovedSide[]): Rings[] {
   const gains = vacated.flatMap(({ side, to }) => {
     const others = vacated.filter((other) => other.side !== side).map((other) => stripOf(other.side, other.to, ...spanOf(other.side)));
@@ -183,6 +195,7 @@ function pulled(plan: FloorPlan, rings: Rings, was: Rings, dragged: Rings, vacat
       subtract([stripOf(side, to, start, end)], others),
     );
   });
+  gains.push(...cornerBetween(rings, vacated));
   if (!gains.length) return [];
   const hadFloor = subtract(gains, subtract(gains, [was]));
   return subtract(clip(hadFloor, plan.outline, isInside(rings, plan.outline)), [dragged]);
