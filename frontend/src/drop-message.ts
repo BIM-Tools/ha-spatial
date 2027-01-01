@@ -1,20 +1,38 @@
 // Words what a drag did to the other rooms, so nothing changes beside the dragged room unannounced.
 
+import { BUILDING } from "./areas";
 import { areaOf, axisOf } from "./lattice";
 import type { MovedSide, Outcome } from "./room-push";
-import { type HassUnits, formatArea, formatLength } from "./units";
-
-type NameOf = (areaId: string) => string;
+import { type FloorElsewhere, type HassUnits, type NameOf, formatArea, formatLength, roomCalled } from "./units";
 
 const listed = (names: readonly string[]): string => new Intl.ListFormat("en-GB").format(names);
 
-export function dropMessage({ areaId, covered, split, lost, gained }: Outcome, name: NameOf): string | undefined {
-  const subject = (ids: readonly string[]) => (ids.length > 2 ? `${ids.length} rooms` : listed(ids.map(name)));
-  if (covered.length) return `${subject(covered)} ${covered.length > 1 ? "are" : "is"} back in the rooms to place`;
-  if (split.length) return `${subject(split)} kept ${split.length > 1 ? "their" : "its"} largest piece`;
-  if (lost.size) return `${subject([...lost.keys()])} made room for ${name(areaId)}`;
-  if (gained.size) return `${subject([...gained.keys()])} grew`;
-  return undefined;
+export function dropMessage(
+  { areaId, covered, split, lost, gained }: Outcome,
+  name: NameOf,
+  floorElsewhere?: FloorElsewhere,
+): string | undefined {
+  const named = new Set([BUILDING]);
+  const sentence = (ids: Iterable<string>, words: (several: boolean) => string): string[] => {
+    const fresh = [...ids].filter((id) => !named.has(id));
+    if (!fresh.length) return [];
+    for (const id of fresh) named.add(id);
+    const here = fresh.filter((id) => !floorElsewhere?.(id));
+    const elsewhere = fresh.filter((id) => floorElsewhere?.(id));
+    const subject = listed([
+      ...(here.length > 2 ? [`${here.length} rooms`] : here.map(name)),
+      ...elsewhere.map((id) => roomCalled(id, name, floorElsewhere)),
+    ]);
+    return [`${subject} ${words(fresh.length > 1)}`];
+  };
+  const target = areaId === BUILDING ? "the outline" : name(areaId);
+  const sentences = [
+    ...sentence(covered, (several) => `${several ? "are" : "is"} back in the rooms to place`),
+    ...sentence(split, (several) => `kept ${several ? "their" : "its"} largest piece`),
+    ...sentence(lost.keys(), () => `made room for ${target}`),
+    ...sentence(gained.keys(), () => "grew"),
+  ];
+  return (areaId === BUILDING ? sentences.join(". ") : sentences[0]) || undefined;
 }
 
 const gapWidthUnits = ({ side, to }: MovedSide): number => Math.abs(to - side.from[axisOf(side).across]);
