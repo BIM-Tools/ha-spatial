@@ -333,6 +333,8 @@ export class RoomEditor {
     this._host.requestUpdate();
   };
 
+  drawOutline = () => this._choose(BUILDING);
+
   lengthChecked = () => {
     this._checkingLength = false;
     this._select(undefined);

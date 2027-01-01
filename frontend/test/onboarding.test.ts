@@ -122,6 +122,21 @@ test.each<[string, Partial<Plan>, object]>([
     { floors: [shapedAll(GROUND), LOFT, NONE], next: undefined },
     { kind: "floor-done", text: "Ground floor done", buttons: [{ control: "next-floor", label: "Next floor" }], lit: "next-floor", floor: "loft" },
   ],
+  [
+    "a floor done without an outline offers it ahead of Next floor, which stays lit",
+    { floors: [shapedAll(GROUND), LOFT, NONE], next: undefined, outlineStored: false },
+    {
+      kind: "floor-done",
+      text: "Ground floor done",
+      detail: undefined,
+      buttons: [
+        { control: "draw-outline", label: "Draw outline" },
+        { control: "next-floor", label: "Next floor" },
+      ],
+      lit: "next-floor",
+    },
+  ],
+  ["with no next floor Draw outline is lit", { floors: DONE, next: undefined, outlineStored: false }, { kind: "floor-done", buttons: [{ control: "draw-outline", label: "Draw outline" }], lit: "draw-outline" }],
   ["Next floor goes round to the first", { floors: [GROUND, shapedAll(LOFT), NONE], floor: "loft", next: undefined }, { kind: "floor-done", floor: "ground" }],
   ["an empty floor says so", { floor: null, next: undefined }, { kind: "floor-done", text: "No areas on No floor", floor: "ground" }],
   ["every area drawn: the floor is done", { floors: DONE, next: undefined }, { kind: "done", text: "Ground floor done", detail: undefined }],
