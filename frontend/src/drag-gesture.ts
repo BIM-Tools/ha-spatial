@@ -55,7 +55,7 @@ function withCornersOfReshapedRoom(candidates: SnapCandidates, rings: Rings, sid
           .sort(longestGuideFirst);
       })
       .filter((corner, index, all) => all.findIndex((other) => other[axis] === corner[axis]) === index);
-  return { ...candidates, reshapedRoomCornersByAxis: [linesAcross(0), linesAcross(1)] };
+  return { ...candidates, firstCornersByAxis: [linesAcross(0), linesAcross(1)] };
 }
 
 export function dragGesture({ zone, areaId, press, pointer, plan, candidates, options, alt }: DragInput): DragGesture | undefined {

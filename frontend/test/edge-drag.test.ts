@@ -37,7 +37,7 @@ const ROOM_WALL: LatticeEdge = [
 test.each<[string, ResizeTarget, [number, number], SnapCandidates, typeof OPTIONS, number[][], SnapSource[], boolean]>([
   ["a corner lands on the lines of the corners that stay, however far along", CORNER_2, [81.8, 40.3], NONE, OPTIONS, [[0, 0], [81, 0], [81, 41], [0, 41]], [{ kind: "aligned", edge: LINE_X_81 }, { kind: "aligned", edge: LINE_Y_41 }], true],
   ["a corner away from every line lands on the grid", CORNER_2, [90.6, 50.9], NONE, OPTIONS, [[0, 0], [81, 0], [92, 52], [0, 41]], [], true],
-  ["a corner snaps to a room corner before the outline's own lines", CORNER_2, [81.8, 40.3], { ...NONE, roomCorners: [[82, 40]] }, OPTIONS, [[0, 0], [81, 0], [82, 40], [0, 41]], [{ kind: "corner", at: [82, 40] }], true],
+  ["a corner squares to its neighbours before a room corner can hold it", CORNER_2, [81.8, 40.3], { ...NONE, roomCorners: [[82, 40]] }, OPTIONS, [[0, 0], [81, 0], [81, 41], [0, 41]], [{ kind: "aligned", edge: LINE_X_81 }, { kind: "aligned", edge: LINE_Y_41 }], true],
   ["a corner with Alt lands on the lattice", CORNER_2, [81.8, 40.3], NONE, FREE, [[0, 0], [81, 0], [82, 40], [0, 41]], [], true],
   ["a corner dropped on its own place is unchanged", CORNER_2, [83.2, 40.8], NONE, FREE, [[0, 0], [81, 0], [83, 41], [0, 41]], [], false],
   ["an edge along an axis moves across onto the grid, its neighbours follow", EDGE_0, [40, -5.2], NONE, OPTIONS, [[0, -4], [81, -4], [83, 41], [0, 41]], [], true],
@@ -87,20 +87,14 @@ const FALLING: Pixel[] = [
   { x: 0, y: 40 },
 ];
 
-test.each<[ResizeTarget, Pixel[], boolean, string]>([
-  [{ kind: "edge", index: 0 }, ON_SCREEN, false, "ns-resize"],
-  [{ kind: "edge", index: 1 }, ON_SCREEN, false, "ew-resize"],
-  [{ kind: "corner", index: 0 }, ON_SCREEN, false, "nesw-resize"],
-  [{ kind: "corner", index: 1 }, ON_SCREEN, false, "nwse-resize"],
-  [{ kind: "edge", index: 1 }, TRIANGLE, true, "nwse-resize"],
-  [{ kind: "edge", index: 2 }, TRIANGLE, true, "ew-resize"],
-  [{ kind: "edge", index: 0 }, FALLING, true, "nesw-resize"],
-  [{ kind: "corner", index: 1 }, TRIANGLE, true, "move"],
-])("%o on %j, corners moving freely: %s, shows the %s cursor", (target, corners, cornerMovesFreely, cursor) => {
-  expect(resizeCursor(target, corners, cornerMovesFreely)).toBe(cursor);
-});
-
-test("a corner of a rectangle takes its two walls along, so it stays a rectangle", () => {
-  const resized = resizePolygon(FRAME, SQUARE, CORNER_2, [50, 48], NONE, OPTIONS);
-  expect(cornersOf(resized.shape)).toEqual([[0, 0], [52, 0], [52, 48], [0, 48]]);
+test.each<[ResizeTarget, Pixel[], string]>([
+  [{ kind: "edge", index: 0 }, ON_SCREEN, "ns-resize"],
+  [{ kind: "edge", index: 1 }, ON_SCREEN, "ew-resize"],
+  [{ kind: "corner", index: 0 }, ON_SCREEN, "nesw-resize"],
+  [{ kind: "corner", index: 1 }, ON_SCREEN, "nwse-resize"],
+  [{ kind: "edge", index: 1 }, TRIANGLE, "nwse-resize"],
+  [{ kind: "edge", index: 2 }, TRIANGLE, "ew-resize"],
+  [{ kind: "edge", index: 0 }, FALLING, "nesw-resize"],
+])("%o on %j, shows the %s cursor", (target, corners, cursor) => {
+  expect(resizeCursor(target, corners)).toBe(cursor);
 });

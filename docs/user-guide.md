@@ -91,7 +91,8 @@ Once every room on the floor is drawn, the room you just drew takes a piece with
 
 Click your home's name in the bottom row.
 
-- Drag corners and sides; rectangles stay rectangles. Straight walls take a typed length, except in an outline with a courtyard. The outline cannot be moved as a whole.
+- Drag sides and corners. A corner snaps square to its neighbours; drop it elsewhere for a slanted wall, and zoom in to place it finer. The outline cannot be moved as a whole.
+- A straight wall takes a typed length if it has a square corner at one end, except in an outline with a courtyard.
 - Rooms do not change with it. A change that cuts through a room is refused. A room left outside counts as outdoor.
 - A warning colour (outline crosses itself, or a side under 10 cm or 4 in): not saved.
 - A room you start outside the outline stays outside, such as a terrace.

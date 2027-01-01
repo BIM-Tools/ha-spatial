@@ -101,6 +101,18 @@ test("the pointer turns into a resize arrow over an edge of the selected room, a
   expect(mapCanvas.style.cursor).toBe("move");
 });
 
+test("the Building shows every wall's length while a corner drag slants two of them", async () => {
+  const { panel } = mountEditor();
+  await showFloor(panel);
+  chip(panel, "Building").click();
+  await settle(panel);
+  handlers.mousedown(mouse(100, 100));
+  handlers.mousemove(mouse(140, 70));
+  await nextFrame();
+  expect(mapCanvas.style.cursor).toBe("move");
+  expect(sideTexts()).toEqual(["14.32 m", "13.60 m", "10.00 m", "10.00 m"]);
+});
+
 test("with the map turned 40 degrees off the site axis the edge drag follows the room's edges", async () => {
   const { panel, connection } = await selectKitchen();
   const map = (panel as unknown as { _map: { setBearing(bearing: number): void; project(at: Position): { x: number; y: number } } })
