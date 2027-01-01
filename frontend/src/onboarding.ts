@@ -38,7 +38,7 @@ export interface Plan {
   coarse?: boolean;
 }
 
-export type Control = "pick-again" | "draw-myself" | "use-outline" | "looks-right" | "discard" | "add-room" | "draw-outline" | "next-floor";
+export type Control = "no-building" | "use-map-direction" | "pick-again" | "draw-myself" | "use-outline" | "looks-right" | "discard" | "add-room" | "draw-outline" | "next-floor";
 
 export interface GuideButton {
   control: Control;
@@ -96,11 +96,22 @@ const addLine = (plan: Plan, floor: PlanFloor): string | undefined => {
 };
 
 function alignStep(plan: Plan, floor: string | null, tap: string): Step {
+  const useMapDirection: GuideButton = { control: "use-map-direction", label: "Use map direction" };
+  if (!plan.picked && !plan.aligned) {
+    return {
+      kind: "align",
+      text: "Turn the map until your street lies level",
+      detail: plan.coarse ? "Twist with two fingers." : "Drag with the right mouse button.",
+      buttons: [useMapDirection],
+      lit: "use-map-direction",
+      floor,
+    };
+  }
   return {
     kind: "align",
     text: `${tap} the front wall of your home`,
     detail: "The view turns so that wall lies flat.",
-    buttons: !plan.aligned && plan.picked ? [{ control: "pick-again", label: "Pick another building" }] : undefined,
+    buttons: plan.aligned ? [useMapDirection] : [{ control: "pick-again", label: "Pick another building" }],
     floor,
   };
 }
@@ -152,7 +163,8 @@ export function nextStep(plan: Plan): Step {
   const typeTip = `${tap} a length to type the exact size`;
   if (!plan.aligned && !plan.aligning) {
     const detail = plan.zoomedOut ? ZOOM_IN : plan.coarse ? "Tap its building on the map" : "Point at a building to light it up, then click it.";
-    return { kind: "pick", text: `${tap} your home`, detail, floor };
+    const buttons = plan.floor === "all" || plan.zoomedOut ? undefined : [{ control: "no-building" as const, label: "Not on the map" }];
+    return { kind: "pick", text: `${tap} your home`, detail, buttons, floor };
   }
   const done = plan.aligned && plan.outlineStored && !plan.floors.some(unshaped);
   if (plan.floor === "all") return done ? { kind: "done", text: CHOOSE_FLOOR } : { kind: "choose-floor", text: CHOOSE_FLOOR, floor };

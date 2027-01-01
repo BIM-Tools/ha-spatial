@@ -35,7 +35,7 @@ import "./floor-selector";
 import { mapCursor } from "./map-cursor";
 import "./map-stack";
 import { type LayerColours, type MapPaint, layerColours, readMapPaint, repaint } from "./map-paint";
-import { type ThemeState, darkModeOf, freeAreaPadding, mapBearing, styleUrl, withMapTilesToken, workerUrl } from "./map-view";
+import { type ThemeState, bearingFromMap, darkModeOf, freeAreaPadding, mapBearing, styleUrl, withMapTilesToken, workerUrl } from "./map-view";
 import { type AlignFields, type TileBuildings, alignFields, nearestBuilding, reachesUnreadTiles, wallAt } from "./outline";
 import "./panel-header";
 import type { MenuItem } from "./panel-header";
@@ -592,6 +592,11 @@ class SpatialPanel extends LitElement {
     else if (control === "add-room") editor?.addRoom();
     else if (control === "draw-outline") editor?.drawOutline();
     else if (control === "pick-again") this._setAligning(false);
+    else if (control === "no-building") {
+      this._setPick(undefined);
+      this._setAligning(true);
+    }
+    else if (control === "use-map-direction") this._useMapDirection();
     else if (control === "next-floor" && step.floor !== undefined) this._showFloor(step.floor);
   }
 
@@ -985,6 +990,8 @@ class SpatialPanel extends LitElement {
       interactive: !this.floor,
       dragRotate: !this.card,
       touchPitch: !this.card,
+      // MapLibre turns a map less than 7 degrees off north back to north after every gesture.
+      bearingSnap: 0,
     });
     if (this.card) {
       map.touchZoomRotate.disableRotation();
@@ -1467,17 +1474,29 @@ class SpatialPanel extends LitElement {
   private _alignAt(event: MapMouseEvent) {
     if (!this._isAligning || event.defaultPrevented) return;
     const building = this._buildingUnder(event);
-    this._setAligning(false);
     if (!building) {
       this._toast({ message: "No building here" });
       return;
     }
+    this._setAligning(false);
     this._pickedBuilding = building;
     const at: Position = [event.lngLat.lng, event.lngLat.lat];
     const fields = alignFields(building, at, this._editor?.hasShapes ?? false);
     const wallBelowCentre = (this._map?.getContainer().clientHeight ?? 0) * WALL_BELOW_CENTRE_SHARE;
     this._map?.easeTo({ bearing: mapBearing(fields.bearing_deg), center: event.lngLat, offset: [0, wallBelowCentre] });
     this._saveBearing(fields, this._state.bearing ?? null, () => this._offerHome(building));
+    this._showPick();
+  }
+
+  private _useMapDirection() {
+    const map = this._map;
+    if (!map) return;
+    const bearing_deg = bearingFromMap(map.getBearing());
+    const { lng, lat } = map.getCenter();
+    const fields = this._editor?.hasShapes ? { bearing_deg } : { bearing_deg, origin: [lng, lat] };
+    // Saved before Align ends: ending it turns the map to the stored bearing.
+    this._saveBearing(fields, this._state.bearing ?? null, () => {});
+    this._setAligning(false);
     this._showPick();
   }
 

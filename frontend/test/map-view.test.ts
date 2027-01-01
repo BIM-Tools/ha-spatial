@@ -2,7 +2,7 @@
 
 import type { FeatureCollection } from "geojson";
 import { expect, test } from "vitest";
-import { darkModeOf, floorsByLevel, freeAreaPadding, mapBearing, withMapTilesToken, workerUrl } from "../src/map-view";
+import { bearingFromMap, darkModeOf, floorsByLevel, freeAreaPadding, mapBearing, withMapTilesToken, workerUrl } from "../src/map-view";
 
 test("the worker is loaded from next to the panel bundle, with the same version", () => {
   expect(workerUrl("http://ha:8123/spatial_static/spatial-panel.js?v=abc")).toBe(
@@ -14,6 +14,13 @@ test("mapBearing turns the site's x-axis to point right", () => {
   expect(mapBearing(0)).toBe(270);
   expect(mapBearing(90)).toBe(0);
   expect(mapBearing(359)).toBe(269);
+});
+
+test.each([
+  [270, 0],
+  [-45, 45],
+])("bearingFromMap: a map bearing of %i is a site bearing of %i", (mapBearingDeg, bearing) => {
+  expect(bearingFromMap(mapBearingDeg)).toBe(bearing);
 });
 
 test("darkModeOf takes Home Assistant's darkMode once it has resolved it", () => {

@@ -230,7 +230,7 @@ const TOWER = { type: "Polygon", coordinates: [[[5.121, 52.0903], [5.1218, 52.09
 const toolPressed = (panel: HTMLElement, name: string) => buttonNamed(panel, name)?.getAttribute("aria-pressed");
 
 const ANNEX = { type: "Polygon", coordinates: [[[5.1222, 52.0905], [5.1226, 52.0905], [5.1226, 52.0909], [5.1222, 52.0909], [5.1222, 52.0905]]] };
-const PICK_LINE = "Click your home Point at a building to light it up, then click it.";
+const PICK_LINE = "Click your home Point at a building to light it up, then click it. Not on the map";
 const PICKED_LINE = "Click the front wall of your home The view turns so that wall lies flat. Pick another building";
 const buildingsUnderPointer = (buildings: object[]) =>
   queryRenderedFeatures.mockImplementation(((_where: unknown, options: { layers: string[] }) =>

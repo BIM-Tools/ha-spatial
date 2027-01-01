@@ -36,6 +36,8 @@ import {
   mapFieldOfViewNow,
   touchZoomRotate,
   SITE,
+  mapBearingNow,
+  turnMap,
   sources,
   projectLngLat,
   unprojectPixel,
@@ -292,10 +294,10 @@ const EAST_WALL = { lng: 5.00019, lat: 52.00005 };
 const click = (lngLat = EAST_WALL) =>
   handlers.click({ point: { x: 1, y: 2 }, lngLat, originalEvent: {} });
 
-const startAligning = async (panel: HTMLElement) => {
+const startAligning = async (panel: HTMLElement, floor = "No floor") => {
   await vi.waitFor(() => expect(handlers.click).toBeDefined());
   await settle(panel);
-  buttonNamed(panel, "No floor")!.click();
+  buttonNamed(panel, floor)!.click();
   await settle(panel);
   const tool = buttonNamed(panel, "Align");
   if (tool?.getAttribute("aria-pressed") === "false") tool.click();
@@ -371,7 +373,7 @@ test("Align is a tool until the first Align; then it leaves the toolbar and the 
   await settle(panel);
   expect(toolbarButtonNames(panel)).toEqual(["Undo", "Redo", "Remove shape"]);
   await chooseFromMenu(panel, "Change alignment");
-  expect(guideText(panel)).toBe(ALIGN_LINE);
+  expect(guideText(panel)).toBe(`${ALIGN_LINE} Use map direction`);
   expect(buttonNamed(panel, "Show map")!.disabled).toBe(true);
   expect(alignPressed(panel)).toBe("true");
   buttonNamed(panel, "Align")!.click();
@@ -463,17 +465,51 @@ test("the wall is cleared when Align ends, and hovering outside Align does nothi
   await vi.waitFor(() => expect(sources["spatial-wall"].data).toEqual(EMPTY));
 });
 
-test("in Align a click without a building saves nothing", async () => {
-  const { panel, connection } = mountPanel({ site: ALIGNED_SITE_WITH_NOTHING_TO_DRAW });
+test.each([
+  ["a plan without shapes, around the map centre", false, { bearing_deg: 120, origin: SITE }],
+  ["a plan with shapes keeps its origin", true, { bearing_deg: 120 }],
+])("Use map direction on %s: saves what the map shows, ends Align and leaves the camera", async (_case, hasShapes, fields) => {
+  const { panel, connection } = mountPanel(hasShapes ? { geojson: TWO_FLOORS, floors: [floorEntry("ground", "Ground floor")] } : UNALIGNED);
+  await startAligning(panel, hasShapes ? "Ground floor" : undefined);
+  handlers["style.load"]();
+  await settle(panel);
+  turnMap(30);
+  easeTo.mockClear();
+  buttonNamed(panel, "Use map direction")!.click();
+  await settle(panel);
+  expect(updates(connection)).toEqual([{ type: "spatial/site/update", ...fields }]);
+  expect(mapBearingNow).toBe(30);
+  expect(easeTo).not.toHaveBeenCalled();
+  expect(buttonNamed(panel, "Use map direction")).toBeUndefined();
+});
+
+test("in Align a click beside every building saves nothing and stays in Align", async () => {
+  const { panel, connection } = mountPanel(UNALIGNED);
   await startAligning(panel);
   click();
-  await vi.waitFor(() => expect(toasts).toEqual([{ message: "No building here" }]));
-  const buildingQueries = () =>
-    queryRenderedFeatures.mock.calls.filter((call) => JSON.stringify(call).includes("building-3d")).length;
-  const queried = buildingQueries();
-  click();
-  expect(buildingQueries()).toBe(queried);
+  await settle(panel);
+  expect(toasts).toEqual([{ message: "No building here" }]);
   expect(updates(connection)).toEqual([]);
+  queryRenderedFeatures.mockReturnValue([{ geometry: HOUSE }]);
+  click();
+  expect(updates(connection)).toHaveLength(1);
+});
+
+test("Not on the map forgets the building picked before", async () => {
+  const { panel } = mountPanel(UNALIGNED);
+  queryRenderedFeatures.mockReturnValue([{ geometry: HOUSE }]);
+  await showNoFloor(panel);
+  await vi.waitFor(() => expect(handlers["style.load"]).toBeDefined());
+  handlers["style.load"]();
+  click();
+  await settle(panel);
+  expect(sources["spatial-pick"].data).toEqual(HOUSE);
+  buttonNamed(panel, "Pick another building")!.click();
+  await settle(panel);
+  buttonNamed(panel, "Not on the map")!.click();
+  await settle(panel);
+  expect(guideText(panel)).toMatch(/^Turn the map until your street lies level/);
+  expect(sources["spatial-pick"].data).toEqual(EMPTY);
 });
 
 test.each([false, true])("the stored outline is drawn on start and after updates (card %s)", async (card) => {

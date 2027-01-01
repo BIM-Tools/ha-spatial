@@ -36,6 +36,9 @@ export let layers: {
 }[] = [];
 export let images = new Map<string, { data: Uint8Array }>();
 export let mapBearingNow = 0;
+export const turnMap = (bearingDeg: number) => {
+  mapBearingNow = bearingDeg;
+};
 export let mapFieldOfViewNow = 36.87;
 export let mapCanvas = document.createElement("canvas");
 
