@@ -1,6 +1,7 @@
 // The space editor panel; the dashboard card embeds it to show the rooms on the map.
 
 import booleanPointInPolygon from "@turf/boolean-point-in-polygon";
+import distance from "@turf/distance";
 import { lineString, point } from "@turf/helpers";
 import nearestPointOnLine from "@turf/nearest-point-on-line";
 import type { Feature, MultiPolygon, Polygon, Position } from "geojson";
@@ -36,7 +37,7 @@ import { mapCursor } from "./map-cursor";
 import "./map-stack";
 import { type LayerColours, type MapPaint, layerColours, readMapPaint, repaint } from "./map-paint";
 import { type ThemeState, darkModeOf, freeAreaPadding, mapBearing, styleUrl, withMapTilesToken, workerUrl } from "./map-view";
-import { type AlignFields, type TileBuildings, alignFields, nearestBuilding, reachesUnreadTiles, wallAt } from "./outline";
+import { type AlignFields, type TileBuildings, alignFields, alignFieldsFromPoints, nearestBuilding, reachesUnreadTiles, wallAt } from "./outline";
 import "./panel-header";
 import type { MenuItem } from "./panel-header";
 import { type Control, type Step, aboutRoomList, fitsAfter, nextStep } from "./onboarding";
@@ -109,6 +110,7 @@ const TOAST_CLEARANCE_PX = 64;
 const MAP_ATTRIBUTION_LINE_PX = 32;
 const HA_DEFAULT_TOAST_MS = 3000;
 const UNTIL_ANSWERED = -1;
+const MIN_WALL_M = 1;
 
 const readMapShown = (): boolean => {
   try {
@@ -159,6 +161,7 @@ class SpatialPanel extends LitElement {
     _pickedBuilding: { state: true },
     _zoomedOut: { state: true },
     _buildingAtHome: { state: true },
+    _alignFrom: { state: true },
   };
 
   static styles = [
@@ -388,6 +391,7 @@ class SpatialPanel extends LitElement {
   declare _pickedBuilding: Polygon | undefined;
   declare _zoomedOut: boolean;
   declare _buildingAtHome: boolean | undefined;
+  declare _alignFrom: Position | undefined;
 
   private readonly _state = new PanelState(this);
   private _map?: MapLibreMap;
@@ -550,6 +554,7 @@ class SpatialPanel extends LitElement {
       zoomedOut: this._zoomedOut,
       aligned: bearing !== null,
       coarse: coarsePointer(),
+      firstPoint: this._alignFrom !== undefined,
       floor: this._state.floor,
       ...editor.plan((floor) => this._floorName(floor)),
     });
@@ -591,6 +596,8 @@ class SpatialPanel extends LitElement {
     else if (control === "discard") editor?.discardRoom();
     else if (control === "add-room") editor?.addRoom();
     else if (control === "pick-again") this._setAligning(false);
+    else if (control === "no-building") this._setAligning(true);
+    else if (control === "start-again") this._setAlignFrom(undefined);
     else if (control === "next-floor" && step.floor !== undefined) this._showFloor(step.floor);
   }
 
@@ -1332,10 +1339,16 @@ class SpatialPanel extends LitElement {
   private _setAligning(aligning: boolean) {
     const editor = this._editor;
     if (!editor || editor.aligning === aligning) return;
-    if (!aligning) this._showWall();
+    if (!aligning) this._setAlignFrom(undefined);
     editor.setAligning(aligning);
     this._showPointedBuilding(undefined);
     this._showCursor();
+  }
+
+  private _setAlignFrom(at: Position | undefined) {
+    this._alignFrom = at;
+    this._showWall();
+    this._showPick();
   }
 
   private _previewRooms(shapes: ReadonlyMap<string, Polygon | null> | undefined) {
@@ -1438,7 +1451,7 @@ class SpatialPanel extends LitElement {
       map.setLayoutProperty("spatial-pick", "visibility", aligned ? "none" : "visible");
       map.setLayoutProperty("spatial-pick-aligned", "visibility", aligned ? "visible" : "none");
     }
-    const pin = this._state.bearing === null && !this._pickedBuilding ? this._searchedPlace : undefined;
+    const pin = this._alignFrom ?? (this._state.bearing === null && !this._pickedBuilding ? this._searchedPlace : undefined);
     this._map?.getSource<GeoJSONSource>("spatial-place")?.setData(pin ? point(pin) : EMPTY);
   }
 
@@ -1459,24 +1472,34 @@ class SpatialPanel extends LitElement {
 
   private _previewWall(event: MapMouseEvent) {
     if (!this._isAligning) return;
+    const at: Position = [event.lngLat.lng, event.lngLat.lat];
+    if (this._alignFrom) {
+      this._showWall([this._alignFrom, at]);
+      return;
+    }
     const building = this._buildingUnder(event);
-    this._showWall(building && wallAt(building, [event.lngLat.lng, event.lngLat.lat]));
+    this._showWall(building && wallAt(building, at));
   }
 
   private _alignAt(event: MapMouseEvent) {
     if (!this._isAligning || event.defaultPrevented) return;
-    const building = this._buildingUnder(event);
-    this._setAligning(false);
-    if (!building) {
-      this._toast({ message: "No building here" });
+    const at: Position = [event.lngLat.lng, event.lngLat.lat];
+    const from = this._alignFrom;
+    const building = from ? undefined : this._buildingUnder(event);
+    if (!from && !building) {
+      this._setAlignFrom(at);
       return;
     }
-    this._pickedBuilding = building;
-    const at: Position = [event.lngLat.lng, event.lngLat.lat];
-    const fields = alignFields(building, at, this._editor?.hasShapes ?? false);
+    if (from && distance(from, at, { units: "meters" }) < MIN_WALL_M) return;
+    this._setAligning(false);
+    this._pickedBuilding = building ?? this._pickedBuilding;
+    const hasShapes = this._editor?.hasShapes ?? false;
+    const fields = building
+      ? alignFields(building, at, hasShapes)
+      : alignFieldsFromPoints(from!, at, this._map?.getBearing() ?? 0, hasShapes);
     const wallBelowCentre = (this._map?.getContainer().clientHeight ?? 0) * WALL_BELOW_CENTRE_SHARE;
     this._map?.easeTo({ bearing: mapBearing(fields.bearing_deg), center: event.lngLat, offset: [0, wallBelowCentre] });
-    this._saveBearing(fields, this._state.bearing ?? null, () => this._offerHome(building));
+    this._saveBearing(fields, this._state.bearing ?? null, () => building && this._offerHome(building));
     this._showPick();
   }
 

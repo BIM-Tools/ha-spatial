@@ -25,6 +25,7 @@ const PLAN: Plan = {
   floors: [GROUND, LOFT, NONE],
   floor: "ground",
   aligning: false,
+  firstPoint: false,
   selected: undefined,
   addBand: false,
   next: "hall",
@@ -37,16 +38,21 @@ test.each<[string, Partial<Plan>, object]>([
   [
     "a home on a building skips the search: pick the home",
     { aligned: false, picked: false },
-    { kind: "pick", text: "Click your home", detail: "Point at a building to light it up, then click it.", lit: undefined, floor: "ground" },
+    { kind: "pick", text: "Click your home", detail: "Point at a building to light it up, then click it.", buttons: [{ control: "no-building", label: "Not on the map" }], lit: undefined, floor: "ground" },
   ],
-  ["a pick from too far out: zoom in", { aligned: false, picked: false, zoomedOut: true }, { kind: "pick", detail: "Zoom in to your house." }],
+  ["a pick from too far out: zoom in", { aligned: false, picked: false, zoomedOut: true }, { kind: "pick", detail: "Zoom in to your house.", buttons: undefined }],
   ["a home not looked at yet skips the search", { buildingAtHome: undefined, aligned: false, picked: false }, { kind: "pick" }],
   ["a search used or closed skips it", { homeKnown: false, searched: true, aligned: false, picked: false }, { kind: "pick" }],
-  ["on All the home is picked on the floor to open", { aligned: false, picked: false, floor: "all" }, { kind: "pick", floor: "ground" }],
+  ["on All the home is picked on the floor to open", { aligned: false, picked: false, floor: "all" }, { kind: "pick", floor: "ground", buttons: undefined }],
   [
     "Align switched on by hand goes ahead of the pick, with nothing to pick again",
     { aligned: false, picked: false, aligning: true },
-    { kind: "align", text: "Click the front wall of your home", detail: "The view turns so that wall lies flat.", buttons: undefined, lit: undefined },
+    { kind: "align", text: "Click two points along your front wall", detail: "The view turns so that wall lies flat.", buttons: undefined, lit: undefined },
+  ],
+  [
+    "the first point set: the second, or start again",
+    { aligned: false, picked: false, aligning: true, firstPoint: true },
+    { kind: "align", text: "Click the second point on the same wall", detail: undefined, buttons: [{ control: "start-again", label: "Start again" }], floor: "ground" },
   ],
   ["an aligned site skips the search and the pick", { homeKnown: false, picked: false }, { kind: "room" }],
   [
@@ -55,7 +61,7 @@ test.each<[string, Partial<Plan>, object]>([
     { kind: "align", text: "Click the front wall of your home", buttons: [{ control: "pick-again", label: "Pick another building" }], lit: undefined, floor: "ground" },
   ],
   ["the home picked, Align off again: the pick step stays, nothing lit", { aligned: false, picked: true }, { kind: "pick", text: "Click your home", lit: undefined }],
-  ["Change alignment says what to click, with nothing to pick again", { aligning: true }, { kind: "align", buttons: undefined }],
+  ["Change alignment says what to click, with nothing to pick again", { picked: false, aligning: true }, { kind: "align", text: "Click the front wall of your home", buttons: undefined }],
   [
     "a box waiting to become a room asks, ahead of the length tip",
     { newRoom: true, lengthTip: true, floors: DONE },
@@ -126,7 +132,7 @@ test.each<[string, Partial<Plan>, object]>([
   ["an empty floor says so", { floor: null, next: undefined }, { kind: "floor-done", text: "No areas on No floor", floor: "ground" }],
   ["every area drawn: the floor is done", { floors: DONE, next: undefined }, { kind: "done", text: "Ground floor done", detail: undefined }],
 ])("%s", (_name, change, expected) => {
-  expect({ text: undefined, lit: undefined, floor: undefined, ...nextStep({ ...PLAN, ...change }) }).toMatchObject(expected);
+  expect({ text: undefined, detail: undefined, lit: undefined, floor: undefined, ...nextStep({ ...PLAN, ...change }) }).toMatchObject(expected);
 });
 
 test.each([
@@ -135,6 +141,10 @@ test.each([
 ])("with coarse %s the guide says tap or click", (coarse, pick, pickDetail, align, offerEnd, drawDetail) => {
   expect(nextStep({ ...PLAN, aligned: false, coarse })).toMatchObject({ kind: "pick", text: pick, detail: pickDetail });
   expect(nextStep({ ...PLAN, aligned: false, aligning: true, coarse }).text).toBe(align);
+  const points = { ...PLAN, aligned: false, picked: false, aligning: true, coarse };
+  const tap = coarse ? "Tap" : "Click";
+  expect(nextStep(points).text).toBe(`${tap} two points along your front wall`);
+  expect(nextStep({ ...points, firstPoint: true }).text).toBe(`${tap} the second point on the same wall`);
   const offer = nextStep({ ...PLAN, outlineStored: false, next: BUILDING, outlineOffer: "9.8 × 7.6 m", coarse });
   expect(offer.detail).toBe(`9.8 × 7.6 m. ${offerEnd}`);
   expect(nextStep({ ...PLAN, outlineStored: false, next: BUILDING, coarse }).detail).toBe(drawDetail);

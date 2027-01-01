@@ -9,8 +9,8 @@ You need Spatial [installed](../README.md#install), an administrator account, an
 Open **Floor plan** in the sidebar. One line says what to do next: at the top during setup, above the bottom row once you draw rooms. Finished steps are skipped.
 
 1. **Find your home** (only if the map shows no building there). Type your address, press **Search**, pick a result. **No address found**: add the town. Search unavailable: **Retry**, or pan the map.
-2. **Click your home** on the map (phone: tap). **No building here**: click on the building itself.
-3. **Click the front wall of your home.** The map turns so that wall lies flat. Wrong building: **Pick another building**.
+2. **Click your home** on the map (phone: tap). **No building here**: click on the building itself. Your home not on the map: press **Not on the map**.
+3. **Click the front wall of your home.** The map turns so that wall lies flat. Wrong building: **Pick another building**. Where the map has no building, click two points along your front wall instead; **Start again** drops the first.
 
    ![The wall under the pointer highlighted](images/align.png)
 
@@ -109,7 +109,7 @@ Press **New area**, name it and draw it. Or, with every room drawn, drag on empt
 
 | Entry | Does |
 | --- | --- |
-| Change alignment | Turns the map to another wall you click; the plan turns with it, by at most 45 degrees. Fix a wrong alignment by aligning again |
+| Change alignment | Turns the map to another wall you click, or two points where the map has no building; the plan turns with it, by at most 45 degrees. Fix a wrong alignment by aligning again |
 | Clear (floor name) | Removes all rooms on this floor |
 | Start over | Removes all rooms, the outline and the alignment. Areas, floors and home location stay |
 
@@ -185,7 +185,6 @@ An entity counts for its own area, else its device's. Unavailable and unknown ar
 | A wall at another angle than the front wall cannot be drawn or stretched | Draw past a slanted outer wall: the room stops at the outline |
 | A room reaching up from another floor does not make way | Keep that spot free yourself |
 | At a slanted outline a room can lose its neighbour, or stop counting as on the outer wall | End the shared wall at an outline corner |
-| No building on the map, so no wall to click | Click your home's name in the bottom row and click each corner; north stays up |
 | The map's buildings are about 0.4 m off, steps under 0.5 m smoothed away | Check one length; draw the steps back |
 | **All** spaces floors evenly, not by real height | Use it as an overview |
 

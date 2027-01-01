@@ -463,16 +463,52 @@ test("the wall is cleared when Align ends, and hovering outside Align does nothi
   await vi.waitFor(() => expect(sources["spatial-wall"].data).toEqual(EMPTY));
 });
 
-test("in Align a click without a building saves nothing", async () => {
-  const { panel, connection } = mountPanel({ site: ALIGNED_SITE_WITH_NOTHING_TO_DRAW });
+const WEST_END = { lng: 5, lat: 52 };
+const EAST_END = { lng: 5.00015, lat: 52 };
+
+test("two clicks where the map has no building align along them, with a pin and a line to the pointer", async () => {
+  const { panel, connection } = mountPanel(UNALIGNED);
+  await showNoFloor(panel);
+  await vi.waitFor(() => expect(handlers["style.load"]).toBeDefined());
+  handlers["style.load"]();
+  await vi.waitFor(() => expect(buttonNamed(panel, "Not on the map")).toBeDefined());
+  buttonNamed(panel, "Not on the map")!.click();
+  await settle(panel);
+  click(WEST_END);
+  expect(sources["spatial-place"].data).toMatchObject({ geometry: { coordinates: [5, 52] } });
+  hover(EAST_END);
+  expect(wallSource().geometry?.coordinates).toEqual([[5, 52], [5.00015, 52]]);
+  click({ lng: 5.000001, lat: 52 });
+  expect(updates(connection)).toEqual([]);
+  queryRenderedFeatures.mockReturnValue([{ geometry: HOUSE }]);
+  click(EAST_END);
+  await settle(panel);
+  expect(updates(connection)).toEqual([{ type: "spatial/site/update", bearing_deg: expect.closeTo(90, 1), origin: [5, 52] }]);
+  expect(sources["spatial-place"].data).toEqual(EMPTY);
+  expect(sources["spatial-wall"].data).toEqual(EMPTY);
+  click(WEST_END);
+  expect(sources["spatial-place"].data).toEqual(EMPTY);
+  expect(toasts).toEqual([]);
+});
+
+test.each([
+  ["Start again", "Start again"],
+  ["switching Align off and on", "Align"],
+])("%s drops the first point", async (_way, button) => {
+  const { panel, connection } = mountPanel(UNALIGNED);
   await startAligning(panel);
-  click();
-  await vi.waitFor(() => expect(toasts).toEqual([{ message: "No building here" }]));
-  const buildingQueries = () =>
-    queryRenderedFeatures.mock.calls.filter((call) => JSON.stringify(call).includes("building-3d")).length;
-  const queried = buildingQueries();
-  click();
-  expect(buildingQueries()).toBe(queried);
+  handlers["style.load"]();
+  click(WEST_END);
+  await settle(panel);
+  hover(EAST_END);
+  expect(sources["spatial-place"].data).not.toEqual(EMPTY);
+  buttonNamed(panel, button)!.click();
+  await settle(panel);
+  expect(sources["spatial-place"].data).toEqual(EMPTY);
+  expect(sources["spatial-wall"].data).toEqual(EMPTY);
+  if (button === "Align") buttonNamed(panel, button)!.click();
+  await settle(panel);
+  click(EAST_END);
   expect(updates(connection)).toEqual([]);
 });
 
