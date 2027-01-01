@@ -3,7 +3,7 @@
 
 import type { Polygon } from "geojson";
 import { type Rings, type Side, axisOf, nearestOnSegment, oriented, overlapAlong, sidesOf, spanOf, onSegment, type LatticePoint } from "./lattice";
-import { BUILDING } from "./areas";
+import { type AreaEntry, BUILDING } from "./areas";
 import type { PressZone } from "./press-zone";
 import { type FloorPlan, type Gesture, type NoChange, type Outcome, applyGesture, stopBeforeOpposite } from "./room-push";
 import { MIN_WIDTH_UNITS, type PlanFrame } from "./site-frame";
@@ -105,6 +105,22 @@ export function floorPlanOf(
     unitsPerStep: frame.unitsPerStep,
     minWidthUnits: MIN_WIDTH_UNITS[usCustomary ? "usCustomary" : "metric"],
   };
+}
+
+export function floorPlansOf(
+  frame: PlanFrame,
+  areas: readonly Pick<AreaEntry, "area_id" | "floor_id">[],
+  footprints: ReadonlyMap<string, Polygon>,
+  usCustomary: boolean,
+): FloorPlan[] {
+  const floorOf = new Map(areas.map((area) => [area.area_id, area.floor_id]));
+  const floors = new Map<string | null, string[]>();
+  for (const areaId of footprints.keys()) {
+    if (areaId === BUILDING) continue;
+    const floorId = floorOf.get(areaId) ?? null;
+    floors.set(floorId, [...(floors.get(floorId) ?? []), areaId]);
+  }
+  return [...floors.values()].map((areaIds) => floorPlanOf(frame, areaIds, footprints, usCustomary));
 }
 
 export interface TypedSide {

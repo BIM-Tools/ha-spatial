@@ -2,7 +2,7 @@
 
 import { expect, test } from "vitest";
 import { BUILDING } from "../src/areas";
-import { applyLength, dragGesture, floorPlanOf, movedSide, typedOutline } from "../src/drag-gesture";
+import { applyLength, dragGesture, floorPlanOf, floorPlansOf, movedSide, typedOutline } from "../src/drag-gesture";
 import type { Rings, Side, LatticePoint } from "../src/lattice";
 import type { PressZone } from "../src/press-zone";
 import { type FloorPlan, type Gesture, applyGesture } from "../src/room-push";
@@ -94,6 +94,18 @@ test("the floor plan holds the floor's shaped rooms turned counter-clockwise, an
     minWidthUnits: MIN_WIDTH_UNITS.metric,
   });
   expect(floorPlanOf(FRAME, [], new Map(), true)).toMatchObject({ outline: undefined, minWidthUnits: MIN_WIDTH_UNITS.usCustomary });
+});
+
+test("the floor plans hold every shaped room per floor, rooms without a floor together, and no outline as a room", () => {
+  const areas = [
+    { area_id: "kitchen", floor_id: "ground" },
+    { area_id: "bath", floor_id: "first" },
+    { area_id: "shed", floor_id: null },
+  ];
+  const footprints = new Map(["kitchen", BUILDING, "bath", "shed", "unregistered"].map((id) => [id, FRAME.polygonOf(box(0, 0, 40, 40))]));
+  const plans = floorPlansOf(FRAME, areas, footprints, false);
+  expect(plans.map((plan) => [...plan.rooms.keys()])).toEqual([["kitchen"], ["bath"], ["shed", "unregistered"]]);
+  expect(plans[0].outline).toEqual(box(0, 0, 40, 40));
 });
 
 const L_SHAPE: Rings = [[[0, 0], [100, 0], [100, 40], [60, 40], [60, 80], [0, 80]]];
