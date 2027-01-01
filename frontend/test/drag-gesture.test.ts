@@ -128,12 +128,14 @@ test.each<[string, Side, Side, number, number[], string | undefined]>([
 });
 
 const TRAPEZIUM: Rings = [[[0, 0], [40, 0], [60, 40], [0, 40]]];
-const STEPPED: Rings = [[[0, 0], [100, 0], [100, 40], [60, 40], [60, 80], [0, 80]]];
+const IN_LINE: Rings = [[[0, 0], [40, 0], [40, 20], [40, 40], [0, 40]]];
+const U_SHAPE: Rings = [[[0, 0], [100, 0], [100, 40], [60, 40], [60, 60], [100, 60], [100, 80], [0, 80]]];
 
 test.each<[string, Rings, Side, Side, number, LatticePoint[]]>([
   ["a width past a slanted wall moves the square one", TRAPEZIUM, BOTTOM, wall([0, 40], [0, 0]), 60, [[-20, 0], [40, 0], [60, 40], [-20, 40]]],
   ["a depth turns the slanted neighbour as a drag does", TRAPEZIUM, wall([0, 40], [0, 0]), BOTTOM, 60, [[0, -20], [40, -20], [60, 40], [0, 40]]],
-  ["a side of a step moves its own wall", STEPPED, wall([100, 40], [60, 40]), wall([100, 0], [100, 40]), 60, [[0, 0], [120, 0], [120, 40], [60, 40], [60, 80], [0, 80]]],
+  ["a moving wall with a corner in line moves whole", IN_LINE, BOTTOM, wall([40, 0], [40, 40]), 60, [[0, 0], [60, 0], [60, 20], [60, 40], [0, 40]]],
+  ["a corner further along the same line stays put", U_SHAPE, BOTTOM, wall([100, 0], [100, 40]), 120, [[0, 0], [120, 0], [120, 40], [60, 40], [60, 60], [100, 60], [100, 80], [0, 80]]],
 ])("a typed length on an outline: %s", (_name, rings, side, moved, units, corners) => {
   const shape = typedOutline(FRAME, FRAME.polygonOf(rings), { side, wall: moved }, units);
   expect(FRAME.ringsOf(shape)).toEqual([corners]);

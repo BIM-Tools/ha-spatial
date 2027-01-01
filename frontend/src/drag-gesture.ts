@@ -2,13 +2,12 @@
 // Custom: these are the editor's own drag rules; no library has them.
 
 import type { Polygon } from "geojson";
-import { resizePolygon } from "./edge-drag";
-import { type Rings, type Side, axisOf, nearestOnSegment, oriented, overlapAlong, sidesOf, spanOf, edgesOf, type LatticePoint } from "./lattice";
+import { type Rings, type Side, axisOf, nearestOnSegment, oriented, overlapAlong, sidesOf, spanOf, onSegment, type LatticePoint } from "./lattice";
 import { BUILDING } from "./areas";
 import type { PressZone } from "./press-zone";
 import { type FloorPlan, type Gesture, type NoChange, type Outcome, applyGesture, stopBeforeOpposite } from "./room-push";
 import { MIN_WIDTH_UNITS, type PlanFrame } from "./site-frame";
-import { type SnapCandidates, type SnapOptions, type SnapSource, candidatesOf, snapLine, snapMove, snapPoint } from "./snap";
+import { type SnapCandidates, type SnapOptions, type SnapSource, snapLine, snapMove, snapPoint } from "./snap";
 
 type Point = readonly [number, number];
 
@@ -126,21 +125,21 @@ export function movedSide(rings: Rings, side: Side, outline: Rings | undefined):
   return free ?? walls[0];
 }
 
-export function edgeIndexOf(ring: readonly LatticePoint[], { from, to }: Side): number {
-  const ends = [`${from} ${to}`, `${to} ${from}`];
-  return edgesOf(ring).findIndex(([a, b]) => ends.includes(`${a} ${b}`));
-}
-
 function typedPosition({ side, wall }: TypedSide, units: number): number {
   const { along } = axisOf(side);
   const [moved, kept] = side.from[along] === wall.from[along] ? [side.from, side.to] : [side.to, side.from];
   return kept[along] + Math.sign(moved[along] - kept[along]) * units;
 }
 
-export function typedOutline(frame: PlanFrame, outline: Polygon, typed: TypedSide, units: number): Polygon {
+export function typedMove(typed: TypedSide, units: number): (corner: LatticePoint) => LatticePoint {
   const to = typedPosition(typed, units);
-  const target = { kind: "edge", index: edgeIndexOf(frame.ringsOf(outline)[0], typed.wall) } as const;
-  return resizePolygon(frame, outline, target, [to, to], candidatesOf(frame, [], undefined), { radiusUnits: 0, gridUnits: 1, free: true }).shape;
+  const { from, to: end } = typed.wall;
+  const { across } = axisOf(typed.wall);
+  return (corner) => (!onSegment(corner, [from, end]) ? corner : across === 0 ? [to, corner[1]] : [corner[0], to]);
+}
+
+export function typedOutline(frame: PlanFrame, outline: Polygon, typed: TypedSide, units: number): Polygon {
+  return frame.polygonOf([frame.ringsOf(outline)[0].map(typedMove(typed, units))]);
 }
 
 export function applyLength(plan: FloorPlan, areaId: string, { side, wall }: TypedSide, units: number): { result: Outcome | NoChange; stopped?: "outline" | "wall" } {

@@ -189,9 +189,29 @@ test("a digit opens the width of an outline of another shape, and Enter saves th
   expect(saves(connection)).toEqual([]);
 });
 
+test("Tab after a typed width of a stepped outline opens the wall that moved, not the step beside its old place", async () => {
+  const stepped = FRAME.polygonOf([[[0, 0], [100, 0], [100, 40], [60, 40], [60, 100], [0, 100]]]);
+  const { panel, connection } = mountEditor(undefined, stepped);
+  await showFloor(panel);
+  chip(panel, "Building").click();
+  await settle(panel);
+  sideButtons()[0].click();
+  enterSide("5", "Tab");
+  await vi.waitFor(() => expect(siteSaves(connection)).toHaveLength(1));
+  await vi.waitFor(() => expect(sideField()?.value).toBe("1.00"));
+});
+
+test("a typed length that makes the outline cross itself is refused in the field and saves nothing", async () => {
+  const { panel, connection } = await selectSlantedOutline();
+  typeSide(1, "0.1");
+  await settle(panel);
+  expect(liveMarkers().map((marker) => marker.element.querySelector('[role="alert"]')?.textContent).join("")).toBe("The outline cannot cross itself");
+  expect(siteSaves(connection)).toEqual([]);
+});
+
 test.each<[string, number, Polygon]>([
   ["a courtyard", 0, { type: "Polygon", coordinates: [OUTLINE.coordinates[0], pixelShape([20, 120], [40, 120], [40, 140], [20, 140]).coordinates[0]] }],
-  ["a corner in line in its front wall", 3, pixelShape([0, 100], [50, 100], [100, 100], [100, 200], [0, 200])],
+  ["a corner in line in one wall", 3, pixelShape([0, 100], [50, 100], [100, 100], [100, 200], [0, 200])],
 ])("an outline with %s has %i fields", async (_name, fields, outline) => {
   const { panel } = mountEditor(undefined, outline);
   await showFloor(panel);

@@ -6,7 +6,7 @@ import type { Map as MapLibreMap } from "maplibre-gl";
 import "./area-strip";
 import { type AreaEntry, BUILDING, NEW_ROOM, firstToDraw, newAreaName, stripOrder } from "./areas";
 import { BoxInteraction, type Drop, type EditorSnapshot } from "./box-interaction";
-import { type TypedSide, applyLength, floorPlanOf, typedOutline } from "./drag-gesture";
+import { type TypedSide, applyLength, floorPlanOf, typedMove, typedOutline } from "./drag-gesture";
 import { dropMessage } from "./drop-message";
 import { type Change, History, type RoomProperties, type SiteFields, clearChange, dropChange, roomProperties, startOverChange } from "./history";
 import type { LayerColours } from "./map-paint";
@@ -670,7 +670,9 @@ export class RoomEditor {
     if (areaId === BUILDING) {
       const resized = reshapeChange(frame, BUILDING, footprint, typedOutline(frame, footprint, typed, units));
       if ("refusal" in resized) return fail(refusalMessage(resized.refusal, hass));
-      Object.assign(this._editing, { text, then, error: undefined });
+      const move = typedMove(typed, units);
+      const moved = ({ from, to }: Side) => ({ from: move(from), to: move(to) });
+      Object.assign(this._editing, { text, side: moved(side), then: then && moved(then), error: undefined });
       void this._whileSaving(() => this._apply(resized.change));
     } else {
       const plan = floorPlanOf(frame, this._order().map((area) => area.area_id), this._footprints, isUsCustomary(hass));

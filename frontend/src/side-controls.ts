@@ -1,15 +1,15 @@
 // The lengths of the selected shape as fields that take a typed size, and on a touch screen the grips that mark the walls that drag.
-// Limit: an outline wall with a corner in line, in it or in the wall that would move, takes no typed size.
+// Limit: an outline wall with a corner in line takes no typed size.
 
 import type { Polygon, Position } from "geojson";
 import { type Map as MapLibreMap, Marker } from "maplibre-gl";
-import { type TypedSide, edgeIndexOf, movedSide } from "./drag-gesture";
+import { type TypedSide, movedSide } from "./drag-gesture";
 import { isSmall, placeLabels } from "./draft-labels";
 import { type Editing, type SideActions, lengthButton, lengthField, showLength } from "./length-field";
 import { type ResizeTarget, coarsePointer, type ScreenBox, type Size, screenShape, viewportOf } from "./screen";
 import { type AxisSide, axisSides, edgeLengths, isAxisRectangle, sideHandles, sideLabels } from "./plan";
 import type { PlanFrame } from "./site-frame";
-import { type LatticeEdge, type Rings, type Side, axisOf, edgesOf, overlapAlong, sideAt } from "./lattice";
+import { type LatticeEdge, type Rings, type Side, axisOf, edgesOf, lengthOf, overlapAlong, sideAt } from "./lattice";
 import { BUILDING } from "./areas";
 import { planPill, planPillHeld } from "./styles";
 import type { HassUnits } from "./units";
@@ -94,7 +94,7 @@ function sidesShown({ areaId, footprint, frame, outline, roomEdges }: Omit<SideR
     const drags = isOutline ? rings.length === 1 : straight;
     const side = shows && straight && drags ? sideAt(rings, edgeIndex) : undefined;
     const wall = side && movedSide(rings, side, outline);
-    const whole = !isOutline || (wall && [side!, wall].every((each) => edgeIndexOf(rings[0], each) >= 0));
+    const whole = !isOutline || (side && lengthOf([side.from, side.to]) === lengthOf([from, to]));
     return {
       across: from[1] === to[1],
       place: places[edgeIndex],
