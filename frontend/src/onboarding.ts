@@ -157,7 +157,6 @@ export function nextStep(plan: Plan): Step {
   const typeTip = `${tap} a length to type the exact size`;
   if (!plan.aligned && !plan.aligning) {
     const detail = plan.zoomedOut ? ZOOM_IN : plan.coarse ? "Tap its building on the map" : "Point at a building to light it up, then click it.";
-    // Aligning needs a floor, and a click from far out is metres off.
     const buttons = plan.floor === "all" || plan.zoomedOut ? undefined : [{ control: "no-building" as const, label: "Not on the map" }];
     return { kind: "pick", text: `${tap} your home`, detail, buttons, floor };
   }

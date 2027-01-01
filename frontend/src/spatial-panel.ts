@@ -92,6 +92,8 @@ const isTouch = (event: MapMouseEvent) => {
   return pointerType ? pointerType === "touch" : coarsePointer();
 };
 
+const pickTolerancePx = (event: MapMouseEvent) => PICK_TOLERANCE_PX[isTouch(event) ? "touch" : "mouse"];
+
 const tileId = (tile: TileBuildings) => `${tile.z}/${tile.x}/${tile.y}`;
 
 const screenBox = (map: MapLibreMap, shape: Polygon): [PointLike, PointLike] => {
@@ -596,7 +598,10 @@ class SpatialPanel extends LitElement {
     else if (control === "discard") editor?.discardRoom();
     else if (control === "add-room") editor?.addRoom();
     else if (control === "pick-again") this._setAligning(false);
-    else if (control === "no-building") this._setAligning(true);
+    else if (control === "no-building") {
+      this._setPick(undefined);
+      this._setAligning(true);
+    }
     else if (control === "start-again") this._setAlignFrom(undefined);
     else if (control === "next-floor" && step.floor !== undefined) this._showFloor(step.floor);
   }
@@ -669,7 +674,7 @@ class SpatialPanel extends LitElement {
     if (!map || this._state.bearing === null) return this._buildingUnder(event, tolerancePx);
     const picked = this._pickedBuilding;
     const at: Position = [event.lngLat.lng, event.lngLat.lat];
-    const reachM = metresForPixels(isTouch(event) ? PICK_TOLERANCE_PX.touch : PICK_TOLERANCE_PX.mouse, map.getZoom(), at[1]);
+    const reachM = metresForPixels(pickTolerancePx(event), map.getZoom(), at[1]);
     const nearPick =
       picked &&
       (booleanPointInPolygon(at, picked) ||
@@ -686,7 +691,7 @@ class SpatialPanel extends LitElement {
       this._map?.easeTo({ center: event.lngLat, zoom: PICK_ZOOM });
       return;
     }
-    const building = this._pickableUnder(event, isTouch(event) ? PICK_TOLERANCE_PX.touch : PICK_TOLERANCE_PX.mouse);
+    const building = this._pickableUnder(event, pickTolerancePx(event));
     if (!building) {
       if (!aligned) this._toast({ message: "No building here" });
       return;
@@ -853,6 +858,7 @@ class SpatialPanel extends LitElement {
     this._unsubscribe?.();
     this._editor?.detach();
     this._editor = undefined;
+    this._alignFrom = undefined;
     this._labels?.destroy();
     this._labels = undefined;
     this._floorLabels?.destroy();
@@ -1477,7 +1483,7 @@ class SpatialPanel extends LitElement {
       this._showWall([this._alignFrom, at]);
       return;
     }
-    const building = this._buildingUnder(event);
+    const building = this._buildingUnder(event, pickTolerancePx(event));
     this._showWall(building && wallAt(building, at));
   }
 
@@ -1485,14 +1491,14 @@ class SpatialPanel extends LitElement {
     if (!this._isAligning || event.defaultPrevented) return;
     const at: Position = [event.lngLat.lng, event.lngLat.lat];
     const from = this._alignFrom;
-    const building = from ? undefined : this._buildingUnder(event);
+    const building = from ? undefined : this._buildingUnder(event, pickTolerancePx(event));
     if (!from && !building) {
       this._setAlignFrom(at);
       return;
     }
     if (from && distance(from, at, { units: "meters" }) < MIN_WALL_M) return;
     this._setAligning(false);
-    this._pickedBuilding = building ?? this._pickedBuilding;
+    this._pickedBuilding = building ?? (this._state.bearing === null ? undefined : this._pickedBuilding);
     const hasShapes = this._editor?.hasShapes ?? false;
     const fields = building
       ? alignFields(building, at, hasShapes)

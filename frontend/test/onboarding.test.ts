@@ -54,6 +54,8 @@ test.each<[string, Partial<Plan>, object]>([
     { aligned: false, picked: false, aligning: true, firstPoint: true },
     { kind: "align", text: "Click the second point on the same wall", detail: undefined, buttons: [{ control: "start-again", label: "Start again" }], floor: "ground" },
   ],
+  ["a finger taps two points", { aligned: false, picked: false, aligning: true, coarse: true }, { text: "Tap two points along your front wall" }],
+  ["a finger taps the second point", { aligned: false, picked: false, aligning: true, firstPoint: true, coarse: true }, { text: "Tap the second point on the same wall" }],
   ["an aligned site skips the search and the pick", { homeKnown: false, picked: false }, { kind: "room" }],
   [
     "the home picked: Align on, the wall to click, Pick another building",
@@ -141,10 +143,6 @@ test.each([
 ])("with coarse %s the guide says tap or click", (coarse, pick, pickDetail, align, offerEnd, drawDetail) => {
   expect(nextStep({ ...PLAN, aligned: false, coarse })).toMatchObject({ kind: "pick", text: pick, detail: pickDetail });
   expect(nextStep({ ...PLAN, aligned: false, aligning: true, coarse }).text).toBe(align);
-  const points = { ...PLAN, aligned: false, picked: false, aligning: true, coarse };
-  const tap = coarse ? "Tap" : "Click";
-  expect(nextStep(points).text).toBe(`${tap} two points along your front wall`);
-  expect(nextStep({ ...points, firstPoint: true }).text).toBe(`${tap} the second point on the same wall`);
   const offer = nextStep({ ...PLAN, outlineStored: false, next: BUILDING, outlineOffer: "9.8 × 7.6 m", coarse });
   expect(offer.detail).toBe(`9.8 × 7.6 m. ${offerEnd}`);
   expect(nextStep({ ...PLAN, outlineStored: false, next: BUILDING, coarse }).detail).toBe(drawDetail);
