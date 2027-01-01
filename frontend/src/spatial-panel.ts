@@ -630,8 +630,7 @@ class SpatialPanel extends LitElement {
     const editor = this._editor;
     if (!editor || editor.aligning || editor.gesture) return false;
     const kind = this._step()?.kind;
-    if (this._state.bearing === null) return kind === "pick";
-    return kind === "outline-question" || kind === "draw-outline";
+    return kind === "pick" || kind === "outline-question" || kind === "draw-outline";
   }
 
   private _pointAtBuilding(event: MapMouseEvent) {

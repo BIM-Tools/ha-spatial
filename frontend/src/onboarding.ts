@@ -186,7 +186,7 @@ function roomStep(plan: Plan, floor: string | null, done: boolean): Step {
     kind: "floor-done",
     text: here.areas.length ? `${here.name} done` : `No areas on ${here.name}`,
     detail: add,
-    buttons: buttons.length ? buttons : undefined,
+    buttons,
     lit: buttons.at(-1)?.control,
     floor: next?.floor ?? floor,
   };
