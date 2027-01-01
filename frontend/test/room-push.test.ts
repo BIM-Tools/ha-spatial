@@ -184,6 +184,12 @@ describe("applyGesture", () => {
       [{ side: underNotch, to: 100 }, { side: besideNotch, to: 150 }],
       { living: 400 * 100 + 150 * 240, kitchen: 250 * 240 },
     ],
+    [
+      "pulling an outer corner back, which the room around it fills",
+      { living, hall: ring([200, 0], [400, 0], [400, 440], [0, 440], [0, 340], [200, 340]) },
+      [{ side: right, to: 150 }, { side: top, to: 300 }],
+      { living: 150 * 300, hall: 400 * 440 - 150 * 300 },
+    ],
   ])("a corner stretch %s", (_, rooms, sides, expected) => {
     const of = floor(rooms);
     const outcome = done(of, { kind: "stretch", areaId: "living", sides, exact: false });
