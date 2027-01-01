@@ -1,5 +1,6 @@
 // Shows and reads lengths and areas in Home Assistant's unit system and number format, and words why a save did not happen; storage stays metric.
 
+import { BUILDING } from "./areas";
 import type { NoChange } from "./room-push";
 
 export interface HassUnits {
@@ -32,6 +33,18 @@ export const refusalMessage = (refusal: Refusal, hass: HassUnits): string => {
       return NO_FLOOR;
   }
 };
+
+export type NameOf = (areaId: string) => string;
+
+export type FloorElsewhere = (areaId: string) => string | undefined;
+
+export const roomCalled = (areaId: string, name: NameOf, floorElsewhere?: FloorElsewhere): string => {
+  const floor = floorElsewhere?.(areaId);
+  return floor ? `${name(areaId)} (${floor})` : name(areaId);
+};
+
+export const unfitMessage = (areaId: string, name: NameOf, floorElsewhere?: FloorElsewhere): string =>
+  `${areaId === BUILDING ? "The outline" : roomCalled(areaId, name, floorElsewhere)} cannot take this shape`;
 
 export interface SaveFailure {
   message: string;

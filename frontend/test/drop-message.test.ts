@@ -6,8 +6,10 @@ import type { Rings } from "../src/lattice";
 import type { Outcome } from "../src/room-push";
 import { METRIC_UNITS as METRIC, US_UNITS as US, unitsOf } from "./units-fixture";
 
-const NAMES: Record<string, string> = { living: "Living room", kitchen: "Kitchen", toilet: "Toilet", hall: "Hall" };
+const NAMES: Record<string, string> = { living: "Living room", kitchen: "Kitchen", toilet: "Toilet", hall: "Hall", bed: "Bedroom", bath: "Bath", attic: "Attic" };
 const name = (id: string) => NAMES[id];
+const FLOORS_ELSEWHERE: Record<string, string> = { bed: "First floor", bath: "First floor", attic: "No floor" };
+const floorElsewhere = (id: string) => FLOORS_ELSEWHERE[id];
 const METRES_PER_UNIT = 0.01;
 
 const box = (width: number, height: number): Rings => [
@@ -47,6 +49,19 @@ test.each<[string, Partial<Outcome>, string | undefined]>([
   ["made room before grew", { lost: rooms("kitchen"), gained: rooms("hall") }, "Kitchen made room for Living room"],
 ])("the toast for %s", (_, changes, message) => {
   expect(dropMessage(outcome(changes), name)).toBe(message);
+});
+
+test.each<[string, Partial<Outcome>, string | undefined]>([
+  ["only the outline", { shapes: new Map([["#building", box(100, 100)]]), lost: rooms("#building"), gained: rooms("#building") }, undefined],
+  ["every sentence", { covered: ["toilet"], split: ["hall"], lost: rooms("kitchen"), gained: rooms("living") },
+    "Toilet is back in the rooms to place. Hall kept its largest piece. Kitchen made room for the outline. Living room grew"],
+  ["each room once", { covered: ["toilet"], split: ["toilet", "hall"], lost: rooms("hall", "kitchen"), gained: rooms("kitchen", "#building") },
+    "Toilet is back in the rooms to place. Hall kept its largest piece. Kitchen made room for the outline"],
+  ["a count here and names elsewhere", { covered: ["bath"], lost: rooms("bed", "toilet", "hall", "kitchen") },
+    "Bath (First floor) is back in the rooms to place. 3 rooms and Bedroom (First floor) made room for the outline"],
+  ["rooms elsewhere, always listed", { gained: rooms("bed", "bath", "attic") }, "Bedroom (First floor), Bath (First floor) and Attic (No floor) grew"],
+])("the toast for an outline drag with %s", (_, changes, message) => {
+  expect(dropMessage(outcome({ areaId: "#building", ...changes }), name, floorElsewhere)).toBe(message);
 });
 
 describe("dragChips", () => {
