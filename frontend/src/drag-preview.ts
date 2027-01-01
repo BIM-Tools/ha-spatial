@@ -171,7 +171,8 @@ export class DraftPreview {
     } else {
       const { units } = this._state();
       const labels = [...(controls ? [] : sideLabels(frame, shape, units)), { at: centreOf(frame, shape), text: areaLabel(frame, shape, units) }];
-      if (!this._labels.length) this._labels = labels.map(() => createPill().setLngLat([0, 0]).addTo(map));
+      for (const surplus of this._labels.splice(labels.length)) surplus.remove();
+      while (this._labels.length < labels.length) this._labels.push(createPill().setLngLat([0, 0]).addTo(map));
       labels.forEach(({ at, text }, index) => {
         this._labels[index].setLngLat(at as [number, number]);
         this._labels[index].getElement().textContent = text;
