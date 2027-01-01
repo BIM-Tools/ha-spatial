@@ -471,7 +471,7 @@ export function followOutline(floors: readonly FloorPlan[], before: Rings, after
         const rooms = new Map(near.filter(([, rings]) => isInside(rings, from) === inside));
         if (!rooms.size) continue;
         let outcome = followGroup(floor, rooms, inside, before, after, exact);
-        // Outdoors only: indoors, making way alone would silently leave a strip without a room.
+        // Following can leave a sliver beside a slanted wall. Outdoors only: indoors, making way alone would silently leave a strip without a room.
         if (!exact && !inside && typeof outcome !== "string" && ("unfit" in outcome || outcome.covered.length)) {
           outcome = followGroup(floor, rooms, inside, before, after, true);
         }

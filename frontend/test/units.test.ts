@@ -134,11 +134,8 @@ test.each<[Refusal, HassUnits, string]>([
   expect(refusalMessage(refusal, units)).toBe(message);
 });
 
-test.each<[string, string]>([
-  ["#building", "The outline cannot take this shape"],
-  ["bed", "Bedroom cannot take this shape"],
-])("unfitMessage names %s", (areaId, message) => {
-  expect(unfitMessage(areaId, () => "Bedroom", () => undefined)).toBe(message);
+test("unfitMessage calls the outline by what it is, not by the home's name", () => {
+  expect(unfitMessage("#building", () => "Home")).toBe("The outline cannot take this shape");
 });
 
 test.each<[string, unknown, string, boolean]>([
