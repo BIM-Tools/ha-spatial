@@ -2,7 +2,7 @@
 // Custom: these are the editor's own drag rules; no library has them.
 
 import type { Polygon } from "geojson";
-import { type Rings, type Side, axisOf, nearestOnSegment, oriented, overlapAlong, sidesOf, spanOf, type LatticePoint } from "./lattice";
+import { type Rings, type Side, axisOf, nearestOnSegment, oriented, overlapAlong, sidesOf, spanOf, onSegment, type LatticePoint } from "./lattice";
 import { BUILDING } from "./areas";
 import type { PressZone } from "./press-zone";
 import { type FloorPlan, type Gesture, type NoChange, type Outcome, applyGesture, stopBeforeOpposite } from "./room-push";
@@ -125,11 +125,26 @@ export function movedSide(rings: Rings, side: Side, outline: Rings | undefined):
   return free ?? walls[0];
 }
 
-export function applyLength(plan: FloorPlan, areaId: string, { side, wall }: TypedSide, units: number): { result: Outcome | NoChange; stopped?: "outline" | "wall" } {
+function typedPosition({ side, wall }: TypedSide, units: number): number {
   const { along } = axisOf(side);
-  const { across, inward } = axisOf(wall);
   const [moved, kept] = side.from[along] === wall.from[along] ? [side.from, side.to] : [side.to, side.from];
-  const to = kept[along] + Math.sign(moved[along] - kept[along]) * units;
+  return kept[along] + Math.sign(moved[along] - kept[along]) * units;
+}
+
+export function typedMove(typed: TypedSide, units: number): (corner: LatticePoint) => LatticePoint {
+  const to = typedPosition(typed, units);
+  const { from, to: end } = typed.wall;
+  const { across } = axisOf(typed.wall);
+  return (corner) => (!onSegment(corner, [from, end]) ? corner : across === 0 ? [to, corner[1]] : [corner[0], to]);
+}
+
+export function typedOutline(frame: PlanFrame, outline: Polygon, typed: TypedSide, units: number): Polygon {
+  return frame.polygonOf([frame.ringsOf(outline)[0].map(typedMove(typed, units))]);
+}
+
+export function applyLength(plan: FloorPlan, areaId: string, { side, wall }: TypedSide, units: number): { result: Outcome | NoChange; stopped?: "outline" | "wall" } {
+  const { across, inward } = axisOf(wall);
+  const to = typedPosition({ side, wall }, units);
   const result = applyGesture(plan, { kind: "stretch", areaId, sides: [{ side: wall, to }], exact: true });
   const [start, end] = spanOf(wall);
   const reached =

@@ -1,4 +1,5 @@
 // The lengths of the selected shape as fields that take a typed size, and on a touch screen the grips that mark the walls that drag.
+// Limit: an outline wall with a corner in line takes no typed size.
 
 import type { Polygon, Position } from "geojson";
 import { type Map as MapLibreMap, Marker } from "maplibre-gl";
@@ -8,7 +9,7 @@ import { type Editing, type SideActions, lengthButton, lengthField, showLength }
 import { type ResizeTarget, coarsePointer, type ScreenBox, type Size, screenShape, viewportOf } from "./screen";
 import { type AxisSide, axisSides, edgeLengths, isAxisRectangle, sideHandles, sideLabels } from "./plan";
 import type { PlanFrame } from "./site-frame";
-import { type LatticeEdge, type Rings, type Side, axisOf, edgesOf, overlapAlong, sideAt } from "./lattice";
+import { type LatticeEdge, type Rings, type Side, axisOf, edgesOf, lengthOf, overlapAlong, sideAt } from "./lattice";
 import { BUILDING } from "./areas";
 import { planPill, planPillHeld } from "./styles";
 import type { HassUnits } from "./units";
@@ -81,28 +82,32 @@ interface ShownSide {
   drags: boolean;
 }
 
-function sidesShown({ areaId, footprint, frame, outline, roomEdges }: SideRoom): ShownSide[] {
+function sidesShown({ areaId, footprint, frame, outline, roomEdges }: Omit<SideRoom, "name" | "units">): ShownSide[] {
   const rings: Rings = frame.ringsOf(footprint);
   const isOutline = areaId === BUILDING;
-  const box = isAxisRectangle(frame, footprint);
   // A corner drag can slant the outline, so it is no box here: every wall shows its own length.
-  const rectangle = box && !isOutline;
+  const rectangle = !isOutline && isAxisRectangle(frame, footprint);
   const places = rectangle ? axisSides(rings[0]) : [];
   const handles = rectangle ? sideHandles(rings[0], roomEdges) : [];
   return edgesOf(rings[0]).map(([from, to], edgeIndex) => {
     const straight = from[0] === to[0] || from[1] === to[1];
     const shows = !rectangle || handles[edgeIndex];
-    const side = shows && straight && (box || !isOutline) ? sideAt(rings, edgeIndex) : undefined;
+    const drags = isOutline ? rings.length === 1 : straight;
+    const side = shows && straight && drags ? sideAt(rings, edgeIndex) : undefined;
     const wall = side && movedSide(rings, side, outline);
+    const whole = !isOutline || (side && lengthOf([side.from, side.to]) === lengthOf([from, to]));
     return {
       across: from[1] === to[1],
       place: places[edgeIndex],
       shows,
-      typed: wall && { side, wall },
-      drags: isOutline ? rings.length === 1 : straight,
+      typed: wall && whole ? { side, wall } : undefined,
+      drags,
     };
   });
 }
+
+export const outlineTakesLength = (frame: PlanFrame, outline: Polygon) =>
+  outline.coordinates.length === 1 && sidesShown({ areaId: BUILDING, footprint: outline, frame, outline: undefined, roomEdges: [] }).some(({ typed }) => typed);
 
 const nearestEdge = ({ side, moved }: Editing, sides: readonly ShownSide[]) => {
   const off = (other: Side) => Math.hypot(other.from[0] + other.to[0] - side.from[0] - side.to[0], other.from[1] + other.to[1] - side.from[1] - side.to[1]);

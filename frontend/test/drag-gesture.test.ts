@@ -2,7 +2,7 @@
 
 import { expect, test } from "vitest";
 import { BUILDING } from "../src/areas";
-import { applyLength, dragGesture, floorPlanOf, movedSide } from "../src/drag-gesture";
+import { applyLength, dragGesture, floorPlanOf, movedSide, typedOutline } from "../src/drag-gesture";
 import type { Rings, Side, LatticePoint } from "../src/lattice";
 import type { PressZone } from "../src/press-zone";
 import { type FloorPlan, type Gesture, applyGesture } from "../src/room-push";
@@ -125,6 +125,19 @@ test.each<[string, Side, Side, number, number[], string | undefined]>([
   const plan = { rooms: new Map([["kitchen", SQUARE]]), outline: box(-80, -80, 80, 80), unitsPerStep: 4, minWidthUnits: MIN_WIDTH_UNITS.metric };
   const applied = applyLength(plan, "kitchen", { side, wall }, units);
   expect(applied).toMatchObject({ result: { shapes: new Map([["kitchen", box(left, bottom, right, top)]]) }, stopped });
+});
+
+const TRAPEZIUM: Rings = [[[0, 0], [40, 0], [60, 40], [0, 40]]];
+const IN_LINE: Rings = [[[0, 0], [40, 0], [40, 20], [40, 40], [0, 40]]];
+const U_SHAPE: Rings = [[[0, 0], [100, 0], [100, 40], [60, 40], [60, 60], [100, 60], [100, 80], [0, 80]]];
+
+test.each<[string, Rings, Side, Side, number, LatticePoint[]]>([
+  ["a depth turns the slanted neighbour as a drag does", TRAPEZIUM, wall([0, 40], [0, 0]), BOTTOM, 60, [[0, -20], [40, -20], [60, 40], [0, 40]]],
+  ["a moving wall with a corner in line moves whole", IN_LINE, BOTTOM, wall([40, 0], [40, 40]), 60, [[0, 0], [60, 0], [60, 20], [60, 40], [0, 40]]],
+  ["a corner further along the same line stays put", U_SHAPE, BOTTOM, wall([100, 0], [100, 40]), 120, [[0, 0], [120, 0], [120, 40], [60, 40], [60, 60], [100, 60], [100, 80], [0, 80]]],
+])("a typed length on an outline: %s", (_name, rings, side, moved, units, corners) => {
+  const shape = typedOutline(FRAME, FRAME.polygonOf(rings), { side, wall: moved }, units);
+  expect(FRAME.ringsOf(shape)).toEqual([corners]);
 });
 
 const NOTCHED_OFF_GRID_AT_41: Rings = [[[0, 0], [48, 0], [48, 40], [41, 40], [41, 80], [0, 80]]];

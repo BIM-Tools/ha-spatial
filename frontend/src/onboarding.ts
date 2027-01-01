@@ -28,7 +28,7 @@ export interface Plan {
   checkingLength: boolean;
   newRoom: boolean;
   lengthTip: boolean;
-  outlineIsBox: boolean;
+  outlineTypable: boolean;
   floors: PlanFloor[];
   floor: Floor;
   aligning: boolean;
@@ -120,7 +120,7 @@ function checkLengthStep(plan: Plan, floor: string | null, typeTip: string): Ste
   return {
     kind: "check-length",
     text: "Check one length you know",
-    detail: plan.outlineIsBox ? `For example the front of the house. ${typeTip}.` : "For example the front of the house.",
+    detail: plan.outlineTypable ? `For example the front of the house. ${typeTip}.` : "For example the front of the house.",
     buttons: [{ control: "looks-right", label: "Looks right" }],
     lit: "looks-right",
     floor,

@@ -21,6 +21,9 @@ import {
   key,
   pixelShape,
   sideField,
+  sideButtons,
+  enterSide,
+  OUTLINE,
 } from "./room-editor-fixture";
 
 vi.mock("maplibre-gl", async () => (await import("./panel-harness")).fakeMapLibre);
@@ -153,9 +156,10 @@ test.each<[string, () => void, [number, number][]]>([
     },
     [[0, -400], [440, -398], [460, -798], [0, -800]],
   ],
-])("a selected outline of another shape shows a length on every side, and %s saves it once with one undo step", async (_name, drag, corners) => {
+])("a selected outline of another shape shows a length on every side, typed on all but the slanted one, and %s saves it once with one undo step", async (_name, drag, corners) => {
   const { panel, connection } = await selectSlantedOutline();
-  expect(sideLengths().map((length) => length.textContent)).toEqual(["10.00 m", "10.01 m", "10.50 m", "10.00 m"]);
+  expect(sideButtons().map((button) => button.textContent)).toEqual(["10.00 m", "10.50 m", "10.00 m"]);
+  expect(sideLengths().map((length) => length.textContent)).toEqual(["10.01 m"]);
   drag();
   await vi.waitFor(() => expect(siteSaves(connection)).toHaveLength(1));
   expect(latticeCorners(siteSaves(connection)[0].outline!)).toEqual(corners);
@@ -174,6 +178,46 @@ test("a corner of an outline of another shape dragged so that its walls cross is
   await settle(panel);
   expect(toasts).toEqual([{ message: "The outline cannot cross itself" }]);
   expect(siteSaves(connection)).toEqual([]);
+});
+
+test("a digit opens the width of an outline of another shape, and Enter saves the outline alone", async () => {
+  const { connection } = await selectSlantedOutline();
+  key("keydown", "9");
+  enterSide("9");
+  await vi.waitFor(() => expect(siteSaves(connection)).toHaveLength(1));
+  expect(latticeCorners(siteSaves(connection)[0].outline!)).toEqual([[40, -400], [400, -400], [420, -800], [40, -800]]);
+  expect(saves(connection)).toEqual([]);
+});
+
+test("Tab after a typed width of a stepped outline opens the wall that moved, not the step beside its old place", async () => {
+  const stepped = FRAME.polygonOf([[[0, 0], [100, 0], [100, 40], [60, 40], [60, 100], [0, 100]]]);
+  const { panel, connection } = mountEditor(undefined, stepped);
+  await showFloor(panel);
+  chip(panel, "Building").click();
+  await settle(panel);
+  sideButtons()[0].click();
+  enterSide("5", "Tab");
+  await vi.waitFor(() => expect(siteSaves(connection)).toHaveLength(1));
+  await vi.waitFor(() => expect(sideField()?.value).toBe("1.00"));
+});
+
+test("a typed length that makes the outline cross itself is refused in the field and saves nothing", async () => {
+  const { panel, connection } = await selectSlantedOutline();
+  typeSide(1, "0.1");
+  await settle(panel);
+  expect(liveMarkers().map((marker) => marker.element.querySelector('[role="alert"]')?.textContent).join("")).toBe("The outline cannot cross itself");
+  expect(siteSaves(connection)).toEqual([]);
+});
+
+test.each<[string, number, Polygon]>([
+  ["a courtyard", 0, { type: "Polygon", coordinates: [OUTLINE.coordinates[0], pixelShape([20, 120], [40, 120], [40, 140], [20, 140]).coordinates[0]] }],
+  ["a corner in line in one wall", 3, pixelShape([0, 100], [50, 100], [100, 100], [100, 200], [0, 200])],
+])("an outline with %s has %i fields", async (_name, fields, outline) => {
+  const { panel } = mountEditor(undefined, outline);
+  await showFloor(panel);
+  chip(panel, "Building").click();
+  await settle(panel);
+  expect(sideButtons()).toHaveLength(fields);
 });
 
 test("the selected outline is highlighted, and typing a side resizes it without writing a room", async () => {

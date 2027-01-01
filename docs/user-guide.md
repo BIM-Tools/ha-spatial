@@ -91,7 +91,8 @@ Once every room on the floor is drawn, the room you just drew takes a piece with
 
 Click your home's name in the bottom row.
 
-- Drag sides and corners. A corner snaps square to its neighbours; drop it elsewhere for a slanted wall, and zoom in to place it finer. Rectangles also take typed lengths. The outline cannot be moved as a whole.
+- Drag sides and corners. A corner snaps square to its neighbours; drop it elsewhere for a slanted wall, and zoom in to place it finer. The outline cannot be moved as a whole.
+- A straight wall takes a typed length if it has a square corner at one end, except in an outline with a courtyard.
 - Rooms do not change with it. A change that cuts through a room is refused. A room left outside counts as outdoor.
 - A warning colour (outline crosses itself, or a side under 10 cm or 4 in): not saved.
 - A room you start outside the outline stays outside, such as a terrace.
@@ -185,7 +186,7 @@ An entity counts for its own area, else its device's. Unavailable and unknown ar
 | A wall at another angle than the front wall cannot be drawn or stretched | Draw past a slanted outer wall: the room stops at the outline |
 | A room reaching up from another floor does not make way | Keep that spot free yourself |
 | At a slanted outline a room can lose its neighbour, or stop counting as on the outer wall | End the shared wall at an outline corner |
-| The map's buildings are about 0.4 m off, steps under 0.5 m smoothed away | Check one length; draw the steps back |
+| The map's buildings are about 0.4 m off, steps under 0.5 m smoothed away | Check one length; for a missing step, remove the outline and draw it yourself |
 | **All** spaces floors evenly, not by real height | Use it as an overview |
 
 For tools and scripts: [websocket API](../custom_components/spatial/README.md#websocket-api).
