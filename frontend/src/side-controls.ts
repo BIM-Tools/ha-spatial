@@ -84,13 +84,15 @@ interface ShownSide {
 function sidesShown({ areaId, footprint, frame, outline, roomEdges }: SideRoom): ShownSide[] {
   const rings: Rings = frame.ringsOf(footprint);
   const isOutline = areaId === BUILDING;
-  const rectangle = isAxisRectangle(frame, footprint);
+  const box = isAxisRectangle(frame, footprint);
+  // A corner drag can slant the outline, so it is no box here: every wall shows its own length.
+  const rectangle = box && !isOutline;
   const places = rectangle ? axisSides(rings[0]) : [];
   const handles = rectangle ? sideHandles(rings[0], roomEdges) : [];
   return edgesOf(rings[0]).map(([from, to], edgeIndex) => {
     const straight = from[0] === to[0] || from[1] === to[1];
     const shows = !rectangle || handles[edgeIndex];
-    const side = shows && straight && (rectangle || !isOutline) ? sideAt(rings, edgeIndex) : undefined;
+    const side = shows && straight && (box || !isOutline) ? sideAt(rings, edgeIndex) : undefined;
     const wall = side && movedSide(rings, side, outline);
     return {
       across: from[1] === to[1],
@@ -181,11 +183,9 @@ export function showSideControls({ map, room, editing, actions, avoid }: SideOpt
   let plain = false;
   function place(draft: Polygon) {
     drawn = draft;
-    const draftPlaces = rectangle && isAxisRectangle(room.frame, draft) ? axisSides(room.frame.ringsOf(draft)[0]) : [];
-    // A slanted or flat draft has no four places, so its labels stay with their edges.
-    const boxed = new Set(draftPlaces).size === 4;
+    const draftPlaces = rectangle ? axisSides(room.frame.ringsOf(draft)[0]) : [];
     const now = sideLabels(room.frame, draft, room.units);
-    const labelOf = (edgeIndex: number) => now[boxed ? draftPlaces.indexOf(sides[edgeIndex].place!) : edgeIndex];
+    const labelOf = (edgeIndex: number) => now[rectangle ? draftPlaces.indexOf(sides[edgeIndex].place!) : edgeIndex];
     controls.forEach((control, edgeIndex) => {
       if (!control || control === field?.element) return;
       const { text } = labelOf(edgeIndex);
@@ -213,7 +213,7 @@ export function showSideControls({ map, room, editing, actions, avoid }: SideOpt
     }).sides;
     markers.forEach((each, edgeIndex) => {
       if (!each) return;
-      const stands = given[edgeIndex] || (rectangle && !boxed) ? edgeIndex : opposite(edgeIndex);
+      const stands = given[edgeIndex] ? edgeIndex : opposite(edgeIndex);
       let offset = given[stands] ?? (edgeIndex === openEdge ? { x: 0, y: 0 } : undefined);
       if (offset && !plain && controls[edgeIndex] instanceof HTMLButtonElement) {
         const own = shape.sides[drawnIndex(stands)];

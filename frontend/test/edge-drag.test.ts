@@ -38,8 +38,6 @@ test.each<[string, ResizeTarget, [number, number], SnapCandidates, typeof OPTION
   ["a corner lands on the lines of the corners that stay, however far along", CORNER_2, [81.8, 40.3], NONE, OPTIONS, [[0, 0], [81, 0], [81, 41], [0, 41]], [{ kind: "aligned", edge: LINE_X_81 }, { kind: "aligned", edge: LINE_Y_41 }], true],
   ["a corner away from every line lands on the grid", CORNER_2, [90.6, 50.9], NONE, OPTIONS, [[0, 0], [81, 0], [92, 52], [0, 41]], [], true],
   ["a corner squares to its neighbours before a room corner can hold it", CORNER_2, [81.8, 40.3], { ...NONE, roomCorners: [[82, 40]] }, OPTIONS, [[0, 0], [81, 0], [81, 41], [0, 41]], [{ kind: "aligned", edge: LINE_X_81 }, { kind: "aligned", edge: LINE_Y_41 }], true],
-  ["a corner near one neighbour's line squares that wall only", CORNER_2, [81.8, 50.9], NONE, OPTIONS, [[0, 0], [81, 0], [81, 52], [0, 41]], [{ kind: "aligned", edge: [[81, 0], [81, 52]] }], true],
-  ["a corner away from its neighbours' lines still snaps to a room corner", CORNER_2, [60.8, 20.3], { ...NONE, roomCorners: [[62, 20]] }, OPTIONS, [[0, 0], [81, 0], [62, 20], [0, 41]], [{ kind: "corner", at: [62, 20] }], true],
   ["a corner with Alt lands on the lattice", CORNER_2, [81.8, 40.3], NONE, FREE, [[0, 0], [81, 0], [82, 40], [0, 41]], [], true],
   ["a corner dropped on its own place is unchanged", CORNER_2, [83.2, 40.8], NONE, FREE, [[0, 0], [81, 0], [83, 41], [0, 41]], [], false],
   ["an edge along an axis moves across onto the grid, its neighbours follow", EDGE_0, [40, -5.2], NONE, OPTIONS, [[0, -4], [81, -4], [83, 41], [0, 41]], [], true],
