@@ -96,6 +96,7 @@ Click your home's name in the bottom row.
 - A room left outside, or 30 cm (6 in) wide or less, loses its drawing. So does a terrace the house grows over.
 - A warning colour (outline crosses itself, a side under 10 cm or 4 in, or a room cannot take the shape): not saved.
 - A room you start outside the outline stays outside, such as a terrace.
+- A new outline (drawn or **Use outline**) through rooms: each keeps its larger part. A room that cannot: nothing is saved.
 
 ## Add a new room
 

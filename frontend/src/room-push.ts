@@ -424,6 +424,17 @@ function movedOutlineSides(before: Rings, after: Rings): MovedSide[] {
   });
 }
 
+// Never adds floor. Trimming the whole wall beside a short edge instead would part the room from its neighbours.
+function withoutShortEdge(ring: readonly LatticePoint[], step: number): readonly LatticePoint[] {
+  const at = edgesOf(ring).findIndex((edge) => lengthOf(edge) < step);
+  if (at < 0) return ring;
+  const [smaller] = [at, (at + 1) % ring.length]
+    .map((end) => ring.filter((_, index) => index !== end))
+    .filter((each) => doubleArea(each) <= doubleArea(ring))
+    .sort((a, b) => doubleArea(b) - doubleArea(a));
+  return smaller ? withoutShortEdge(smaller, step) : ring;
+}
+
 function canStore(plan: FloorPlan, areaId: string, rings: Rings, inside: boolean): boolean {
   const walls = plan.outline!.flatMap(edgesOf);
   return (
@@ -438,19 +449,23 @@ function followGroup(
   floor: FloorPlan,
   rooms: ReadonlyMap<string, Rings>,
   inside: boolean,
-  before: Rings,
+  before: Rings | undefined,
   after: Rings,
   exact: boolean,
 ): Outcome | NoChange | { unfit: string } {
   const shapeOf = (outline: Rings) => (inside ? outsideOf(outline) : outline);
-  const [was, now] = [shapeOf(before), shapeOf(after)];
+  const from = before ?? after;
+  const [was, now] = [shapeOf(from), shapeOf(after)];
   const plan: FloorPlan = { ...floor, outline: after, rooms: new Map([...rooms, [BUILDING, was]]) };
-  const vacated = movedOutlineSides(before, after).map(({ side, to }) => ({ side: inside ? { from: side.to, to: side.from } : side, to }));
+  const vacated = movedOutlineSides(from, after).map(({ side, to }) => ({ side: inside ? { from: side.to, to: side.from } : side, to }));
   const drag: Drag = { plan, gesture: { kind: "stretch", areaId: BUILDING, sides: [], exact }, inside, originals: rooms, startsInside: () => inside };
   const neighbours = pushNeighbours(drag, now);
   pullNeighbours(drag, neighbours, now, vacated);
-  trimAll(drag, neighbours, now);
+  if (before) trimAll(drag, neighbours, now);
   const changed = roundCorners(drag, neighbours, new Map());
+  if (!before) {
+    for (const [id, rings] of changed) if (rings) changed.set(id, tidy(rings).map((ring) => withoutShortEdge(ring, plan.unitsPerStep)));
+  }
   for (const [id, rings] of changed) {
     const result = rings && tidy(rings);
     if (result && !sameShape(result, tidy(rooms.get(id)!)) && !canStore(plan, id, result, inside)) return { unfit: id };
@@ -458,15 +473,21 @@ function followGroup(
   return outcomeOf(drag, neighbours, changed, []);
 }
 
-export function followOutline(floors: readonly FloorPlan[], before: Rings, after: Rings, exact: boolean): Outcome | { unfit: string } {
-  const turnedOver = doubleArea(before[0]) * doubleArea(after[0]) < 0;
-  if (turnedOver || !isStorable(after, floors[0]?.unitsPerStep ?? 0)) return { unfit: BUILDING };
+const crosses = (rings: Rings, outline: Rings) => {
+  const beyond = areaOf(clip([rings], outline, false));
+  return beyond > NOISE && beyond < areaOf([rings]) - NOISE;
+};
+
+// Without a `before` the outline is new: only the rooms it cuts through make way.
+export function followOutline(floors: readonly FloorPlan[], before: Rings | undefined, after: Rings, exact: boolean): Outcome | { unfit: string } {
+  const turnedOver = before && doubleArea(before[0]) * doubleArea(after[0]) < 0;
+  if (before && (turnedOver || !isStorable(after, floors[0]?.unitsPerStep ?? 0))) return { unfit: BUILDING };
   const groups: Outcome[] = [];
   try {
-    const [from, to] = [oriented(before), oriented(after)];
+    const [from, to] = [oriented(before ?? after), oriented(after)];
     const swept = [...subtract([from], [to]), ...subtract([to], [from])];
     for (const floor of floors) {
-      const near = [...floor.rooms].filter(([, rings]) => touches(rings, swept));
+      const near = [...floor.rooms].filter(([, rings]) => (before ? touches(rings, swept) : crosses(rings, to)));
       for (const inside of [true, false]) {
         const rooms = new Map(near.filter(([, rings]) => isInside(rings, from) === inside));
         if (!rooms.size) continue;

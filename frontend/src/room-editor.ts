@@ -14,7 +14,7 @@ import { byLevel } from "./map-view";
 import type { Plan } from "./onboarding";
 import { outlineResult } from "./outline-resize";
 import { isAxisRectangle, overallSize, ringChange } from "./plan";
-import type { Outcome } from "./room-push";
+import { type Outcome, followOutline } from "./room-push";
 import type { ScreenBox } from "./screen";
 import { type SelectionView, addSelectionLayers, showCorners, showMapOutline, showMovingWall, showSelection } from "./selection-layers";
 import type { Editing } from "./length-field";
@@ -329,10 +329,7 @@ export class RoomEditor {
   useMapOutline = () => {
     const outline = this._offeredOutline();
     if (!outline) return;
-    this._whileSaving(async () => {
-      await this._apply({ before: { [BUILDING]: null }, after: { [BUILDING]: outline } });
-      this._checkOutline();
-    });
+    this._newOutline(outline, this._host.siteFrame()!, false);
   };
 
   private _checkOutline() {
@@ -709,12 +706,21 @@ export class RoomEditor {
       this._refuse(drawn.refusal);
       return false;
     }
-    const rings = frame.ringsOf(drawn.change.after[BUILDING]!);
-    const outcome: Outcome = { areaId: BUILDING, shapes: new Map([[BUILDING, rings]]), lost: new Map(), gained: new Map(), covered: [], split: [], gaps: [] };
+    return this._newOutline(drawn.change.after[BUILDING]!, frame, true);
+  }
+
+  private _newOutline(outline: Polygon, frame: PlanFrame, keepDraft: boolean): boolean {
+    const floors = floorPlansOf(frame, this._areas, this._footprints, isUsCustomary(this._host.units()));
+    const result = followOutline(floors, undefined, frame.ringsOf(outline), true);
+    if ("unfit" in result) {
+      this._host.toast({ message: unfitMessage(result.unfit, (id) => this._nameOf(id), this._floorElsewhere) });
+      return false;
+    }
+    const { save } = this._dropSave(result, frame);
     void this._whileSaving(async () => {
-      await this._apply(drawn.change);
+      await save();
       this._checkOutline();
-    }, { outcome, frame });
+    }, keepDraft ? { outcome: result, frame } : undefined);
     return true;
   }
 
